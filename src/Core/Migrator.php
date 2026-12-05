@@ -1,0 +1,95 @@
+<?php
+declare(strict_types=1);
+namespace Inklet\Core;
+
+use PDO;
+use RuntimeException;
+use Throwable;
+
+final class Migrator {
+    public static function run(string $basePath): array {
+        $pdo = Database::connection();
+        $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $suffix = $driver === 'sqlite' ? 'sqlite' : 'mysql';
+        $pdo->exec(
+            $driver === 'sqlite'
+                ? 'CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)'
+                : 'CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(190) PRIMARY KEY, applied_at BIGINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+        );
+
+        $files = glob($basePath . '/database/migrations/*.' . $suffix . '.sql') ?: [];
+        sort($files, SORT_STRING);
+        if ($files === []) {
+            return [];
+        }
+        $latestVersion = basename($files[count($files) - 1]);
+        if (self::latestApplied($pdo) === $latestVersion) {
+            return [];
+        }
+
+        $lockAcquired = false;
+        if ($driver === 'mysql') {
+            $lock = $pdo->prepare('SELECT GET_LOCK(?, 30)');
+            $lock->execute(['inklet_schema_migrations']);
+            if ((int)$lock->fetchColumn() !== 1) {
+                throw new RuntimeException('Unable to acquire the database migration lock.');
+            }
+            $lockAcquired = true;
+        }
+
+        try {
+            if (self::latestApplied($pdo) === $latestVersion) {
+                return [];
+            }
+            $applied = [];
+            foreach ($files as $file) {
+                $version = basename($file);
+                $sqliteTransaction = $driver === 'sqlite';
+                if ($sqliteTransaction) {
+                    $pdo->exec('BEGIN IMMEDIATE');
+                }
+
+                try {
+                    $check = $pdo->prepare('SELECT 1 FROM schema_migrations WHERE version = ?');
+                    $check->execute([$version]);
+                    if ($check->fetchColumn()) {
+                        if ($sqliteTransaction) {
+                            $pdo->exec('COMMIT');
+                        }
+                        continue;
+                    }
+
+                    $sql = file_get_contents($file);
+                    if ($sql === false) {
+                        throw new RuntimeException('Unable to read database migration: ' . $version);
+                    }
+                    foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
+                        $pdo->exec($statement);
+                    }
+                    $record = $pdo->prepare('INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)');
+                    $record->execute([$version, time()]);
+                    if ($sqliteTransaction) {
+                        $pdo->exec('COMMIT');
+                    }
+                    $applied[] = $version;
+                } catch (Throwable $e) {
+                    if ($sqliteTransaction) {
+                        $pdo->exec('ROLLBACK');
+                    }
+                    throw $e;
+                }
+            }
+            return $applied;
+        } finally {
+            if ($lockAcquired) {
+                $release = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+                $release->execute(['inklet_schema_migrations']);
+            }
+        }
+    }
+
+    private static function latestApplied(PDO $pdo): ?string {
+        $latest = $pdo->query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')->fetchColumn();
+        return $latest === false ? null : (string)$latest;
+    }
+}
