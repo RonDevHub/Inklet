@@ -29,7 +29,7 @@ $expiredAttempts=$pdo->prepare('DELETE FROM login_attempts WHERE attempted_at < 
 $expiredAttempts->execute([$now-86400]);
 $expiredBuckets=$pdo->prepare('DELETE FROM rate_limit_buckets WHERE locked_until < ? AND window_started_at < ?');
 $expiredBuckets->execute([$now,$now-86400]);
-$oldJobs=$pdo->prepare("DELETE FROM mastodon_outbox WHERE status IN ('sent','cancelled') AND updated_at < ?");
+$oldJobs=$pdo->prepare("DELETE FROM mastodon_account_outbox WHERE status='cancelled' AND updated_at < ?");
 $oldJobs->execute([$now-30*86400]);
 $mastodonSent = MastodonOutbox::processAvailable(20);
 
