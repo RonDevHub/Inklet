@@ -50,5 +50,3 @@ Schedule `php /path/to/inklet/bin/maintenance.php` from the system cron. Mainten
 - Encrypted Mastodon access-token storage, connection testing, instance character-limit checks, manual/automatic publishing, and a duplicate-safe retrying outbox worker.
 - Content-security and browser security headers, AES-256-GCM helpers, and protected `APP_KEY` handling.
 - Docker support with persistent storage.
-
-See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for what remains incomplete. In particular, registration confirmation and outbound email, CAPTCHA/TOTP, secure media uploads, richer blog design/editor tools, and full remote Mastodon integration testing remain unfinished. Do not expose multi-user registration publicly until confirmation and email flows are completed and tested.
