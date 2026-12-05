@@ -1,4 +1,25 @@
 <?php
 declare(strict_types=1);
 ?>
-<h1>Anmelden</h1><?php if(!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?><form method="post"><input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>"><label>E-Mail oder Benutzername</label><input type="text" name="email" required autocomplete="username"><label>Passwort</label><input type="password" name="password" required autocomplete="current-password"><button>Anmelden</button></form>
+<h1>Anmelden</h1>
+<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<form method="post">
+    <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+    <label for="identity">E-Mail oder Benutzername</label><input id="identity" type="text" name="email" required autocomplete="username">
+    <label for="password">Passwort</label><input id="password" type="password" name="password" required autocomplete="current-password">
+    <?php if (!empty($captcha['enabled'])): ?>
+        <?php if ($captcha['provider'] === 'turnstile'): ?>
+            <div class="cf-turnstile" data-sitekey="<?= \Inklet\Core\Security::e($captcha['site_key']) ?>"></div>
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+        <?php elseif ($captcha['provider'] === 'hcaptcha'): ?>
+            <div class="h-captcha" data-sitekey="<?= \Inklet\Core\Security::e($captcha['site_key']) ?>"></div>
+            <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+        <?php elseif ($captcha['provider'] === 'self_hosted' && !empty($captcha['challenge'])): ?>
+            <label for="captcha_answer">Sicherheitsfrage: <?= \Inklet\Core\Security::e($captcha['challenge']['question']) ?></label>
+            <input type="hidden" name="captcha_nonce" value="<?= \Inklet\Core\Security::e($captcha['challenge']['nonce']) ?>">
+            <input id="captcha_answer" type="number" name="captcha_answer" min="4" max="18" required inputmode="numeric">
+        <?php endif; ?>
+    <?php endif; ?>
+    <button>Anmelden</button>
+</form>
+<p><a href="/forgot-password">Passwort vergessen?</a> · <a href="/resend-confirmation">Bestätigungs-E-Mail erneut senden</a></p>

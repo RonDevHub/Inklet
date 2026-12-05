@@ -20,6 +20,9 @@ declare(strict_types=1);
     <button>Änderungen speichern</button>
 </form>
 <?php if ($blog): ?>
+    <h2>Blog-Design</h2>
+    <p>Blogtitel, Farbschema und Bilder verwalten.</p>
+    <p><a class="button" href="/settings/blog">Blog-Design verwalten</a></p>
     <h2>Mastodon</h2>
     <p>Verbinde deinen Blog mit deinem Mastodon-Konto, um Beiträge automatisch oder manuell zu veröffentlichen.</p>
     <p><a class="button" href="/settings/mastodon">Mastodon-Verbindung verwalten</a></p>
