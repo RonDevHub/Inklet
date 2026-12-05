@@ -1,0 +1,19 @@
+{
+  "name": "inklet/blog",
+  "description": "Minimalist privacy-focused Markdown blogging platform",
+  "type": "project",
+  "require": {
+    "php": "^8.2",
+    "ext-pdo": "*",
+    "ext-json": "*",
+    "ext-mbstring": "*",
+    "ext-openssl": "*",
+    "ext-curl": "*",
+    "erusev/parsedown": "^1.7"
+  },
+  "autoload": {"psr-4": {"Inklet\\": "src/"}},
+  "scripts": {
+    "test": "@php tests/run.php"
+  },
+  "config": {"optimize-autoloader": true}
+}
