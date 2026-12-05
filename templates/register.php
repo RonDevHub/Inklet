@@ -1,0 +1,4 @@
+<?php
+declare(strict_types=1);
+?>
+<h1>Blog erstellen</h1><?php if(!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?><form method="post"><input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>"><label>Blogname</label><input name="blog_name" required maxlength="120"><label>Benutzername (3–30 Zeichen)</label><input name="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{2,29}" autocomplete="username"><label>E-Mail</label><input type="email" name="email" required><label>Passwort (mind. 12 Zeichen)</label><input type="password" name="password" minlength="12" required><button>Registrieren</button></form>
