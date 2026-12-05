@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT,email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',is_admin INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,last_login_at INTEGER,totp_secret TEXT);
+CREATE TABLE IF NOT EXISTS blogs (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,title TEXT NOT NULL,description TEXT,slug TEXT NOT NULL UNIQUE,timezone TEXT NOT NULL DEFAULT 'UTC',theme TEXT NOT NULL DEFAULT 'paper',accent_color TEXT,background_color TEXT,text_color TEXT,custom_css TEXT,header_code TEXT,footer_code TEXT,created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS posts (id INTEGER PRIMARY KEY AUTOINCREMENT,blog_id INTEGER NOT NULL REFERENCES blogs(id) ON DELETE CASCADE,title TEXT NOT NULL,slug TEXT NOT NULL,excerpt TEXT,body_markdown TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,published_at INTEGER,mastodon_status_id TEXT,mastodon_published_at INTEGER,mastodon_error TEXT,UNIQUE(blog_id,slug));
+CREATE TABLE IF NOT EXISTS login_attempts (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT NOT NULL,email_hash TEXT NOT NULL,attempted_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS confirmation_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS maintenance_state (key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_posts_published ON posts(status,published_at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(ip_hash,attempted_at);

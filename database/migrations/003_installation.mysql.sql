@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS installation_state (id TINYINT UNSIGNED PRIMARY KEY,completed_at BIGINT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO installation_state(id,completed_at) VALUES(1,NULL);

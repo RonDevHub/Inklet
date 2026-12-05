@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS password_reset_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT NOT NULL UNIQUE,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_password_reset_expiry ON password_reset_tokens(expires_at);
+CREATE TABLE IF NOT EXISTS user_security (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,totp_secret TEXT,totp_enabled_at INTEGER);
+CREATE TABLE IF NOT EXISTS recovery_codes (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,code_hash TEXT NOT NULL,used_at INTEGER,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_recovery_codes_user ON recovery_codes(user_id,used_at);
+CREATE TABLE IF NOT EXISTS smtp_configuration (id INTEGER PRIMARY KEY CHECK(id=1),host TEXT NOT NULL DEFAULT '',port INTEGER NOT NULL DEFAULT 587,encryption TEXT NOT NULL DEFAULT 'starttls',username TEXT NOT NULL DEFAULT '',password_encrypted TEXT NOT NULL DEFAULT '',sender_name TEXT NOT NULL DEFAULT '',sender_email TEXT NOT NULL DEFAULT '',reply_to TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS captcha_configuration (id INTEGER PRIMARY KEY CHECK(id=1),provider TEXT NOT NULL DEFAULT 'none',site_key TEXT NOT NULL DEFAULT '',secret_encrypted TEXT NOT NULL DEFAULT '',login_enabled INTEGER NOT NULL DEFAULT 0,registration_enabled INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS mastodon_connections (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,instance_url TEXT NOT NULL,access_token_encrypted TEXT NOT NULL,status_template TEXT NOT NULL DEFAULT '{title} {url}',auto_publish INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mastodon_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT,post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,event_key TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,remote_status_id TEXT,published_at INTEGER,last_error TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(post_id,event_key));
+CREATE INDEX IF NOT EXISTS idx_mastodon_outbox_status ON mastodon_outbox(status,updated_at);
+CREATE TABLE IF NOT EXISTS tags (id INTEGER PRIMARY KEY AUTOINCREMENT,blog_id INTEGER NOT NULL REFERENCES blogs(id) ON DELETE CASCADE,name TEXT NOT NULL,slug TEXT NOT NULL,UNIQUE(blog_id,slug));
+CREATE TABLE IF NOT EXISTS post_tags (post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,PRIMARY KEY(post_id,tag_id));
+CREATE INDEX IF NOT EXISTS idx_post_tags_tag ON post_tags(tag_id,post_id);
+CREATE TABLE IF NOT EXISTS upload_metadata (id INTEGER PRIMARY KEY AUTOINCREMENT,blog_id INTEGER NOT NULL REFERENCES blogs(id) ON DELETE CASCADE,kind TEXT NOT NULL,filename TEXT NOT NULL UNIQUE,mime_type TEXT NOT NULL,size_bytes INTEGER NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,UNIQUE(blog_id,kind));
+CREATE TABLE IF NOT EXISTS email_delivery_log (id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_hash TEXT NOT NULL,template TEXT NOT NULL,status TEXT NOT NULL,error_code TEXT,created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_email_delivery_created ON email_delivery_log(created_at);
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (bucket_hash TEXT PRIMARY KEY,attempts INTEGER NOT NULL,window_started_at INTEGER NOT NULL,locked_until INTEGER NOT NULL DEFAULT 0);
