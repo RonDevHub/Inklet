@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 ?>
-<h1>Dein Dashboard</h1>
+<h1>Your dashboard</h1>
 <?php if (($_GET['mastodon_queued'] ?? '') === '1'): ?><p>The post has been placed in the Mastodon queue.</p><?php endif; ?>
 <?php if (($_GET['mastodon_existing'] ?? '') === '1'): ?><p>For all connected accounts, the post is already in progress or published. Details are available for the respective account.</p><?php endif; ?>
 <?php if (($_GET['error'] ?? '') === 'mastodon_not_ready'): ?><p class="error">Post is not published or a Mastodon compound is missing.</p><?php endif; ?>
