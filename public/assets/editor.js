@@ -4,7 +4,10 @@
     const preview = document.getElementById('editor-preview');
     const status = document.getElementById('editor-status');
     const restoreButton = document.getElementById('restore-draft');
-    if (!form || !body || !preview || !status || !restoreButton) return;
+    const previewToggle = document.getElementById('preview-toggle');
+    const previewPanel = document.getElementById('preview-panel');
+    const editorGrid = document.getElementById('editor-grid');
+    if (!form || !body || !preview || !status || !restoreButton || !previewToggle || !previewPanel || !editorGrid) return;
 
     const key = `inklet-editor:${form.dataset.userId}:${window.location.pathname}`;
     const fields = ['title', 'excerpt', 'tags', 'body_markdown', 'status'];
@@ -20,6 +23,7 @@
     const updatePreview = () => {
         const sequence = ++previewSequence;
         window.clearTimeout(previewTimer);
+        if (previewPanel.hidden) return;
         previewTimer = window.setTimeout(async () => {
             const data = new URLSearchParams();
             data.set('_csrf', form.elements.namedItem('_csrf').value);
@@ -40,6 +44,14 @@
             }
         }, 300);
     };
+
+    previewToggle.addEventListener('click', () => {
+        previewPanel.hidden = !previewPanel.hidden;
+        previewToggle.setAttribute('aria-expanded', String(!previewPanel.hidden));
+        previewToggle.textContent = previewPanel.hidden ? 'Live-Vorschau einblenden' : 'Live-Vorschau ausblenden';
+        editorGrid.classList.toggle('preview-hidden', previewPanel.hidden);
+        updatePreview();
+    });
 
     const saveDraft = (immediate = false) => {
         window.clearTimeout(saveTimer);

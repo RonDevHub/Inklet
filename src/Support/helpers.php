@@ -21,6 +21,9 @@ function all_settings(): array {
     foreach($pdo->query('SELECT '.$keyColumn.' AS setting_key,value FROM settings') as $r)$out[$r['setting_key']]=$r['value'];
     return $out;
 }
+function registration_allowed(): bool {
+    return setting('mode', 'single') === 'multi' && setting('registration_enabled', '0') === '1';
+}
 function slugify(string $s): string {
     $s=iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$s)?:$s;$s=strtolower($s);$s=preg_replace('/[^a-z0-9]+/','-',$s)??'';return trim($s,'-')?:'beitrag';
 }

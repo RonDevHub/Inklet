@@ -2,9 +2,16 @@
 declare(strict_types=1);
 namespace Inklet\Controllers;
 
+use Inklet\Core\App;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\Captcha;
+use Inklet\Services\Mailer;
+use Inklet\Services\MediaUploads;
+use Inklet\Services\Maintenance;
+use PDO;
+use RuntimeException;
 
 final class AdminController {
     private function admin(): void {
@@ -22,6 +29,8 @@ final class AdminController {
 
     public function index(): void {
         $this->admin();
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
         $users = Database::connection()->query(
             'SELECT u.id,u.email,p.username,u.status,u.is_admin,u.created_at,u.last_login_at,
                     b.title AS blog_title
@@ -31,8 +40,15 @@ final class AdminController {
         View::render('admin', [
             'users' => $users,
             'settings' => all_settings(),
+            'smtp' => Mailer::publicConfiguration(),
+            'captcha' => $this->publicCaptchaConfiguration(),
+            'siteAssets' => $this->siteAssets(),
             'error' => is_string($_GET['error'] ?? null) ? $_GET['error'] : '',
             'currentUserId' => (int)$_SESSION['user_id'],
+            'cronUrl' => rtrim((string)App::config('url'), '/') . '/cron/' . Maintenance::token(),
+            'cronCalls' => Database::connection()->query(
+                'SELECT called_at,status,mastodon_sent FROM maintenance_calls ORDER BY id DESC LIMIT 5'
+            )->fetchAll(),
         ]);
     }
 
@@ -44,10 +60,16 @@ final class AdminController {
             header('Location: /admin?error=invalid_settings');
             return;
         }
+        $publicUrl = rtrim(trim(self::postString('public_url')), '/');
+        if ($publicUrl !== '' && !App::validPublicUrl($publicUrl)) {
+            header('Location: /admin?error=invalid_public_url');
+            return;
+        }
         $values = [
             'mode' => $mode,
-            'registration_enabled' => isset($_POST['registration_enabled']) ? '1' : '0',
-            'approval_required' => isset($_POST['approval_required']) ? '1' : '0',
+            'public_url' => $publicUrl,
+            'registration_enabled' => $mode === 'multi' && isset($_POST['registration_enabled']) ? '1' : '0',
+            'approval_required' => $mode === 'multi' && isset($_POST['approval_required']) ? '1' : '0',
             'service_name' => mb_substr(trim(self::postString('service_name', 'Inklet')), 0, 120),
             'blocked_domains' => mb_substr(trim(self::postString('blocked_domains')), 0, 2000),
             'login_attempts' => (string)max(1, min(100, (int)($_POST['login_attempts'] ?? 5))),
@@ -55,7 +77,8 @@ final class AdminController {
             'confirmation_hours' => (string)max(0, min(720, (int)($_POST['confirmation_hours'] ?? 48))),
             'inactivity_reminder_days' => (string)max(0, min(3650, (int)($_POST['inactivity_reminder_days'] ?? 0))),
             'inactivity_delete_days' => (string)max(0, min(3650, (int)($_POST['inactivity_delete_days'] ?? 0))),
-            'notify_admin_pending' => isset($_POST['notify_admin_pending']) ? '1' : '0',
+            'mastodon_account_limit' => (string)max(1, min(20, (int)($_POST['mastodon_account_limit'] ?? 3))),
+            'notify_admin_pending' => $mode === 'multi' && isset($_POST['notify_admin_pending']) ? '1' : '0',
             'admin_css' => self::postString('admin_css'),
             'admin_head_code' => self::postString('admin_head_code'),
             'admin_footer_code' => self::postString('admin_footer_code'),
@@ -66,19 +89,165 @@ final class AdminController {
             return;
         }
         $pdo = Database::connection();
+        $newAssetFiles = [];
+        $oldAssetFiles = [];
         $pdo->beginTransaction();
         try {
             foreach ($values as $key => $value) {
                 set_setting($key, $value);
             }
+            $this->saveSiteAssets($pdo, $newAssetFiles, $oldAssetFiles);
             $pdo->commit();
+        } catch (\InvalidArgumentException $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            MediaUploads::removeStored($newAssetFiles);
+            header('Location: /admin?error=invalid_site_asset');
+            return;
         } catch (\Throwable $error) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            MediaUploads::removeStored($newAssetFiles);
             throw $error;
         }
+        MediaUploads::removeStored($oldAssetFiles);
         header('Location: /admin?saved=1');
+    }
+
+    public function saveSmtp(): void {
+        $this->admin();
+        Security::verifyCsrf();
+        $host = trim(self::postString('host'));
+        $portText = self::postString('port', '587');
+        $encryption = self::postString('encryption', 'starttls');
+        $username = trim(self::postString('username'));
+        $password = self::postString('password');
+        $senderName = trim(self::postString('sender_name'));
+        $senderEmail = mb_strtolower(trim(self::postString('sender_email')));
+        $replyTo = mb_strtolower(trim(self::postString('reply_to')));
+        if ($host === '' || strlen($host) > 255 || preg_match('/[\r\n\s]/', $host) === 1
+            || preg_match('/^\d{1,5}$/', $portText) !== 1 || (int)$portText < 1 || (int)$portText > 65535
+            || !in_array($encryption, ['starttls', 'ssl', 'none'], true)
+            || strlen($username) > 255 || strlen($password) > 4096 || mb_strlen($senderName) > 190
+            || !filter_var($senderEmail, FILTER_VALIDATE_EMAIL)
+            || ($replyTo !== '' && !filter_var($replyTo, FILTER_VALIDATE_EMAIL))
+            || preg_match('/[\r\n]/', $senderName) === 1) {
+            header('Location: /admin?error=invalid_smtp');
+            return;
+        }
+        $existing = Mailer::configuration();
+        $encryptedPassword = $existing['password_encrypted'] ?? '';
+        if (isset($_POST['clear_smtp_password'])) {
+            $encryptedPassword = '';
+        } elseif ($password !== '') {
+            $encryptedPassword = Security::encrypt($password);
+        }
+        $pdo = Database::connection();
+        $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        $sql = $driver === 'sqlite'
+            ? 'INSERT INTO smtp_configuration(id,host,port,encryption,username,password_encrypted,sender_name,sender_email,reply_to)
+               VALUES(1,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET host=excluded.host,port=excluded.port,
+               encryption=excluded.encryption,username=excluded.username,password_encrypted=excluded.password_encrypted,
+               sender_name=excluded.sender_name,sender_email=excluded.sender_email,reply_to=excluded.reply_to'
+            : 'INSERT INTO smtp_configuration(id,host,port,encryption,username,password_encrypted,sender_name,sender_email,reply_to)
+               VALUES(1,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE host=VALUES(host),port=VALUES(port),
+               encryption=VALUES(encryption),username=VALUES(username),password_encrypted=VALUES(password_encrypted),
+               sender_name=VALUES(sender_name),sender_email=VALUES(sender_email),reply_to=VALUES(reply_to)';
+        $save = $pdo->prepare($sql);
+        $save->execute([$host, (int)$portText, $encryption, $username, $encryptedPassword, $senderName, $senderEmail, $replyTo]);
+        header('Location: /admin?smtp_saved=1');
+    }
+
+    public function testSmtp(): void {
+        $this->admin();
+        Security::verifyCsrf();
+        $query = Database::connection()->prepare('SELECT email FROM users WHERE id=? AND status=?');
+        $query->execute([(int)$_SESSION['user_id'], 'active']);
+        $email = $query->fetchColumn();
+        if (!is_string($email)) {
+            header('Location: /admin?error=smtp_test_failed');
+            return;
+        }
+        try {
+            Mailer::send(
+                $email,
+                'Inklet SMTP-Test',
+                'The test shipment via Inklet was successful.',
+                '<p>The test shipment via Inklet was successful.</p>',
+                'smtp_test'
+            );
+            header('Location: /admin?smtp_test=sent');
+        } catch (\RuntimeException) {
+            header('Location: /admin?error=smtp_test_failed');
+        }
+    }
+
+    public function saveCaptcha(): void {
+        $this->admin();
+        Security::verifyCsrf();
+        $provider = self::postString('provider', 'none');
+        $siteKey = trim(self::postString('site_key'));
+        $secret = self::postString('secret');
+        if (!in_array($provider, ['none', 'turnstile', 'hcaptcha', 'self_hosted'], true)
+            || strlen($siteKey) > 512 || strlen($secret) > 4096) {
+            header('Location: /admin?error=invalid_captcha');
+            return;
+        }
+        $current = Captcha::configuration();
+        $secretEncrypted = $current['secret_encrypted'];
+        if (isset($_POST['clear_captcha_secret'])) {
+            $secretEncrypted = '';
+        } elseif ($secret !== '') {
+            $secretEncrypted = Security::encrypt($secret);
+        }
+        if (in_array($provider, ['none', 'self_hosted'], true)) {
+            $siteKey = '';
+            $secretEncrypted = '';
+        }
+        $loginEnabled = $provider !== 'none' && isset($_POST['login_enabled']) ? 1 : 0;
+        $registrationEnabled = $provider !== 'none' && isset($_POST['registration_enabled']) ? 1 : 0;
+        if (($loginEnabled || $registrationEnabled) && !in_array($provider, ['none', 'self_hosted'], true)
+            && ($siteKey === '' || $secretEncrypted === '')) {
+            header('Location: /admin?error=captcha_keys_required');
+            return;
+        }
+        $pdo = Database::connection();
+        $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
+        $sql = $driver === 'sqlite'
+            ? 'INSERT INTO captcha_configuration(id,provider,site_key,secret_encrypted,login_enabled,registration_enabled)
+               VALUES(1,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET provider=excluded.provider,site_key=excluded.site_key,
+               secret_encrypted=excluded.secret_encrypted,login_enabled=excluded.login_enabled,
+               registration_enabled=excluded.registration_enabled'
+            : 'INSERT INTO captcha_configuration(id,provider,site_key,secret_encrypted,login_enabled,registration_enabled)
+               VALUES(1,?,?,?,?,?) ON DUPLICATE KEY UPDATE provider=VALUES(provider),site_key=VALUES(site_key),
+               secret_encrypted=VALUES(secret_encrypted),login_enabled=VALUES(login_enabled),
+               registration_enabled=VALUES(registration_enabled)';
+        $save = $pdo->prepare($sql);
+        $save->execute([$provider, $siteKey, $secretEncrypted, $loginEnabled, $registrationEnabled]);
+        header('Location: /admin?captcha_saved=1');
+    }
+
+    public function testCaptcha(): void {
+        $this->admin();
+        $success = null;
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            Security::verifyCsrf();
+            try {
+                $success = Captcha::provider() !== 'none' && Captcha::verify('admin_test');
+            } catch (RuntimeException $error) {
+                error_log('Inklet CAPTCHA test could not complete (' . get_class($error) . ').');
+                $success = false;
+            }
+        }
+        $provider = Captcha::provider();
+        View::render('captcha_test', [
+            'provider' => $provider,
+            'siteKey' => Captcha::siteKey(),
+            'challenge' => Captcha::challenge('admin_test'),
+            'success' => $success,
+        ]);
     }
 
     public function createUser(): void {
@@ -243,6 +412,73 @@ final class AdminController {
 
     private static function postString(string $key, string $default = ''): string {
         return is_string($_POST[$key] ?? null) ? $_POST[$key] : $default;
+    }
+
+    private function publicCaptchaConfiguration(): array {
+        $configuration = Captcha::configuration();
+        return [
+            'provider' => $configuration['provider'],
+            'site_key' => $configuration['site_key'],
+            'has_secret' => $configuration['secret_encrypted'] !== '',
+            'login_enabled' => (int)$configuration['login_enabled'],
+            'registration_enabled' => (int)$configuration['registration_enabled'],
+        ];
+    }
+
+    private function siteAssets(): array {
+        $assets = [];
+        foreach (Database::connection()->query('SELECT kind,filename,mime_type FROM site_assets')->fetchAll() as $asset) {
+            $assets[$asset['kind']] = $asset;
+        }
+        return $assets;
+    }
+
+    private function saveSiteAssets(PDO $pdo, array &$newFiles, array &$oldFiles): void {
+        foreach (['logo', 'og_image'] as $kind) {
+            $file = $_FILES['site_' . $kind] ?? null;
+            $hasUpload = is_array($file) && (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+            $remove = isset($_POST['remove_site_' . $kind]);
+            if (!$hasUpload && !$remove) {
+                continue;
+            }
+            $existingQuery = $pdo->prepare('SELECT filename FROM site_assets WHERE kind=?');
+            $existingQuery->execute([$kind]);
+            $oldFilename = $existingQuery->fetchColumn();
+            if ($remove && !$hasUpload) {
+                $pdo->prepare('DELETE FROM site_assets WHERE kind=?')->execute([$kind]);
+                if ($oldFilename !== false) {
+                    $oldFiles[] = (string)$oldFilename;
+                }
+                continue;
+            }
+            if (!is_array($file)) {
+                throw new \InvalidArgumentException('Invalid image upload.');
+            }
+            try {
+                $upload = MediaUploads::storeImageUpload($file);
+            } catch (RuntimeException $error) {
+                throw new \InvalidArgumentException('Invalid image upload.', 0, $error);
+            }
+            $filename = $upload['filename'];
+            $newFiles[] = $filename;
+            $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+            $sql = $driver === 'sqlite'
+                ? 'INSERT INTO site_assets(kind,filename,mime_type,size_bytes,width,height,updated_at)
+                   VALUES(?,?,?,?,?,?,?) ON CONFLICT(kind) DO UPDATE SET filename=excluded.filename,
+                   mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,width=excluded.width,
+                   height=excluded.height,updated_at=excluded.updated_at'
+                : 'INSERT INTO site_assets(kind,filename,mime_type,size_bytes,width,height,updated_at)
+                   VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE filename=VALUES(filename),mime_type=VALUES(mime_type),
+                   size_bytes=VALUES(size_bytes),width=VALUES(width),height=VALUES(height),updated_at=VALUES(updated_at)';
+            $save = $pdo->prepare($sql);
+            $save->execute([
+                $kind, $filename, $upload['mime_type'], $upload['size_bytes'],
+                $upload['width'], $upload['height'], time(),
+            ]);
+            if ($oldFilename !== false) {
+                $oldFiles[] = (string)$oldFilename;
+            }
+        }
     }
 
     private function wouldRemoveLastAdmin(\PDO $pdo, array $target, ?string $newStatus, ?int $newAdmin): bool {

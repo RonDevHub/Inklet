@@ -1,99 +1,210 @@
 <?php
 declare(strict_types=1);
 $adminErrors = [
-    'last_admin' => 'Der letzte aktive Administrator kann nicht gesperrt, herabgestuft oder gelöscht werden.',
-    'self_change' => 'Das eigene Administratorkonto kann hier nicht gesperrt, herabgestuft oder gelöscht werden.',
-    'invalid_user' => 'Die Benutzerdaten sind ungültig. Passwörter müssen mindestens 12 Zeichen lang sein.',
-    'duplicate_user' => 'E-Mail-Adresse oder Benutzername sind bereits vergeben.',
-    'invalid_settings' => 'Die Service-Einstellungen sind ungültig.',
-    'custom_code_too_long' => 'CSS und Zusatzcode dürfen die zulässige Länge nicht überschreiten.',
+    'last_admin' => 'The last active administrator cannot be locked, demoted, or deleted.',
+    'self_change' => 'Your own administrator account cannot be locked, downgraded, or deleted here.',
+    'invalid_user' => 'User data is invalid. Passwords must be at least 12 characters long.',
+    'duplicate_user' => 'Email address or username has already been assigned.',
+    'invalid_settings' => 'The service settings are invalid.',
+    'custom_code_too_long' => 'CSS and additional code must not exceed the allowed length.',
+    'invalid_smtp' => 'The SMTP settings are invalid.',
+    'smtp_test_failed' => 'The test shipment failed. Check SMTP configuration and server logs.',
+    'invalid_captcha' => 'The CAPTCHA settings are invalid.',
+    'captcha_keys_required' => 'Public and secret keys are required to enable CAPTCHA protection.',
+    'invalid_site_asset' => 'The image could not be saved. Check file type, size, and image dimensions.',
+    'invalid_public_url' => 'The public page address must be a valid HTTPS address without a path (HTTP only for localhost).',
 ];
+$singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
 <h1>Administration</h1>
 <?php if (!empty($error) && isset($adminErrors[$error])): ?><p class="error"><?= \Inklet\Core\Security::e($adminErrors[$error]) ?></p><?php endif; ?>
-<?php if (($_GET['saved'] ?? '') === '1'): ?><p>Änderungen gespeichert.</p><?php endif; ?>
+<?php if (($_GET['saved'] ?? '') === '1'): ?><p>Changes saved.</p><?php endif; ?>
+<?php if (($_GET['smtp_saved'] ?? '') === '1'): ?><p>SMTP settings saved.</p><?php endif; ?>
+<?php if (($_GET['smtp_test'] ?? '') === 'sent'): ?><p>Test email sent successfully.</p><?php endif; ?>
+<?php if (($_GET['captcha_saved'] ?? '') === '1'): ?><p>Bot protection settings saved.</p><?php endif; ?>
 
-<h2>Service-Einstellungen</h2>
-<form method="post" action="/admin/settings">
+<div class="admin-tabs" role="tablist" aria-label="Administrationsbereiche">
+    <button type="button" role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true" data-tab="panel-general">General</button>
+    <button type="button" role="tab" id="tab-registration" aria-controls="panel-registration" aria-selected="false" data-tab="panel-registration">Registration</button>
+    <button type="button" role="tab" id="tab-design" aria-controls="panel-design" aria-selected="false" data-tab="panel-design">Design &amp; Code</button>
+    <button type="button" role="tab" id="tab-email" aria-controls="panel-email" aria-selected="false" data-tab="panel-email">E-Mail</button>
+    <button type="button" role="tab" id="tab-captcha" aria-controls="panel-captcha" aria-selected="false" data-tab="panel-captcha">Bot protection</button>
+    <button type="button" role="tab" id="tab-users" aria-controls="panel-users" aria-selected="false" data-tab="panel-users">Users</button>
+</div>
+
+<form method="post" action="/admin/settings" enctype="multipart/form-data">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-    <label for="mode">Betriebsart</label>
-    <select id="mode" name="mode">
-        <option value="single" <?= ($settings['mode'] ?? 'single') === 'single' ? 'selected' : '' ?>>Einzelbetrieb</option>
-        <option value="multi" <?= ($settings['mode'] ?? '') === 'multi' ? 'selected' : '' ?>>Mehrbenutzerbetrieb</option>
-    </select>
-    <?php foreach ([
-        'service_name' => 'Service-Name',
-        'blocked_domains' => 'Gesperrte E-Mail-Domains (kommagetrennt)',
-        'login_attempts' => 'Fehlversuche bis zur Sperre',
-        'login_lock_minutes' => 'Sperrzeit in Minuten',
-        'confirmation_hours' => 'Bestätigungsfrist in Stunden (0 = aus)',
-        'inactivity_reminder_days' => 'Inaktivitätserinnerung nach Tagen (0 = aus)',
-        'inactivity_delete_days' => 'Löschung inaktiver Konten nach Tagen (0 = aus)',
-    ] as $key => $label): ?>
-        <label for="<?= \Inklet\Core\Security::e($key) ?>"><?= \Inklet\Core\Security::e($label) ?></label>
-        <input id="<?= \Inklet\Core\Security::e($key) ?>" name="<?= \Inklet\Core\Security::e($key) ?>" value="<?= \Inklet\Core\Security::e($settings[$key] ?? '') ?>">
-    <?php endforeach; ?>
-    <?php foreach ([
-        'registration_enabled' => 'Registrierungen erlauben',
-        'approval_required' => 'Neue Konten manuell freischalten',
-        'notify_admin_pending' => 'Admin bei wartenden Konten benachrichtigen',
-    ] as $key => $label): ?>
-        <label><input style="width:auto" type="checkbox" name="<?= \Inklet\Core\Security::e($key) ?>" value="1" <?= ($settings[$key] ?? '0') === '1' ? 'checked' : '' ?>> <?= \Inklet\Core\Security::e($label) ?></label>
-    <?php endforeach; ?>
-    <h3>Zusätzliche Gestaltung und Code</h3>
-    <p>Nur vertrauenswürdigen Administratoren vorbehalten: eingebundener Code kann auf allen Seiten ausgeführt werden.</p>
-    <label for="admin_css">Zusätzliches CSS</label>
-    <textarea id="admin_css" name="admin_css" maxlength="20000"><?= \Inklet\Core\Security::e($settings['admin_css'] ?? '') ?></textarea>
-    <label for="admin_head_code">HTML-Code im Head</label>
-    <textarea id="admin_head_code" name="admin_head_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_head_code'] ?? '') ?></textarea>
-    <label for="admin_footer_code">HTML-Code vor dem Seitenende</label>
-    <textarea id="admin_footer_code" name="admin_footer_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_footer_code'] ?? '') ?></textarea>
-    <button>Einstellungen speichern</button>
-</form>
-
-<h2>Benutzerkonto anlegen</h2>
-<form method="post" action="/admin/user/create">
-    <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-    <label for="new_username">Benutzername</label><input id="new_username" name="username" minlength="3" maxlength="30" required>
-    <label for="new_email">E-Mail</label><input id="new_email" type="email" name="email" maxlength="254" required>
-    <label for="new_blog_name">Blogname</label><input id="new_blog_name" name="blog_name" maxlength="120" required>
-    <label for="new_password">Startpasswort (mindestens 12 Zeichen)</label><input id="new_password" type="password" name="password" minlength="12" required autocomplete="new-password">
-    <label for="new_status">Status</label>
-    <select id="new_status" name="status"><option value="active">Aktiv</option><option value="pending">Wartend</option><option value="suspended">Gesperrt</option></select>
-    <label><input style="width:auto" type="checkbox" name="is_admin" value="1"> Administratorrechte</label>
-    <button>Benutzer anlegen</button>
-</form>
-
-<h2>Benutzer verwalten</h2>
-<?php foreach ($users as $user): ?>
-    <article>
-        <h3><?= \Inklet\Core\Security::e($user['username'] ?? '') ?> · <?= \Inklet\Core\Security::e($user['email']) ?></h3>
-        <p><?= \Inklet\Core\Security::e($user['status']) ?><?= (int)$user['is_admin'] === 1 ? ' · Administrator' : '' ?> · Blog: <?= \Inklet\Core\Security::e($user['blog_title'] ?? 'Kein Blog') ?></p>
-        <p>Registriert: <?= date('d.m.Y', (int)$user['created_at']) ?> · Letzte Anmeldung: <?= $user['last_login_at'] ? date('d.m.Y', (int)$user['last_login_at']) : 'nie' ?></p>
-        <form method="post" action="/admin/user/<?= (int)$user['id'] ?>">
-            <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-            <input type="hidden" name="action" value="update">
-            <label for="user_email_<?= (int)$user['id'] ?>">E-Mail</label>
-            <input id="user_email_<?= (int)$user['id'] ?>" type="email" name="email" value="<?= \Inklet\Core\Security::e($user['email']) ?>" required>
-            <label for="user_name_<?= (int)$user['id'] ?>">Benutzername</label>
-            <input id="user_name_<?= (int)$user['id'] ?>" name="username" value="<?= \Inklet\Core\Security::e($user['username'] ?? '') ?>" required>
-            <label for="user_status_<?= (int)$user['id'] ?>">Status</label>
-            <select id="user_status_<?= (int)$user['id'] ?>" name="status">
-                <?php foreach (['active' => 'Aktiv', 'pending' => 'Wartend', 'suspended' => 'Gesperrt'] as $value => $label): ?>
-                    <option value="<?= $value ?>" <?= $user['status'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+    <section class="admin-tab-panel" id="panel-general" role="tabpanel" aria-labelledby="tab-general">
+        <h2>General Settings</h2>
+        <label for="service_name">Service-Name</label>
+        <input id="service_name" name="service_name" maxlength="120" value="<?= \Inklet\Core\Security::e($settings['service_name'] ?? 'Inklet') ?>">
+        <label for="public_url">Public page address (HTTPS)</label>
+        <input id="public_url" name="public_url" type="url" maxlength="500" placeholder="https://blog.example.org" value="<?= \Inklet\Core\Security::e($settings['public_url'] ?? (string)\Inklet\Core\App::config('url')) ?>">
+        <small>The external address without a path; it is used, among other things, for blog links, emails, feeds, and Mastodon OAuth. For local tests, HTTP is allowed on localhost.</small>
+        <label for="blocked_domains">Blocked email domains (comma-separated)</label>
+        <input id="blocked_domains" name="blocked_domains" maxlength="20000" value="<?= \Inklet\Core\Security::e($settings['blocked_domains'] ?? '') ?>">
+        <label for="login_attempts">Failed attempts up to suspension</label>
+        <input id="login_attempts" name="login_attempts" type="number" min="1" max="100" value="<?= \Inklet\Core\Security::e($settings['login_attempts'] ?? '5') ?>">
+        <label for="login_lock_minutes">Block time in minutes</label>
+        <input id="login_lock_minutes" name="login_lock_minutes" type="number" min="1" max="1440" value="<?= \Inklet\Core\Security::e($settings['login_lock_minutes'] ?? '15') ?>">
+        <label for="mastodon_account_limit">Maximum Mastodon accounts per user</label>
+        <input id="mastodon_account_limit" name="mastodon_account_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['mastodon_account_limit'] ?? '3') ?>">
+        <h3>External Cronjob</h3>
+        <label for="cron_url">Secret cron link</label>
+        <input id="cron_url" type="text" readonly value="<?= \Inklet\Core\Security::e($cronUrl) ?>">
+        <small>This link triggers maintenance. Treat like a password and only share it over HTTPS with trusted cronjob providers.</small>
+        <h4>Last five views (UTC)</h4>
+        <?php if ($cronCalls === []): ?><p>No views yet.</p><?php else: ?>
+            <ul>
+                <?php foreach ($cronCalls as $call): ?>
+                    <li><?= \Inklet\Core\Security::e(gmdate('d.m.Y H:i:s', (int)$call['called_at'])) ?> -
+                        <?= $call['status'] === 'success' ? 'Successful; Mastodon posts sent: ' . (int)$call['mastodon_sent'] : 'Fehlgeschlagen; Details im Serverlog' ?></li>
                 <?php endforeach; ?>
-            </select>
-            <label><input style="width:auto" type="checkbox" name="is_admin" value="1" <?= (int)$user['is_admin'] === 1 ? 'checked' : '' ?> <?= (int)$user['id'] === $currentUserId ? 'disabled' : '' ?>> Administrator</label>
-            <?php if ((int)$user['id'] === $currentUserId): ?><input type="hidden" name="is_admin" value="1"><?php endif; ?>
-            <label for="user_password_<?= (int)$user['id'] ?>">Neues Passwort (leer lassen, um es beizubehalten)</label>
-            <input id="user_password_<?= (int)$user['id'] ?>" type="password" name="password" minlength="12" autocomplete="new-password">
-            <button>Benutzerdaten speichern</button>
-        </form>
-        <?php if ((int)$user['id'] !== $currentUserId): ?>
-            <form method="post" action="/admin/user/<?= (int)$user['id'] ?>" onsubmit="return confirm('Konto und Blog samt Beiträgen endgültig löschen?')">
-                <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-                <button name="action" value="delete">Konto löschen</button>
-            </form>
+            </ul>
         <?php endif; ?>
-    </article>
-<?php endforeach; ?>
+    </section>
+
+    <section class="admin-tab-panel" id="panel-registration" role="tabpanel" aria-labelledby="tab-registration" hidden>
+        <h2>Registration and Accounts</h2>
+        <label for="mode">Betriebsart</label>
+        <select id="mode" name="mode">
+            <option value="single" <?= $singleMode ? 'selected' : '' ?>>Single-user</option>
+            <option value="multi" <?= !$singleMode ? 'selected' : '' ?>>Multi-user</option>
+        </select>
+        <p>Registration options are disabled on a single basis and are disabled when saving.</p>
+        <?php foreach ([
+            'registration_enabled' => 'Allow registrations',
+            'approval_required' => 'Manually unlock new accounts',
+            'notify_admin_pending' => 'Notify admin of pending accounts',
+        ] as $key => $label): ?>
+            <label class="<?= $singleMode ? 'admin-disabled' : '' ?>" data-multi-only>
+                <input style="width:auto" type="checkbox" name="<?= \Inklet\Core\Security::e($key) ?>" value="1"
+                    <?= ($settings[$key] ?? '0') === '1' ? 'checked' : '' ?> <?= $singleMode ? 'disabled' : '' ?>>
+                <?= \Inklet\Core\Security::e($label) ?>
+            </label>
+        <?php endforeach; ?>
+        <label for="confirmation_hours">Confirmation period in hours (0 = off)</label>
+        <input id="confirmation_hours" name="confirmation_hours" type="number" min="0" max="720" value="<?= \Inklet\Core\Security::e($settings['confirmation_hours'] ?? '48') ?>">
+    </section>
+
+    <section class="admin-tab-panel" id="panel-design" role="tabpanel" aria-labelledby="tab-design" hidden>
+        <h2>Administrator design and code</h2>
+        <p>Reserved for trusted administrators only: additional code can be executed on all pages.</p>
+        <h3>Global Media</h3>
+        <?php foreach (['logo' => 'Globales Logo', 'og_image' => 'Standard-Open-Graph-Bild'] as $kind => $label): ?>
+            <?php if (!empty($siteAssets[$kind]['filename'])): ?>
+                <p><img src="/media/<?= \Inklet\Core\Security::e($siteAssets[$kind]['filename']) ?>" alt="<?= \Inklet\Core\Security::e($label) ?>" style="max-width:16rem;max-height:8rem"></p>
+            <?php endif; ?>
+            <label for="site_<?= \Inklet\Core\Security::e($kind) ?>"><?= \Inklet\Core\Security::e($label) ?> (JPEG, PNG, WebP or GIF; max. 5 MB)</label>
+            <input id="site_<?= \Inklet\Core\Security::e($kind) ?>" name="site_<?= \Inklet\Core\Security::e($kind) ?>" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+            <?php if (!empty($siteAssets[$kind]['filename'])): ?>
+                <label><input style="width:auto" type="checkbox" name="remove_site_<?= \Inklet\Core\Security::e($kind) ?>" value="1"> Remove existing image</label>
+            <?php endif; ?>
+        <?php endforeach; ?><br>
+        <label for="admin_css">Additional CSS</label>
+        <textarea id="admin_css" name="admin_css" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_css'] ?? '') ?></textarea>
+        <label for="admin_head_code">HTML-Code Head</label>
+        <textarea id="admin_head_code" name="admin_head_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_head_code'] ?? '') ?></textarea>
+        <label for="admin_footer_code">HTML code before the end of the page</label>
+        <textarea id="admin_footer_code" name="admin_footer_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_footer_code'] ?? '') ?></textarea>
+    </section>
+    <button type="submit">Save settings</button>
+</form>
+
+<section class="admin-tab-panel" id="panel-email" role="tabpanel" aria-labelledby="tab-email" hidden>
+    <h2>SMTP Shipping</h2>
+    <p>Status: <?= $smtp['configured'] ? 'configured' : 'not configured' ?></p>
+    <form method="post" action="/admin/smtp">
+        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <label for="smtp_host">SMTP-Host</label><input id="smtp_host" name="host" maxlength="255" required value="<?= \Inklet\Core\Security::e($smtp['host']) ?>">
+        <label for="smtp_port">Port</label><input id="smtp_port" type="number" name="port" min="1" max="65535" required value="<?= \Inklet\Core\Security::e((string)$smtp['port']) ?>">
+        <label for="smtp_encryption">Encryption</label>
+        <select id="smtp_encryption" name="encryption">
+            <?php foreach (['starttls' => 'STARTTLS', 'ssl' => 'SSL/TLS', 'none' => 'None (only trusted networks)'] as $value => $label): ?>
+                <option value="<?= $value ?>" <?= $smtp['encryption'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+            <?php endforeach; ?>
+        </select>
+        <label for="smtp_username">SMTP username (optional)</label><input id="smtp_username" name="username" maxlength="255" value="<?= \Inklet\Core\Security::e($smtp['username']) ?>">
+        <label for="smtp_password">SMTP-Password <?= $smtp['has_password'] ? '(saved; leave blank to keep)' : '' ?></label>
+        <input id="smtp_password" type="password" name="password" maxlength="4096" autocomplete="new-password">
+        <?php if ($smtp['has_password']): ?><label><input style="width:auto" type="checkbox" name="clear_smtp_password" value="1"> Delete saved password</label><?php endif; ?>
+        <label for="smtp_sender_name">Sender name</label><input id="smtp_sender_name" name="sender_name" maxlength="190" value="<?= \Inklet\Core\Security::e($smtp['sender_name']) ?>">
+        <label for="smtp_sender_email">Sender-E-Mail</label><input id="smtp_sender_email" name="sender_email" type="email" required value="<?= \Inklet\Core\Security::e($smtp['sender_email']) ?>">
+        <label for="smtp_reply_to">Reply address (optional)</label><input id="smtp_reply_to" name="reply_to" type="email" value="<?= \Inklet\Core\Security::e($smtp['reply_to']) ?>">
+        <button>Save SMTP</button>
+    </form>
+    <form method="post" action="/admin/smtp/test">
+        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <button>Send test email to my admin account</button>
+    </form>
+</section>
+
+<section class="admin-tab-panel" id="panel-captcha" role="tabpanel" aria-labelledby="tab-captcha" hidden>
+    <h2>Serverseitiger Bot-Schutz</h2>
+    <p>"No CAPTCHA" only uses the existing rate cap. The self-hosted compute CAPTCHA requires no external services; it is simpler than a specialized CAPTCHA provider. Provider keys are stored encrypted.</p>
+    <form method="post" action="/admin/captcha">
+        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <label for="captcha_provider">Provider</label>
+        <select id="captcha_provider" name="provider">
+            <?php foreach (['none' => 'No CAPTCHA (rate cap only)', 'self_hosted' => 'Self-hosted calculation CAPTCHA', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha'] as $value => $label): ?>
+                <option value="<?= $value ?>" <?= $captcha['provider'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+            <?php endforeach; ?>
+        </select>
+        <label for="captcha_site_key">Public site key</label><input id="captcha_site_key" name="site_key" maxlength="512" value="<?= \Inklet\Core\Security::e($captcha['site_key']) ?>">
+        <label for="captcha_secret">Secret Key <?= $captcha['has_secret'] ? '(saved; leave blank to keep it)' : '' ?></label>
+        <input id="captcha_secret" type="password" name="secret" maxlength="4096" autocomplete="new-password">
+        <?php if ($captcha['has_secret']): ?><label><input style="width:auto" type="checkbox" name="clear_captcha_secret" value="1"> Delete stored key</label><?php endif; ?>
+        <label><input style="width:auto" type="checkbox" name="login_enabled" value="1" <?= $captcha['login_enabled'] ? 'checked' : '' ?>> Protect sign-in</label>
+        <label><input style="width:auto" type="checkbox" name="registration_enabled" value="1" <?= $captcha['registration_enabled'] ? 'checked' : '' ?>> Protect registration</label>
+        <button>Save bot protection</button>
+    </form>
+    <p><a class="button" href="/admin/captcha/test">Test stored CAPTCHA service</a></p>
+</section>
+
+<section class="admin-tab-panel" id="panel-users" role="tabpanel" aria-labelledby="tab-users" hidden>
+    <h2>Create user account</h2>
+    <form method="post" action="/admin/user/create">
+        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <label for="new_username">Username</label><input id="new_username" name="username" minlength="3" maxlength="30" required>
+        <label for="new_email">E-Mail</label><input id="new_email" type="email" name="email" maxlength="254" required>
+        <label for="new_blog_name">Blogname</label><input id="new_blog_name" name="blog_name" maxlength="120" required>
+        <label for="new_password">Start password (minimum 12 characters)</label><input id="new_password" type="password" name="password" minlength="12" required autocomplete="new-password">
+        <label for="new_status">Status</label>
+        <select id="new_status" name="status"><option value="active">Aktiv</option><option value="pending">Waiting</option><option value="suspended">Blocked</option></select>
+        <label><input style="width:auto" type="checkbox" name="is_admin" value="1"> Administrator rights</label>
+        <button>Create user</button>
+    </form>
+
+    <h2>Manage users</h2>
+    <?php foreach ($users as $user): ?>
+        <details>
+            <summary><?= \Inklet\Core\Security::e($user['username'] ?? '') ?> · <?= \Inklet\Core\Security::e($user['email']) ?> · <?= \Inklet\Core\Security::e($user['status']) ?><?= (int)$user['is_admin'] === 1 ? ' · Administrator' : '' ?></summary>
+            <p>Blog: <?= \Inklet\Core\Security::e($user['blog_title'] ?? 'Kein Blog') ?> · Registered: <?= date('d.m.Y', (int)$user['created_at']) ?> · Last log in: <?= $user['last_login_at'] ? date('d.m.Y', (int)$user['last_login_at']) : 'nie' ?></p>
+            <form method="post" action="/admin/user/<?= (int)$user['id'] ?>">
+                <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+                <input type="hidden" name="action" value="update">
+                <label for="user_email_<?= (int)$user['id'] ?>">E-Mail</label>
+                <input id="user_email_<?= (int)$user['id'] ?>" type="email" name="email" value="<?= \Inklet\Core\Security::e($user['email']) ?>" required>
+                <label for="user_name_<?= (int)$user['id'] ?>">Username</label>
+                <input id="user_name_<?= (int)$user['id'] ?>" name="username" value="<?= \Inklet\Core\Security::e($user['username'] ?? '') ?>" required>
+                <label for="user_status_<?= (int)$user['id'] ?>">Status</label>
+                <select id="user_status_<?= (int)$user['id'] ?>" name="status">
+                    <?php foreach (['active' => 'Aktiv', 'pending' => 'Pending', 'suspended' => 'Blocked'] as $value => $label): ?>
+                        <option value="<?= $value ?>" <?= $user['status'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <label><input style="width:auto" type="checkbox" name="is_admin" value="1" <?= (int)$user['is_admin'] === 1 ? 'checked' : '' ?> <?= (int)$user['id'] === $currentUserId ? 'disabled' : '' ?>> Administrator</label>
+                <?php if ((int)$user['id'] === $currentUserId): ?><input type="hidden" name="is_admin" value="1"><?php endif; ?>
+                <label for="user_password_<?= (int)$user['id'] ?>">New password (leave blank to keep it)</label>
+                <input id="user_password_<?= (int)$user['id'] ?>" type="password" name="password" minlength="12" autocomplete="new-password">
+                <button>Save user data</button>
+            </form>
+            <?php if ((int)$user['id'] !== $currentUserId): ?>
+                <form method="post" action="/admin/user/<?= (int)$user['id'] ?>" onsubmit="return confirm('Permanently delete account and blog along with posts?')">
+                    <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+                    <button name="action" value="delete">Delete account</button>
+                </form>
+            <?php endif; ?>
+        </details>
+    <?php endforeach; ?>
+</section>

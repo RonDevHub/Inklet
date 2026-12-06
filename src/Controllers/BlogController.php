@@ -31,7 +31,7 @@ final class BlogController {
             $sql .= ' AND t.slug = ?';
             $params[] = $tagSlug;
         }
-        $sql .= ' ORDER BY p.published_at DESC LIMIT ? OFFSET ?';
+        $sql .= ' ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?';
         $params[] = $limit;
         $params[] = $offset;
         $query = Database::connection()->prepare($sql);
@@ -75,7 +75,36 @@ final class BlogController {
             http_response_code(404);
             exit('Beitrag nicht gefunden');
         }
-        View::render('post', ['post' => $post, 'html' => Markdown::render($post['body_markdown'])]);
+        $tagQuery = Database::connection()->prepare(
+            'SELECT t.name,t.slug FROM tags t JOIN post_tags pt ON pt.tag_id=t.id
+             WHERE pt.post_id=? ORDER BY t.name'
+        );
+        $tagQuery->execute([$post['id']]);
+        $blogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE id=?');
+        $blogQuery->execute([(int)$post['blog_id']]);
+        $blog = $blogQuery->fetch();
+        $imageQuery = Database::connection()->prepare('SELECT kind,filename FROM upload_metadata WHERE blog_id=?');
+        $imageQuery->execute([(int)$post['blog_id']]);
+        $images = [];
+        foreach ($imageQuery->fetchAll() as $image) {
+            $images[$image['kind']] = $image;
+        }
+        $attachmentQuery = Database::connection()->prepare(
+            'SELECT m.filename,m.mime_type FROM post_media pm JOIN media_assets m ON m.id=pm.media_id
+             WHERE pm.post_id=? ORDER BY pm.position'
+        );
+        $attachmentQuery->execute([(int)$post['id']]);
+        $signatureQuery = Database::connection()->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
+        $signatureQuery->execute([(int)$post['blog_id']]);
+        View::render('post', [
+            'post' => $post,
+            'blog' => $blog,
+            'images' => $images,
+            'attachments' => $attachmentQuery->fetchAll(),
+            'blogSignature' => (string)($signatureQuery->fetchColumn() ?: ''),
+            'html' => Markdown::render($post['body_markdown']),
+            'tags' => $tagQuery->fetchAll(),
+        ]);
     }
 
     public function blog(string $slug): void {
@@ -86,13 +115,28 @@ final class BlogController {
             http_response_code(404);
             exit('Blog nicht gefunden');
         }
-        $posts = $this->posts(null, $slug);
+        $imageQuery = Database::connection()->prepare('SELECT kind,filename FROM upload_metadata WHERE blog_id=?');
+        $imageQuery->execute([(int)$blog['id']]);
+        $images = [];
+        foreach ($imageQuery->fetchAll() as $image) {
+            $images[$image['kind']] = $image;
+        }
+        $count = Database::connection()->prepare("SELECT COUNT(*) FROM posts WHERE blog_id=? AND status='published'");
+        $count->execute([(int)$blog['id']]);
+        $limit = 10;
+        $pages = max(1, (int)ceil((int)$count->fetchColumn() / $limit));
+        $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $page = min($pages, $requestedPage === false ? 1 : $requestedPage);
+        $posts = $this->posts(null, $slug, null, $limit, ($page - 1) * $limit);
         $tags = Database::connection()->prepare(
             'SELECT DISTINCT t.name, t.slug FROM tags t JOIN post_tags pt ON pt.tag_id = t.id
              JOIN posts p ON p.id = pt.post_id WHERE t.blog_id = ? AND p.status = ? ORDER BY t.name'
         );
         $tags->execute([$blog['id'], 'published']);
-        View::render('blog', ['blog' => $blog, 'posts' => $posts, 'tags' => $tags->fetchAll()]);
+        View::render('blog', [
+            'blog' => $blog, 'posts' => $posts, 'tags' => $tags->fetchAll(), 'images' => $images,
+            'page' => $page, 'pages' => $pages,
+        ]);
     }
 
     public function search(): void {
@@ -111,12 +155,30 @@ final class BlogController {
         $this->feed(false);
     }
 
+    public function blogRss(string $slug): void {
+        $this->feed(false, $slug);
+    }
+
     public function atom(): void {
         $this->feed(true);
     }
 
-    private function feed(bool $atom): void {
-        $posts = $this->posts(null, null, null, 50);
+    private function feed(bool $atom, ?string $blogSlug = null): void {
+        $baseUrl = rtrim((string)App::config('url'), '/');
+        $homeUrl = $baseUrl;
+        $serviceName = setting('service_name', 'Inklet');
+        if ($blogSlug !== null) {
+            $blogQuery = Database::connection()->prepare('SELECT title FROM blogs WHERE slug=?');
+            $blogQuery->execute([$blogSlug]);
+            $blogTitle = $blogQuery->fetchColumn();
+            if ($blogTitle === false) {
+                http_response_code(404);
+                exit('Blog nicht gefunden');
+            }
+            $serviceName = (string)$blogTitle;
+            $homeUrl = $baseUrl . '/blog/' . rawurlencode($blogSlug);
+        }
+        $posts = $this->posts(null, $blogSlug, null, 50);
         $lastModified = 0;
         if ($posts !== []) {
             $lastModified = max(array_map(
@@ -133,22 +195,21 @@ final class BlogController {
             return;
         }
 
-        $baseUrl = rtrim((string)App::config('url'), '/');
-        $serviceName = setting('service_name', 'Inklet');
         $xml = $atom
             ? $this->atomXml($posts, $baseUrl, $serviceName)
-            : $this->rssXml($posts, $baseUrl, $serviceName);
+            : $this->rssXml($posts, $homeUrl, $serviceName);
         header('Content-Type: application/' . ($atom ? 'atom+xml' : 'rss+xml') . '; charset=utf-8');
         echo $xml;
     }
 
-    private function rssXml(array $posts, string $baseUrl, string $serviceName): string {
+    private function rssXml(array $posts, string $homeUrl, string $serviceName): string {
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         $xml .= '<rss version="2.0"><channel><title>' . $this->xml($serviceName)
-            . '</title><link>' . $this->xml($baseUrl) . '</link><description>'
+            . '</title><link>' . $this->xml($homeUrl) . '</link><description>'
             . $this->xml($serviceName) . '</description>';
         foreach ($posts as $post) {
-            $url = $baseUrl . '/blog/' . rawurlencode($post['blog_slug']) . '/' . rawurlencode($post['slug']);
+            $url = rtrim((string)App::config('url'), '/') . '/blog/'
+                . rawurlencode($post['blog_slug']) . '/' . rawurlencode($post['slug']);
             $description = (string)($post['excerpt'] ?: strip_tags(Markdown::render($post['body_markdown'])));
             $xml .= '<item><title>' . $this->xml($post['title']) . '</title><link>' . $this->xml($url)
                 . '</link><guid isPermaLink="true">' . $this->xml($url) . '</guid><pubDate>'

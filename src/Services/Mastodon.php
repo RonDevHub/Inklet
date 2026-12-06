@@ -40,11 +40,100 @@ final class Mastodon {
         ];
     }
 
+    public static function registerOAuthApplication(string $instance, string $redirectUri): array {
+        $instance = self::normalizeInstance($instance);
+        $response = self::requestWithToken($instance, null, '/api/v1/apps', 'POST', [
+            'client_name' => 'Inklet',
+            'redirect_uris' => $redirectUri,
+            'scopes' => 'read:accounts write:statuses write:media',
+            'website' => rtrim((string)\Inklet\Core\App::config('url'), '/'),
+        ]);
+        if (!is_string($response['client_id'] ?? null) || !is_string($response['client_secret'] ?? null)) {
+            throw new RuntimeException('Die Instanz hat keine OAuth-App-Zugangsdaten zurückgegeben.');
+        }
+        return ['client_id' => $response['client_id'], 'client_secret' => $response['client_secret']];
+    }
+
+    public static function authorizationUrl(
+        string $instance,
+        string $clientId,
+        string $redirectUri,
+        string $state
+    ): string {
+        $instance = self::normalizeInstance($instance);
+        return $instance . '/oauth/authorize?' . http_build_query([
+            'response_type' => 'code',
+            'client_id' => $clientId,
+            'redirect_uri' => $redirectUri,
+            'scope' => 'read:accounts write:statuses write:media',
+            'state' => $state,
+        ], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    public static function exchangeOAuthCode(
+        string $instance,
+        string $clientId,
+        string $clientSecret,
+        string $code,
+        string $redirectUri
+    ): string {
+        $instance = self::normalizeInstance($instance);
+        if (strlen($code) > 2048 || preg_match('/[\r\n]/', $clientId . $clientSecret . $code) === 1) {
+            throw new RuntimeException('Die Mastodon-OAuth-Antwort enthält ungültige Daten.');
+        }
+        $response = self::requestWithToken($instance, null, '/oauth/token', 'POST', [
+            'grant_type' => 'authorization_code',
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'redirect_uri' => $redirectUri,
+            'code' => $code,
+        ]);
+        if (!is_string($response['access_token'] ?? null) || $response['access_token'] === '') {
+            throw new RuntimeException('Die Instanz hat keinen Zugriffstoken ausgestellt.');
+        }
+        return $response['access_token'];
+    }
+
     public static function renderStatus(string $template, string $title, string $url): string {
         return trim(strtr($template, ['{title}' => $title, '{url}' => $url]));
     }
 
-    public static function publish(string $instance, string $token, string $status, string $idempotencyKey): array {
+    public static function uploadMedia(
+        string $instance,
+        string $token,
+        string $filePath,
+        string $mimeType,
+        string $description = ''
+    ): string {
+        if (!is_file($filePath) || filesize($filePath) === false
+            || (int)filesize($filePath) > 25 * 1024 * 1024
+            || !in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'audio/ogg', 'application/ogg'], true)
+            || mb_strlen($description) > 1500) {
+            throw new RuntimeException('Der Mastodon-Medienanhang ist ungültig oder zu groß.');
+        }
+        $response = self::request(
+            self::normalizeInstance($instance),
+            $token,
+            '/api/v2/media',
+            'POST',
+            [
+                'file' => new \CURLFile($filePath, $mimeType, basename($filePath)),
+                'description' => $description,
+            ]
+        );
+        if (!is_string($response['id'] ?? null) || $response['id'] === '') {
+            throw new RuntimeException('Mastodon hat keine Medienkennung zurückgegeben.');
+        }
+        return $response['id'];
+    }
+
+    public static function publish(
+        string $instance,
+        string $token,
+        string $status,
+        string $idempotencyKey,
+        array $mediaIds = []
+    ): array {
         $instance = self::normalizeInstance($instance);
         if (trim($token) === '' || trim($status) === '') {
             throw new RuntimeException('Mastodon-Zugangsdaten und Beitragstext dürfen nicht leer sein.');
@@ -54,12 +143,18 @@ final class Mastodon {
             throw new RuntimeException('Der Mastodon-Beitrag überschreitet das Limit von '
                 . $capabilities['max_characters'] . ' Zeichen.');
         }
+        $fields = ['status' => $status];
+        foreach (array_slice($mediaIds, 0, 4) as $index => $mediaId) {
+            if (is_string($mediaId) && $mediaId !== '') {
+                $fields['media_ids[' . $index . ']'] = $mediaId;
+            }
+        }
         $response = self::request(
             $instance,
             $token,
             '/api/v1/statuses',
             'POST',
-            ['status' => $status],
+            $fields,
             ['Idempotency-Key: ' . hash('sha256', $idempotencyKey)]
         );
         if (!is_string($response['id'] ?? null) || $response['id'] === '') {
@@ -76,23 +171,33 @@ final class Mastodon {
         array $fields = [],
         array $additionalHeaders = []
     ): array {
-        if (preg_match('/[\r\n]/', $token) === 1) {
+        return self::requestWithToken($instance, $token, $path, $method, $fields, $additionalHeaders);
+    }
+
+    private static function requestWithToken(
+        string $instance,
+        ?string $token,
+        string $path,
+        string $method = 'GET',
+        array $fields = [],
+        array $additionalHeaders = []
+    ): array {
+        if ($token !== null && preg_match('/[\r\n]/', $token) === 1) {
             throw new RuntimeException('Das Mastodon-Zugriffstoken enthält ungültige Zeichen.');
         }
+        $instance = self::normalizeInstance($instance);
         $host = (string)parse_url($instance, PHP_URL_HOST);
         $addresses = self::publicAddresses($host);
-        $resolve = array_map(
-            static fn(string $address): string => $host . ':443:' . (str_contains($address, ':') ? '[' . $address . ']' : $address),
-            $addresses
-        );
+        $resolve = [self::pinnedResolution($host, $addresses)];
         $curl = curl_init($instance . $path);
         if ($curl === false) {
             throw new RuntimeException('Mastodon-Verbindung konnte nicht gestartet werden.');
         }
-        $headers = array_merge(
-            ['Authorization: Bearer ' . $token, 'Accept: application/json'],
-            $additionalHeaders
-        );
+        $headers = ['Accept: application/json'];
+        if ($token !== null) {
+            $headers[] = 'Authorization: Bearer ' . $token;
+        }
+        $headers = array_merge($headers, $additionalHeaders);
         $options = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 8,
@@ -107,8 +212,11 @@ final class Mastodon {
         ];
         if ($method === 'POST') {
             $options[CURLOPT_POST] = true;
-            $options[CURLOPT_POSTFIELDS] = http_build_query($fields);
-            $options[CURLOPT_HTTPHEADER][] = 'Content-Type: application/x-www-form-urlencoded';
+            $multipart = count(array_filter($fields, static fn(mixed $value): bool => $value instanceof \CURLFile)) > 0;
+            $options[CURLOPT_POSTFIELDS] = $multipart ? $fields : http_build_query($fields);
+            if (!$multipart) {
+                $options[CURLOPT_HTTPHEADER][] = 'Content-Type: application/x-www-form-urlencoded';
+            }
         }
         curl_setopt_array($curl, $options);
         $body = curl_exec($curl);
@@ -148,5 +256,12 @@ final class Mastodon {
             throw new RuntimeException('Der Mastodon-Host besitzt keine öffentliche IP-Adresse.');
         }
         return array_values(array_unique($addresses));
+    }
+
+    private static function pinnedResolution(string $host, array $addresses): string {
+        return $host . ':443:' . implode(',', array_map(
+            static fn(string $address): string => str_contains($address, ':') ? '[' . $address . ']' : $address,
+            $addresses
+        ));
     }
 }
