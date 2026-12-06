@@ -121,5 +121,3 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 - Docker support with persistent storage.
 
 Configure SMTP and a valid site URL before enabling email confirmation or password reset. SMTP and CAPTCHA test pages are available in the administrator settings. The self-hosted arithmetic CAPTCHA needs no external service but offers weaker bot resistance than Turnstile or hCaptcha. Verify external services on the target deployment before enabling public multi-user registration.
-
-See [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) for remaining work and validation limits, including legal pages, email-confirmed address changes, and live service/instance tests.
