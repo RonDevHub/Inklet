@@ -49,7 +49,13 @@ The maximum import/export file size is 50 MiB, and PHP's upload limits also appl
 
 SQLite is the default for standalone installations. For MariaDB/MySQL, set `DB_CONNECTION=mysql` and configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`; then run `php bin/migrate.php`. Docker Compose configures MariaDB automatically.
 
-Maintenance is CLI-only; it cleans expired records and processes up to 20 queued Mastodon jobs per run. It can also delete inactive non-admin users if that administrator setting is enabled. Run it daily or more frequently if needed. Ensure `storage/` is writable by PHP and not exposed publicly. For production, serve HTTPS and set `SESSION_SECURE_COOKIE=true`.
+Maintenance cleans expired records and processes up to 20 queued Mastodon jobs per run. It can also delete inactive non-admin users if that administrator setting is enabled. Run it daily or more frequently if needed. Ensure `storage/` is writable by PHP and not exposed publicly. For production, serve HTTPS and set `SESSION_SECURE_COOKIE=true`.
+
+### External cron service
+
+The secret URL under **Administration → Allgemein → Externer Cronjob** runs the same maintenance using an HTTP GET. Configure a trusted cron provider to call it, for example every five minutes. The last five authenticated HTTP calls and their results are shown there; CLI runs are not listed. A failed maintenance run returns HTTP 500 and details are written to the server log. Mastodon delivery failures remain visible in the Mastodon outbox.
+
+The URL is a credential: anyone who knows it can run maintenance, including configured inactive-user deletion. Use HTTPS, do not publish or share the URL, and restrict access to provider, proxy and web-server logs because request URLs may be recorded. Set the public site URL in administration before copying the link. Concurrent maintenance runs using the same storage directory are prevented by a lock.
 
 ### Cron with Docker Compose
 

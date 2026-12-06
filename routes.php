@@ -11,12 +11,14 @@ use Inklet\Controllers\BlogSettingsController;
 use Inklet\Controllers\MediaController;
 use Inklet\Controllers\MastodonAccountsController;
 use Inklet\Controllers\PostTransferController;
+use Inklet\Controllers\MaintenanceController;
 return [
  ['GET','~^/$~',[BlogController::class,'home']],
  ['GET','~^/feed\.xml$~',[BlogController::class,'rss']],
  ['GET','~^/atom\.xml$~',[BlogController::class,'atom']],
  ['GET','~^/blog/([a-z0-9-]+)/feed\.xml$~',[BlogController::class,'blogRss']],
  ['GET','~^/dokumentation$~',[HelpController::class,'writingGuide']],
+ ['GET','~^/cron/([a-f0-9]{64})$~',[MaintenanceController::class,'run']],
  ['GET','~^/search$~',[BlogController::class,'search']],
  ['GET','~^/tag/([a-z0-9-]+)$~',[BlogController::class,'tag']],
  ['GET','~^/p/([a-z0-9-]+)$~',[BlogController::class,'post']],
