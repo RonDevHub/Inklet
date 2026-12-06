@@ -49,6 +49,9 @@ $metaDescription = is_array($post ?? null) && !empty($post['excerpt'])
 $canonicalPath = is_array($post ?? null) && isset($post['blog_slug'], $post['slug'])
     ? '/blog/' . rawurlencode((string)$post['blog_slug']) . '/' . rawurlencode((string)$post['slug'])
     : (is_array($blog ?? null) ? '/blog/' . rawurlencode((string)$blog['slug']) : '/');
+if ($name === 'blog' && $page > 1) {
+    $canonicalPath .= '?page=' . $page;
+}
 ?>
 <!doctype html>
 <html lang="de">
