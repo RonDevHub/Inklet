@@ -1,4 +1,7 @@
-# Inklet
+<h1 align="center">
+  <img src="https://mail-shield.net/img/icon.png" height="50"><br>
+  Inklet
+</h1>
 
 Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PDO, SQLite, and MariaDB/MySQL. The web server document root must be `public/`.
 
