@@ -1,0 +1,89 @@
+steps:
+  # 1. Main-Branch -> :latest
+  publish-latest:
+    image: woodpeckerci/plugin-kaniko
+    settings:
+      registry: ghcr.io
+      repo: rondevhub/inklet
+      username:
+        from_secret: ghcr_user
+      password:
+        from_secret: ghcr_token
+      tags: latest
+      dockerfile: Dockerfile
+      context: .
+    when:
+      branch: main
+      event: push
+
+  # 2. Beta-Branch -> :beta
+  publish-beta:
+    image: woodpeckerci/plugin-kaniko
+    settings:
+      registry: ghcr.io
+      repo: rondevhub/inklet
+      username:
+        from_secret: ghcr_user
+      password:
+        from_secret: ghcr_token
+      tags: beta
+      dockerfile: Dockerfile
+      context: .
+    when:
+      branch: beta
+      event: manual
+
+  # 3. Release-Tags -> :v1.0.0
+  publish-tag:
+    image: woodpeckerci/plugin-kaniko
+    settings:
+      registry: ghcr.io
+      repo: rondevhub/inklet
+      username:
+        from_secret: ghcr_user
+      password:
+        from_secret: ghcr_token
+      tags: ${CI_COMMIT_TAG}
+      dockerfile: Dockerfile
+      context: .
+    when:
+      event: tag
+
+  # 4. Build-Status an ntfy senden
+  notify-ntfy:
+    image: curlimages/curl:latest
+    environment:
+      NTFY_URL:
+        from_secret: ntfy_url
+      NTFY_TOKEN:
+        from_secret: ntfy_token
+    commands:
+      - |
+        set -eu
+        if [ -z "$${NTFY_URL:-}" ]; then
+          echo "NTFY_URL ist leer – Secret prüfen!" >&2
+          exit 1
+        fi
+
+        BODY="Pipeline #${CI_PIPELINE_NUMBER} (${CI_PIPELINE_EVENT} / ${CI_COMMIT_BRANCH:-${CI_COMMIT_TAG}}) ist durchgelaufen: ${CI_PIPELINE_URL}"
+
+        if [ -n "$${NTFY_TOKEN:-}" ]; then
+          curl -fsS \
+            -H "Authorization: Bearer $${NTFY_TOKEN}" \
+            -H "Title: ${CI_REPO_NAME} (#${CI_PIPELINE_NUMBER})" \
+            -d "$${BODY}" \
+            "$${NTFY_URL}"
+        else
+          curl -fsS \
+            -H "Title: ${CI_REPO_NAME} (#${CI_PIPELINE_NUMBER})" \
+            -d "$${BODY}" \
+            "$${NTFY_URL}"
+        fi
+    when:
+      event:
+        - push
+        - manual
+        - tag
+      status:
+        - success
+        - failure
