@@ -31,7 +31,7 @@ final class BlogController {
             $sql .= ' AND t.slug = ?';
             $params[] = $tagSlug;
         }
-        $sql .= ' ORDER BY p.published_at DESC LIMIT ? OFFSET ?';
+        $sql .= ' ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?';
         $params[] = $limit;
         $params[] = $offset;
         $query = Database::connection()->prepare($sql);
@@ -121,13 +121,22 @@ final class BlogController {
         foreach ($imageQuery->fetchAll() as $image) {
             $images[$image['kind']] = $image;
         }
-        $posts = $this->posts(null, $slug);
+        $count = Database::connection()->prepare("SELECT COUNT(*) FROM posts WHERE blog_id=? AND status='published'");
+        $count->execute([(int)$blog['id']]);
+        $limit = 10;
+        $pages = max(1, (int)ceil((int)$count->fetchColumn() / $limit));
+        $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $page = min($pages, $requestedPage === false ? 1 : $requestedPage);
+        $posts = $this->posts(null, $slug, null, $limit, ($page - 1) * $limit);
         $tags = Database::connection()->prepare(
             'SELECT DISTINCT t.name, t.slug FROM tags t JOIN post_tags pt ON pt.tag_id = t.id
              JOIN posts p ON p.id = pt.post_id WHERE t.blog_id = ? AND p.status = ? ORDER BY t.name'
         );
         $tags->execute([$blog['id'], 'published']);
-        View::render('blog', ['blog' => $blog, 'posts' => $posts, 'tags' => $tags->fetchAll(), 'images' => $images]);
+        View::render('blog', [
+            'blog' => $blog, 'posts' => $posts, 'tags' => $tags->fetchAll(), 'images' => $images,
+            'page' => $page, 'pages' => $pages,
+        ]);
     }
 
     public function search(): void {
