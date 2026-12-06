@@ -10,7 +10,7 @@ try {
 } catch (Throwable $e) {
     error_log('Inklet database bootstrap failed (' . get_class($e) . ').');
     http_response_code(500);
-    exit('Die Datenbank konnte nicht eingerichtet werden. Bitte prüfe die Datenbankverbindung und Dateirechte.');
+    exit('The database could not be set up. Please check the database connection and file permissions.');
 }
 try {
     Security::assertKeyConfigured();
