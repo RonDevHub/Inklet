@@ -1,17 +1,4 @@
-<h1 align="center">
-  <img src="public/assets/favicon.svg" height="50"><br>
-  Inklet
-</h1>
-
-<div align="center">
-
-![Created](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/created-at/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/lastcommit/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/stars/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/issues/*/*/en) ![GitHub Repo language](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/language/*/*/en) ![GitHub Repo license](https://mini-badges.rondev.de/github/RonDevHub/Inklet/license/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/release/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/forks/*/*/en) ![GitHub Repo downlods](https://mini-badges.rondev.de/github/RonDevHub/Inklet/downloads/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/watchers) [![status-badge](https://ci.commitcloud.net/api/badges/25/status.svg)](https://ci.commitcloud.net/repos/25) 
-
-[![Buy me a coffee](https://mini-badges.rondev.de/icon/cuptogo/Buy_me_a_Coffee-c1d82f-222/for-the-badge "Buy me a coffee")](https://www.buymeacoffee.com/RonDev)
-[![Buy me a coffee](https://mini-badges.rondev.de/icon/cuptogo/ko--fi.com-c1d82f-222/for-the-badge "Buy me a coffee")](https://ko-fi.com/U6U31EV2VS)
-[![Pizza Power](https://mini-badges.rondev.de/icon/paypal/PayPal/for-the-badge "Pizza Power")](https://www.paypal.com/donate/?hosted_button_id=PWY939TPCQ3RA)
-</div>
-<hr>
+# Inklet
 
 Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PDO, SQLite, and MariaDB/MySQL. The web server document root must be `public/`.
 
@@ -113,7 +100,7 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 - Safe Markdown rendering supports HTTPS images, internal uploaded-media paths, and the limited `<img>`, `<sub>`, `<sup>`, and `<ins>` tags; other raw HTML is removed or escaped.
 - Administrator service policies and trusted administrator-only CSS/head/footer code.
 - Markdown posts, drafts, publishing, excerpts, tags, and scoped blog/post links.
-- Public blog archives, search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
+- Public blog archives paginated at 10 published posts per page, search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
 - Encrypted Mastodon access-token storage, connection testing, instance character-limit checks, manual/automatic publishing, and a duplicate-safe retrying outbox worker.
 - Mastodon OAuth account linking, multiple accounts per user with an administrator-configurable limit, and post media attachments (instance support varies).
 - Content-security and browser security headers, AES-256-GCM helpers, and protected `APP_KEY` handling.

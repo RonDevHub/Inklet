@@ -37,7 +37,7 @@
                 });
                 const result = await response.json();
                 if (sequence !== previewSequence) return;
-                if (!response.ok) throw new Error(result.error || 'Vorschau konnte nicht geladen werden.');
+                if (!response.ok) throw new Error(result.error || 'Preview could not be loaded.');
                 preview.innerHTML = result.html;
             } catch (error) {
                 if (sequence === previewSequence) status.textContent = error.message;
@@ -48,7 +48,7 @@
     previewToggle.addEventListener('click', () => {
         previewPanel.hidden = !previewPanel.hidden;
         previewToggle.setAttribute('aria-expanded', String(!previewPanel.hidden));
-        previewToggle.textContent = previewPanel.hidden ? 'Live-Vorschau einblenden' : 'Live-Vorschau ausblenden';
+        previewToggle.textContent = previewPanel.hidden ? 'Show live preview' : 'Hide live preview';
         editorGrid.classList.toggle('preview-hidden', previewPanel.hidden);
         updatePreview();
     });
@@ -58,9 +58,9 @@
         const persist = () => {
             try {
                 sessionStorage.setItem(key, JSON.stringify(values()));
-                status.textContent = 'Entwurf wird für diese Browsersitzung lokal zwischengespeichert.';
+                status.textContent = 'Draft is cached locally for this browser session.';
             } catch (error) {
-                status.textContent = 'Lokales Zwischenspeichern ist in diesem Browser nicht verfügbar.';
+                status.textContent = 'Local caching is not available in this browser.';
             }
         };
         if (immediate) {
@@ -87,7 +87,7 @@
             }
         }
     } catch (error) {
-        status.textContent = 'Der gespeicherte lokale Entwurf konnte nicht gelesen werden.';
+        status.textContent = 'The saved local draft could not be read.';
     }
 
     form.addEventListener('input', () => {

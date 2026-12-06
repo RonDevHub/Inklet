@@ -140,7 +140,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
 </section>
 
 <section class="admin-tab-panel" id="panel-captcha" role="tabpanel" aria-labelledby="tab-captcha" hidden>
-    <h2>Serverseitiger Bot-Schutz</h2>
+    <h2>Server-side bot protection</h2>
     <p>"No CAPTCHA" only uses the existing rate cap. The self-hosted compute CAPTCHA requires no external services; it is simpler than a specialized CAPTCHA provider. Provider keys are stored encrypted.</p>
     <form method="post" action="/admin/captcha">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">

@@ -2,10 +2,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const theme = document.getElementById('blog_theme');
     if (!theme) return;
     const colors = {
-        paper: {accent: '#315f56', background: '#faf9f6', text: '#252525'},
-        midnight: {accent: '#9bc9bb', background: '#171918', text: '#e8e5df'},
-        forest: {accent: '#315b3c', background: '#f0f3ec', text: '#202820'},
-        rose: {accent: '#9b4d69', background: '#fff5f7', text: '#30232a'}
+      paper: { accent: "#315f56", background: "#faf9f6", text: "#252525" },
+      midnight: { accent: "#9bc9bb", background: "#171918", text: "#e8e5df" },
+      forest: { accent: "#315b3c", background: "#f0f3ec", text: "#202820" },
+      rose: { accent: "#9b4d69", background: "#fff5f7", text: "#30232a" },
+      ocean: { accent: "#255cb4", background: "#edf5ff", text: "#182d46" },
+      arctic: { accent: "#5bbad5", background: "#f4fcff", text: "#203640" },
+      nord: { accent: "#5e81ac", background: "#eceff4", text: "#2e3440" },
+      sunset: { accent: "#ff6b35", background: "#fff4ee", text: "#4a2a1f" },
+      volcano: { accent: "#d63b2f", background: "#fff1ef", text: "#3e1a17" },
+      lavender: { accent: "#8b5cf6", background: "#f7f4ff", text: "#30244a" },
+      dracula: { accent: "#bd93f9", background: "#282a36", text: "#f8f8f2" },
+      emerald: { accent: "#10b981", background: "#f0fdf8", text: "#1f4035" },
+      matrix: { accent: "#00ff66", background: "#0d1117", text: "#c9ffd8" },
+      gold: { accent: "#d4a017", background: "#fffbea", text: "#4a3b12" },
+      parchment: { accent: "#865426", background: "#f9f2e3", text: "#403325" },
+      carbon: { accent: "#6b7280", background: "#1f2937", text: "#f3f4f6" },
+      graphite: { accent: "#8a8f98", background: "#2b2f36", text: "#e4e7eb" },
+      gruvbox: { accent: "#d79921", background: "#282828", text: "#ebdbb2" },
+      monokai: { accent: "#a6e22e", background: "#272822", text: "#f8f8f2" },
+      tokyonight: { accent: "#7aa2f7", background: "#1a1b26", text: "#c0caf5" },
+      cyberpunk: { accent: "#ff00aa", background: "#14091f", text: "#f5dfff" },
+      neon: { accent: "#00ff88", background: "#111827", text: "#e5fff4" },
     };
     const updateDefaults = () => {
         const defaults = colors[theme.value] || colors.paper;
