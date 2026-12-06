@@ -49,9 +49,9 @@ final class AccountController {
 
             if (!valid_username($username) || !filter_var($email, FILTER_VALIDATE_EMAIL)
                 || mb_strlen($email) > 254 || !password_verify($currentPassword, $account['password_hash'])) {
-                $error = 'Bitte prüfe Benutzername und E-Mail und gib zur Bestätigung dein aktuelles Passwort ein.';
+                $error = 'Please check your username and email and enter your current password to confirm.';
             } elseif ($newPassword !== '' && (strlen($newPassword) < 12 || !hash_equals($newPassword, $passwordConfirmation))) {
-                $error = 'Das neue Passwort muss mindestens 12 Zeichen lang sein und beide Eingaben müssen übereinstimmen.';
+                $error = 'The new password must be at least 12 characters long and both entries must match.';
             } else {
                 $duplicate = $pdo->prepare(
                     'SELECT u.id FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id
@@ -59,7 +59,7 @@ final class AccountController {
                 );
                 $duplicate->execute([$email, $username, $account['id']]);
                 if ($duplicate->fetchColumn() !== false) {
-                    $error = 'Diese E-Mail-Adresse oder dieser Benutzername wird bereits verwendet.';
+                    $error = 'This email address or username is already in use.';
                 }
             }
 

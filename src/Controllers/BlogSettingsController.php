@@ -1,0 +1,184 @@
+<?php
+declare(strict_types=1);
+namespace Inklet\Controllers;
+
+use Inklet\Core\Database;
+use Inklet\Core\Security;
+use Inklet\Core\View;
+use Inklet\Services\MediaUploads;
+use PDO;
+use RuntimeException;
+
+final class BlogSettingsController {
+    private const THEMES = ['paper', 'midnight', 'forest', 'rose'];
+
+    public function settings(): void {
+        $userId = $this->userId();
+        $pdo = Database::connection();
+        $query = $pdo->prepare('SELECT * FROM blogs WHERE user_id=?');
+        $query->execute([$userId]);
+        $blog = $query->fetch();
+        if (!$blog) {
+            http_response_code(409);
+            exit('Für dieses Konto ist kein Blog eingerichtet.');
+        }
+        $metadataQuery = $pdo->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
+        $metadataQuery->execute([(int)$blog['id']]);
+        $blogSignature = (string)($metadataQuery->fetchColumn() ?: '');
+
+        $error = null;
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            Security::verifyCsrf();
+            $title = trim($this->postString('title'));
+            $description = trim($this->postString('description'));
+            $signature = trim($this->postString('signature'));
+            $theme = $this->postString('theme', 'paper');
+            $accent = isset($_POST['clear_accent_color']) ? null : $this->colorValue('accent_color');
+            $background = isset($_POST['clear_background_color']) ? null : $this->colorValue('background_color');
+            $text = isset($_POST['clear_text_color']) ? null : $this->colorValue('text_color');
+            if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000 || mb_strlen($signature) > 2000
+                || !in_array($theme, self::THEMES, true)
+                || $accent === false || $background === false || $text === false) {
+                $error = 'Bitte prüfe Blogtitel, Beschreibung, Design und Farben.';
+            } else {
+                $update = $pdo->prepare(
+                    'UPDATE blogs SET title=?,description=?,theme=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
+                );
+                $update->execute([
+                    $title,
+                    $description,
+                    $theme,
+                    $accent,
+                    $background,
+                    $text,
+                    (int)$blog['id'],
+                    $userId,
+                ]);
+                $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+                $signatureSql = $driver === 'sqlite'
+                    ? 'INSERT INTO blog_metadata(blog_id,signature) VALUES(?,?)
+                       ON CONFLICT(blog_id) DO UPDATE SET signature=excluded.signature'
+                    : 'INSERT INTO blog_metadata(blog_id,signature) VALUES(?,?)
+                       ON DUPLICATE KEY UPDATE signature=VALUES(signature)';
+                $pdo->prepare($signatureSql)->execute([(int)$blog['id'], $signature]);
+                $blogSignature = $signature;
+                $blog = array_merge($blog, [
+                    'title' => $title,
+                    'description' => $description,
+                    'theme' => $theme,
+                    'accent_color' => $accent,
+                    'background_color' => $background,
+                    'text_color' => $text,
+                ]);
+            }
+
+            if ($error === null) {
+                try {
+                    $this->processUploads((int)$blog['id'], $pdo);
+                    header('Location: /settings/blog?saved=1');
+                    return;
+                } catch (RuntimeException $uploadError) {
+                    $error = $uploadError->getMessage();
+                }
+            }
+        }
+
+        $uploads = $pdo->prepare('SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?');
+        $uploads->execute([(int)$blog['id']]);
+        $images = [];
+        foreach ($uploads->fetchAll() as $upload) {
+            $images[$upload['kind']] = $upload;
+        }
+        View::render('blog_settings', [
+            'blog' => $blog,
+            'blogSignature' => $blogSignature,
+            'images' => $images,
+            'error' => $error,
+            'saved' => ($_GET['saved'] ?? '') === '1',
+            'themes' => self::THEMES,
+        ]);
+    }
+
+    private function userId(): int {
+        if (empty($_SESSION['user_id'])) {
+            header('Location: /login');
+            exit;
+        }
+        $query = Database::connection()->prepare('SELECT id FROM users WHERE id=? AND status=?');
+        $query->execute([(int)$_SESSION['user_id'], 'active']);
+        $userId = $query->fetchColumn();
+        if ($userId === false) {
+            session_destroy();
+            header('Location: /login');
+            exit;
+        }
+        return (int)$userId;
+    }
+
+    private function processUploads(int $blogId, PDO $pdo): void {
+        foreach (['logo', 'cover', 'favicon', 'og_image'] as $kind) {
+            $remove = isset($_POST['remove_' . $kind]);
+            $file = $_FILES[$kind] ?? null;
+            $hasUpload = is_array($file) && (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+            if (!$remove && !$hasUpload) {
+                continue;
+            }
+            $existingQuery = $pdo->prepare('SELECT filename FROM upload_metadata WHERE blog_id=? AND kind=?');
+            $existingQuery->execute([$blogId, $kind]);
+            $oldFilename = $existingQuery->fetchColumn();
+            if ($remove && !$hasUpload) {
+                $pdo->prepare('DELETE FROM upload_metadata WHERE blog_id=? AND kind=?')->execute([$blogId, $kind]);
+                MediaUploads::removeStored($oldFilename === false ? [] : [(string)$oldFilename]);
+                continue;
+            }
+            if (!is_array($file)) {
+                throw new RuntimeException('Der Bild-Upload ist ungültig.');
+            }
+            $upload = MediaUploads::storeImageUpload($file, $kind === 'favicon');
+            $filename = $upload['filename'];
+
+            try {
+                $pdo->beginTransaction();
+                if ($oldFilename === false) {
+                    $save = $pdo->prepare(
+                        'INSERT INTO upload_metadata(blog_id,kind,filename,mime_type,size_bytes,width,height,created_at)
+                         VALUES(?,?,?,?,?,?,?,?)'
+                    );
+                    $save->execute([
+                        $blogId, $kind, $filename, $upload['mime_type'], $upload['size_bytes'],
+                        $upload['width'], $upload['height'], time(),
+                    ]);
+                } else {
+                    $save = $pdo->prepare(
+                        'UPDATE upload_metadata SET filename=?,mime_type=?,size_bytes=?,width=?,height=?,created_at=?
+                         WHERE blog_id=? AND kind=?'
+                    );
+                    $save->execute([
+                        $filename, $upload['mime_type'], $upload['size_bytes'],
+                        $upload['width'], $upload['height'], time(), $blogId, $kind,
+                    ]);
+                }
+                $pdo->commit();
+            } catch (\Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                MediaUploads::removeStored([$filename]);
+                throw $error;
+            }
+            MediaUploads::removeStored($oldFilename === false ? [] : [(string)$oldFilename]);
+        }
+    }
+
+    private function colorValue(string $key): string|false|null {
+        $value = trim($this->postString($key));
+        if ($value === '') {
+            return null;
+        }
+        return preg_match('/^#[0-9a-fA-F]{6}$/', $value) === 1 ? strtolower($value) : false;
+    }
+
+    private function postString(string $key, string $default = ''): string {
+        return is_string($_POST[$key] ?? null) ? $_POST[$key] : $default;
+    }
+}
