@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 ?>
-<h1>E-Mail-Adresse bestätigen</h1>
+<h1>Confirm email address</h1>
 <?php if (!empty($error)): ?>
     <p class="error"><?= \Inklet\Core\Security::e($error) ?></p>
-    <p><a href="/resend-confirmation">Bestätigungs-E-Mail erneut anfordern</a></p>
+    <p><a href="/resend-confirmation">Request confirmation email again</a></p>
 <?php else: ?>
-    <p>Mit der Bestätigung wird deine E-Mail-Adresse verifiziert. Falls eine manuelle Freischaltung nötig ist, bleibt dein Konto anschließend zunächst gesperrt.</p>
+    <p>Your email address will be verified with the confirmation. If manual activation is required, your account will remain blocked for the time being.</p>
     <form method="post" action="/confirm">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
         <input type="hidden" name="token" value="<?= \Inklet\Core\Security::e($token ?? '') ?>">
-        <button>E-Mail-Adresse bestätigen</button>
+        <button>Confirm email address</button>
     </form>
 <?php endif; ?>

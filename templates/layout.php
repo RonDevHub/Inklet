@@ -68,6 +68,9 @@ $canonicalPath = is_array($post ?? null) && isset($post['blog_slug'], $post['slu
 <style>
 :root{font-family:ui-serif,Georgia,serif;color:<?= \Inklet\Core\Security::e($palette['text']) ?>;background:<?= \Inklet\Core\Security::e($palette['background']) ?>;line-height:1.7}*{box-sizing:border-box}body{margin:0}a{color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid #ddd}header a{text-decoration:none}h1,h2{line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid #bbb;border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:<?= \Inklet\Core\Security::e($palette['accent']) ?>;color:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:#777}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:ui-monospace,monospace}pre{overflow:auto;background:#eee;padding:1rem}.error{color:#a22}.post-body img{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid #ddd;margin-top:4rem;color:#777}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid #bbb;border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
 .editor-grid.preview-hidden{grid-template-columns:1fr}
+.post-body blockquote,.editor-grid #editor-preview blockquote{margin:1.75rem 0;padding:.75rem 1.25rem;border-inline-start:4px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;border-radius:0 6px 6px 0;background:color-mix(in srgb, <?= \Inklet\Core\Security::e($palette['accent']) ?> 10%, transparent);font-style:italic}
+.post-body blockquote > :first-child,.editor-grid #editor-preview blockquote > :first-child{margin-top:0}
+.post-body blockquote > :last-child,.editor-grid #editor-preview blockquote > :last-child{margin-bottom:0}
 @media(max-width:700px){.editor-grid{grid-template-columns:1fr}}
 @media(prefers-color-scheme:dark){input,textarea,select{border-color:#555}pre{background:#242827}header,footer{border-color:#444}}
 </style>
@@ -82,17 +85,17 @@ $canonicalPath = is_array($post ?? null) && isset($post['blog_slug'], $post['slu
     <nav>
         <?php if (empty($setup)): ?>
             <?php if (!empty($_SESSION['user_id'])): ?>
-                <a href="/dashboard">Dashboard</a><a href="/settings">Einstellungen</a><a href="/settings/security">Sicherheit</a>
+                <a href="/dashboard">Dashboard</a><a href="/settings">Settings</a><a href="/settings/security">Security</a>
             <?php else: ?>
-                <a href="/login">Anmelden</a><a href="/register">Registrieren</a>
+                <a href="/login">Log in</a><?php if (registration_allowed()): ?><a href="/register">Register</a><?php endif; ?>
             <?php endif; ?>
             <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a><a href="/atom.xml">Atom</a>
-            <a href="/dokumentation">Schreibanleitung</a>
+            <a href="/dokumentation">Writing Instructions</a>
         <?php endif; ?>
     </nav>
 </header>
 <main><?php require __DIR__ . '/' . $name . '.php'; ?></main>
-<footer>Mit Inklet veröffentlicht · <a href="/">Startseite</a> · <a href="/dokumentation">Schreibanleitung</a> · <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a> · <a href="/atom.xml">Atom</a></footer>
+<footer>Published with <a href="https://codeberg.org/RonDevHub/Inklet" target="_blank" noreferrer noopener>Inklet</a> · <a href="/">Homepage</a> · <a href="/dokumentation">Writing Instructions</a> · <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a> · <a href="/atom.xml">Atom</a><br><b>Inklet</b> was created with a lot of ♥️ and care by <a href="https://rondev.de/" target="_blank" noreferrer noopener>RonDev</a></footer>
 <?= $footer_code ?? '' ?>
 <?= setting('admin_footer_code', '') ?>
 <?php if ($name === 'admin'): ?><script src="/assets/admin-tabs.js" defer></script><?php endif; ?>

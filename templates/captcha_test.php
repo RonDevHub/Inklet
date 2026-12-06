@@ -1,13 +1,13 @@
 <?php
 declare(strict_types=1);
 ?>
-<h1>CAPTCHA-Dienst testen</h1>
-<?php if ($success === true): ?><p>Die serverseitige CAPTCHA-Prüfung war erfolgreich.</p><?php endif; ?>
-<?php if ($success === false): ?><p class="error">Die CAPTCHA-Prüfung ist fehlgeschlagen. Prüfe Schlüssel, Site-Domain und Dienststatus.</p><?php endif; ?>
+<h1>Test CAPTCHA service</h1>
+<?php if ($success === true): ?><p>The server-side CAPTCHA check was successful.</p><?php endif; ?>
+<?php if ($success === false): ?><p class="error">The CAPTCHA check failed. Check key, site domain, and service status.</p><?php endif; ?>
 <?php if ($provider === 'none'): ?>
-    <p>Es ist kein CAPTCHA-Dienst konfiguriert. Wähle einen Anbieter in den Admin-Einstellungen und speichere ihn zuerst.</p>
+    <p>No CAPTCHA service is configured. Select a provider in the admin settings and save it first.</p>
 <?php else: ?>
-    <p>Aktiver Anbieter: <?= \Inklet\Core\Security::e($provider) ?></p>
+    <p>Active provider: <?= \Inklet\Core\Security::e($provider) ?></p>
     <form method="post" action="/admin/captcha/test">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
         <?php if ($provider === 'turnstile'): ?>
@@ -17,10 +17,10 @@ declare(strict_types=1);
             <div class="h-captcha" data-sitekey="<?= \Inklet\Core\Security::e($siteKey) ?>"></div>
             <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
         <?php elseif ($provider === 'self_hosted' && !empty($challenge)): ?>
-            <label for="captcha_answer">Sicherheitsfrage: <?= \Inklet\Core\Security::e($challenge['question']) ?></label>
+            <label for="captcha_answer">Security question: <?= \Inklet\Core\Security::e($challenge['question']) ?></label>
             <input type="hidden" name="captcha_nonce" value="<?= \Inklet\Core\Security::e($challenge['nonce']) ?>">
             <input id="captcha_answer" type="number" name="captcha_answer" min="4" max="18" required>
         <?php endif; ?>
-        <button>Prüfung ausführen</button>
+        <button>Run check</button>
     </form>
 <?php endif; ?>

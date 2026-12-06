@@ -2,49 +2,49 @@
 declare(strict_types=1);
 ?>
 <article>
-    <h1>Schreibanleitung</h1>
-    <p>Beiträge werden im Editor mit Markdown verfasst. Die Live-Vorschau erscheint neben dem Editor und lässt sich ein- und ausblenden. HTML wird bereinigt: Nur die unten genannten Bild- und Textformat-Tags sind erlaubt; beliebige Attribute und Skripte werden entfernt.</p>
-    <h2>Überschriften und Text</h2>
-    <pre><code># Überschrift 1
-## Überschrift 2
+    <h1>Writing Instructions</h1>
+    <p>Posts are written in the editor using Markdown. The live preview appears next to the editor and can be shown or hidden. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
+    <h2>Headings and Text</h2>
+    <pre><code># Headings 1
+## Headings 2
 
-Ein normaler Absatz. Für einen neuen Absatz eine Leerzeile lassen.
+A normal paragraph. Leave a blank line for a new paragraph.
 
-*kursiv* und **fett** und ~~durchgestrichen~~</code></pre>
-    <h2>Listen und Zitate</h2>
-    <pre><code>- Erster Punkt
-- Zweiter Punkt
+*kursiv* und **bold** und ~~crossed out~~</code></pre>
+    <h2>Lists and Quotes</h2>
+    <pre><code>- First point
+- Second point
 
-1. Erster Schritt
-2. Zweiter Schritt
+1. First step
+2. Second step
 
-&gt; Ein eingerücktes Zitat</code></pre>
-    <h2>Links und Code</h2>
+&gt; An indented quote</code></pre>
+    <h2>Links and Code</h2>
     <pre><code>[Inklet](https://example.org)
 
 `$variable = true;`
 
 ```php
-echo "Code wird als Code angezeigt";
+echo "Code is displayed as code";
 ```</code></pre>
-    <h2>Bilder</h2>
-    <p>Markdown-Bilder können auf externe HTTPS-Bilder oder auf Bilder unter „Einstellungen → Blog-Design“ zeigen:</p>
-    <pre><code>![Beschreibung](https://example.org/bild.jpg)
-![Hochgeladenes Bild](/media/DATEINAME)</code></pre>
-    <p>Alternativ ist ein eingeschränktes HTML-Bild möglich. Erlaubt sind nur Quelle, Alternativtext und Titel; Ereignis- und Stilattribute werden entfernt:</p>
-    <pre><code>&lt;img src="https://example.org/bild.jpg" alt="Beschreibung"&gt;</code></pre>
-    <p>Hochgeladene Bilder werden öffentlich ausgeliefert. Unsichere Quellen wie <code>javascript:</code> und nicht-HTTPS externe Bilder werden blockiert.</p>
-    <h2>Inline-Formatierung</h2>
-    <pre><code>H&lt;sub&gt;2&lt;/sub&gt;O, x&lt;sup&gt;2&lt;/sup&gt; und &lt;ins&gt;unterstrichener Text&lt;/ins&gt;</code></pre>
-    <p>Unterstützt werden dafür nur <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code> und <code>&lt;ins&gt;</code> ohne HTML-Attribute.</p>
-    <p>Im Editor kannst du außerdem bis zu vier Medien direkt an einen Beitrag anhängen. Mastodon erhält diese Anhänge beim Veröffentlichen; OGG-Audio wird als Audiodatei eingebettet.</p>
-    <h2>Beitrag veröffentlichen</h2>
+    <h2>Images</h2>
+    <p>Markdown images can point to external HTTPS images or to images under "Settings → Blog Design":</p>
+    <pre><code>![Description](https://example.org/image.jpg)
+![Uploaded image](/media/FILENAME)</code></pre>
+    <p>Alternatively, a restricted HTML image is possible. Only source, alternative text, and title are allowed; Event and style attributes are removed:</p>
+    <pre><code>&lt;img src="https://example.org/image.jpg" alt="Description"&gt;</code></pre>
+    <p>Uploaded images are publicly displayed. Insecure sources such as <code>javascript:</code> and non-HTTPS external images are blocked.</p>
+    <h2>Inline formatting</h2>
+    <pre><code>H&lt;sub&gt;2&lt;/sub&gt;O, x&lt;sup&gt;2&lt;/sup&gt; and &lt;ins&gt;underlined text&lt;/ins&gt;</code></pre>
+    <p>Only supported for this purpose <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code> and <code>&lt;ins&gt;</code> without HTML attributes.</p>
+    <p>In the editor, you can also attach up to four media directly to a post. Mastodon receives these attachments upon publishing; OGG audio is embedded as an audio file.</p>
+    <h2>Publish article</h2>
     <ol>
-        <li>Wähle einen aussagekräftigen Titel. Daraus wird automatisch die Beitragsadresse erzeugt.</li>
-        <li>Der Auszug ist optional und erscheint in Übersichten und Feeds.</li>
-        <li>Trage bis zu zehn Tags in das separate Tag-Feld ein; trenne sie durch Kommas.</li>
-        <li>Speichere den Beitrag als Entwurf oder wähle „Veröffentlicht“.</li>
+        <li>Choose a meaningful title. This will automatically generate the post address.</li>
+        <li>The excerpt is optional and appears in overviews and feeds.</li>
+        <li>Enter up to ten tags in the separate tag field; separate them with commas.</li>
+        <li>Save the post as a draft or select "Published".</li>
     </ol>
-    <p>Markdown wird im Inhaltsfeld geschrieben. Tags und Auszug gehören in ihre eigenen Felder und werden nicht in den Markdown-Text eingefügt.</p>
-    <p><a class="button" href="/editor">Zum Editor</a></p>
+    <p>Markdown is written in the content field. Tags and excerpts belong in their own fields and are not inserted into the Markdown text.</p>
+    <p><a class="button" href="/editor">To the editor</a></p>
 </article>

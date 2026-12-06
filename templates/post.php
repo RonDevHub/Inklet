@@ -8,7 +8,7 @@ declare(strict_types=1);
     <h1><?= \Inklet\Core\Security::e($post['title']) ?></h1>
     <?php if (!empty($tags)): ?>
         <p class="post-tags" aria-label="Tags">
-            <?php foreach ($tags as $tag): ?><a href="/tag/<?= rawurlencode($tag['slug']) ?>"><?= \Inklet\Core\Security::e($tag['name']) ?></a> <?php endforeach; ?>
+            <?php foreach ($tags as $tag): ?><a href="/tag/<?= rawurlencode($tag['slug']) ?>">#<?= \Inklet\Core\Security::e($tag['name']) ?></a> <?php endforeach; ?>
         </p>
     <?php endif; ?>
     <div class="post-body"><?= $html ?></div>

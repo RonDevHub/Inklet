@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 ?>
-<h1>Bestätigungs-E-Mail erneut senden</h1>
-<p>Gib die bei der Registrierung verwendete E-Mail-Adresse ein. Die Antwort verrät nicht, ob ein Konto dazu existiert.</p>
+<h1>Resend confirmation email</h1>
+<p>Enter the email address used during registration. The answer does not reveal whether an account exists for this.</p>
 <form method="post" action="/resend-confirmation">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-    <label for="email">E-Mail-Adresse</label><input id="email" type="email" name="email" required maxlength="254">
-    <button>E-Mail erneut senden</button>
+    <label for="email">Email address</label><input id="email" type="email" name="email" required maxlength="254">
+    <button>Resend email</button>
 </form>
