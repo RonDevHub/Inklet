@@ -120,6 +120,25 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .editor-tags{justify-content:flex-start}.editor-tag{font-size:.9rem}.editor-actions{justify-content:flex-start}
 .editor-tag[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}
 .writing-editor pre{background:var(--surface)}.writing-editor :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.dashboard-toolbar{ display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.75rem 0;}
+.post-list{ display: flex; flex-direction: column; gap: 0.35rem;}
+.post-card{ margin: 0; border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 5px; padding: 0.55rem 0.85rem; background: rgba(128, 128, 128, 0.03); transition: border-color 0.15s ease;}
+.post-card:hover{ border-color: rgba(128, 128, 128, 0.5);}
+.post-card__header{ display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;}
+.post-card__title-group{ display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; min-width: 0;}
+.post-card__title{ font-size: 0.98rem;}
+.post-card__badge{ font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.08rem 0.38rem; border-radius: 3px; border: 1px solid rgba(128, 128, 128, 0.3); opacity: 0.8;}
+.post-card__actions{ display: flex; align-items: center; gap: 0.65rem; font-size: 0.86rem; flex-shrink: 0;}
+.post-card__inline-form{ display: inline; margin: 0;}
+.post-card__link{ background: none; border: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; opacity: 0.8;}
+.post-card__link:hover{ opacity: 1;}
+.post-card__link--danger:hover{ color: #e5484d;}
+.post-card__meta{ margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid rgba(128, 128, 128, 0.18); font-size: 0.84rem;}
+.post-card__mastodon-row{ margin: 0.15rem 0;}
+.post-card__status{ font-family: monospace; opacity: 0.85;}
+.post-card__queue-form{ margin-top: 0.4rem;}
+.post-card__btn{ font-size: 0.78rem; padding: 0.2rem 0.5rem; border-radius: 4px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; cursor: pointer;}
+.post-card__btn:hover{ background: rgba(128, 128, 128, 0.15);}
 <?php endif; ?>
 </style>
 <?= $head_code ?? '' ?>
