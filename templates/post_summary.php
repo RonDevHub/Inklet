@@ -4,4 +4,4 @@ declare(strict_types=1);
 $summaryUrl = '/blog/' . rawurlencode((string)$summaryPost['blog_slug']) . '/' . rawurlencode((string)$summaryPost['slug']);
 ?>
 <div class="post-body"><?= $summaryHtml ?></div>
-<?php if ($hasMore): ?><p><a href="<?= \Inklet\Core\Security::e($summaryUrl) ?>">Weiterlesen</a></p><?php endif; ?>
+<?php if ($hasMore): ?><p><a href="<?= \Inklet\Core\Security::e($summaryUrl) ?>">Read more</a></p><?php endif; ?>
