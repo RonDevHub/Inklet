@@ -93,11 +93,11 @@ final class DashboardController {
                 ? array_values(array_filter(array_map('intval', $_POST['remove_media']), static fn(int $mediaId): bool => $mediaId > 0))
                 : [];
             if (count($removeMedia) > 4 || count($attachments) - count($removeMedia) > 4) {
-                $error='Ungültige Medienauswahl.';
+                $error='Invalid media selection.';
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));return;
             }
             if(strlen($excerpt)>1000 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
-                $error='Der Auszug darf höchstens 1000 Zeichen lang sein; Tags dürfen höchstens 100 Zeichen lang sein.';
+                $error='The excerpt may be at most 1,000 characters long; tags may be at most 100 characters long.';
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));return;
             }
             if($title===''||$body===''){ $error='Titel und Inhalt sind erforderlich.';View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));return;}

@@ -55,7 +55,7 @@ final class InstallController {
             || !valid_username($username)
             || strlen($password) < 12
             || !hash_equals($password, $confirmation)) {
-            $error = 'Bitte prüfe Blogname, E-Mail, Benutzernamen (3–30 Zeichen: a–z, 0–9, Punkt, Bindestrich, Unterstrich) und beide übereinstimmenden Passwörter (mindestens 12 Zeichen).';
+            $error = 'Please check the blog name, email, username (3-30 characters: a-z, 0-9, dot, hyphen, underscore), and ensure both passwords match (at least 12 characters).';
             View::render('install', compact('error') + ['setup' => true]);
             return;
         }
@@ -81,7 +81,7 @@ final class InstallController {
             $existing->execute([$email]);
             if ((int)$existing->fetchColumn() > 0) {
                 $pdo->rollBack();
-                $error = 'Diese E-Mail-Adresse ist bereits vergeben.';
+                $error = 'This email address is already in use.';
                 View::render('install', compact('error') + ['setup' => true]);
                 return;
             }
@@ -89,7 +89,7 @@ final class InstallController {
             $existingUsername->execute([$username]);
             if ((int)$existingUsername->fetchColumn() > 0) {
                 $pdo->rollBack();
-                $error = 'Dieser Benutzername ist bereits vergeben.';
+                $error = 'This username is already taken.';
                 View::render('install', compact('error') + ['setup' => true]);
                 return;
             }
@@ -121,7 +121,7 @@ final class InstallController {
                 $pdo->rollBack();
             }
             error_log('Initial administrator setup failed due to a database error.');
-            $error = 'Die Einrichtung konnte nicht abgeschlossen werden. Bitte prüfe die Datenbank und versuche es erneut.';
+            $error = 'The setup could not be completed. Please check the database and try again.';
             View::render('install', compact('error') + ['setup' => true]);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {

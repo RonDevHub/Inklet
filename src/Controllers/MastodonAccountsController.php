@@ -39,7 +39,7 @@ final class MastodonAccountsController {
                 $template = '{title} {url}';
             }
             if ($token === '' || strlen($token) > 4096 || mb_strlen($template) > 1000) {
-                $this->render($userId, 'Bitte gib einen gültigen Zugriffstoken und eine Vorlage mit höchstens 1000 Zeichen an.');
+                $this->render($userId, 'Please provide a valid access token and a template with a maximum of 1000 characters.');
                 return;
             }
             try {
@@ -71,7 +71,7 @@ final class MastodonAccountsController {
             $instance = Mastodon::normalizeInstance($instance);
             $redirectUri = rtrim((string)App::config('url'), '/') . '/settings/mastodon/oauth/callback';
             if (parse_url($redirectUri, PHP_URL_SCHEME) !== 'https') {
-                throw new RuntimeException('Mastodon-OAuth benötigt eine öffentliche HTTPS-Site-URL. Ein Administrator kann sie unter Administration → Allgemein → Öffentliche Seitenadresse eintragen.');
+                throw new RuntimeException('Mastodon OAuth requires a public HTTPS site URL. An administrator can enter it under Administration → General → Public site address.');
             }
             $application = Mastodon::registerOAuthApplication($instance, $redirectUri);
             $state = bin2hex(random_bytes(32));
@@ -99,11 +99,11 @@ final class MastodonAccountsController {
             || (int)($challenge['created_at'] ?? 0) < time() - 600
             || !is_string($challenge['state'] ?? null)
             || !hash_equals($challenge['state'], $state)) {
-            $this->render($userId, 'Die Mastodon-Autorisierung ist ungültig oder abgelaufen. Bitte starte sie erneut.');
+            $this->render($userId, 'The Mastodon authorization is invalid or has expired. Please initiate it again.');
             return;
         }
         if (isset($_GET['error']) || !is_string($_GET['code'] ?? null)) {
-            $this->render($userId, 'Die Mastodon-Autorisierung wurde abgebrochen.');
+            $this->render($userId, 'Mastodon authorization was cancelled.');
             return;
         }
         try {
@@ -124,7 +124,7 @@ final class MastodonAccountsController {
                 '{title} {url}',
                 false
             );
-            $this->render($userId, 'Mastodon-Konto @' . $verified['account'] . ' wurde verbunden.');
+            $this->render($userId, 'Mastodon account @' . $verified['account'] . ' has been connected.');
         } catch (RuntimeException $error) {
             $this->render($userId, $error->getMessage());
         }
@@ -139,7 +139,7 @@ final class MastodonAccountsController {
         $query = $pdo->prepare('SELECT id FROM mastodon_accounts WHERE id=? AND user_id=?');
         $query->execute([$accountId, $userId]);
         if ($query->fetchColumn() === false) {
-            $this->render($userId, 'Dieses Mastodon-Konto wurde nicht gefunden.');
+            $this->render($userId, 'This Mastodon account was not found.');
             return;
         }
         if ($action === 'update') {
@@ -148,7 +148,7 @@ final class MastodonAccountsController {
                 $template = '{title} {url}';
             }
             if (mb_strlen($template) > 1000) {
-                $this->render($userId, 'Die Vorlage darf höchstens 1000 Zeichen lang sein.');
+                $this->render($userId, 'The template may be no longer than 1000 characters.');
                 return;
             }
             $update = $pdo->prepare(
@@ -164,7 +164,7 @@ final class MastodonAccountsController {
                 $pdo->prepare(
                     "UPDATE mastodon_account_outbox SET status='cancelled',last_error=?,updated_at=?
                      WHERE account_id=? AND status IN ('pending','retry')"
-                )->execute(['Mastodon-Konto entfernt.', time(), $accountId]);
+                )->execute(['Mastodon account removed.', time(), $accountId]);
                 $pdo->prepare('DELETE FROM mastodon_accounts WHERE id=? AND user_id=?')->execute([$accountId, $userId]);
                 $pdo->commit();
             } catch (\Throwable $error) {
@@ -176,7 +176,7 @@ final class MastodonAccountsController {
             header('Location: /settings/mastodon?disconnected=1');
             return;
         }
-        $this->render($userId, 'Unbekannte Aktion.');
+        $this->render($userId, 'Unknown action.');
     }
 
     public function test(string $id): void {
@@ -188,7 +188,7 @@ final class MastodonAccountsController {
         $query->execute([(int)$id, $userId]);
         $account = $query->fetch();
         if (!$account) {
-            $this->render($userId, 'Dieses Mastodon-Konto wurde nicht gefunden.');
+            $this->render($userId, 'This Mastodon account was not found.');
             return;
         }
         try {
@@ -198,8 +198,8 @@ final class MastodonAccountsController {
             );
             $this->render(
                 $userId,
-                'Verbindung erfolgreich: @' . $result['account'] . ' · maximal '
-                    . $result['max_characters'] . ' Zeichen.'
+                'Connection successful: @' . $result['account'] . ' · maximum '
+                    . $result['max_characters'] . ' characters.'
             );
         } catch (RuntimeException $error) {
             $this->render($userId, $error->getMessage());
@@ -247,7 +247,7 @@ final class MastodonAccountsController {
         $count->execute([$userId]);
         $limit = max(1, min(20, (int)setting('mastodon_account_limit', '3')));
         if ((int)$count->fetchColumn() >= $limit) {
-            throw new RuntimeException('Das Administrationslimit von ' . $limit . ' Mastodon-Konten ist erreicht.');
+            throw new RuntimeException('The administrative limit of ' . $limit . ' Mastodon accounts has been reached.');
         }
     }
 

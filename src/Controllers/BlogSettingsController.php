@@ -20,7 +20,7 @@ final class BlogSettingsController {
         $blog = $query->fetch();
         if (!$blog) {
             http_response_code(409);
-            exit('Für dieses Konto ist kein Blog eingerichtet.');
+            exit('No blog has been set up for this account.');
         }
         $metadataQuery = $pdo->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
         $metadataQuery->execute([(int)$blog['id']]);
@@ -39,7 +39,7 @@ final class BlogSettingsController {
             if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000 || mb_strlen($signature) > 2000
                 || !in_array($theme, self::THEMES, true)
                 || $accent === false || $background === false || $text === false) {
-                $error = 'Bitte prüfe Blogtitel, Beschreibung, Design und Farben.';
+                $error = 'Please check the blog title, description, design, and colors.';
             } else {
                 $update = $pdo->prepare(
                     'UPDATE blogs SET title=?,description=?,theme=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
@@ -132,7 +132,7 @@ final class BlogSettingsController {
                 continue;
             }
             if (!is_array($file)) {
-                throw new RuntimeException('Der Bild-Upload ist ungültig.');
+                throw new RuntimeException('The image upload is invalid.');
             }
             $upload = MediaUploads::storeImageUpload($file, $kind === 'favicon');
             $filename = $upload['filename'];

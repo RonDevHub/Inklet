@@ -73,7 +73,7 @@ final class BlogController {
     private function renderPost(?array $post): void {
         if ($post === null) {
             http_response_code(404);
-            exit('Beitrag nicht gefunden');
+            exit('Article not found');
         }
         $tagQuery = Database::connection()->prepare(
             'SELECT t.name,t.slug FROM tags t JOIN post_tags pt ON pt.tag_id=t.id
@@ -113,7 +113,7 @@ final class BlogController {
         $blog = $query->fetch();
         if (!$blog) {
             http_response_code(404);
-            exit('Blog nicht gefunden');
+            exit('Blog could not be found');
         }
         $imageQuery = Database::connection()->prepare('SELECT kind,filename FROM upload_metadata WHERE blog_id=?');
         $imageQuery->execute([(int)$blog['id']]);
@@ -173,7 +173,7 @@ final class BlogController {
             $blogTitle = $blogQuery->fetchColumn();
             if ($blogTitle === false) {
                 http_response_code(404);
-                exit('Blog nicht gefunden');
+                exit('Blog could not be found');
             }
             $serviceName = (string)$blogTitle;
             $homeUrl = $baseUrl . '/blog/' . rawurlencode($blogSlug);
