@@ -20,30 +20,30 @@ final class MediaUploads {
 
     public static function storeImageUpload(array $file, bool $favicon = false): array {
         if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            throw new MediaUploadException('Der Bild-Upload ist fehlgeschlagen.');
+            throw new MediaUploadException('The image upload failed.');
         }
         $path = is_string($file['tmp_name'] ?? null) ? $file['tmp_name'] : '';
         $size = is_file($path) ? (int)filesize($path) : 0;
         if ($size < 1 || $size > 5 * 1024 * 1024 || !is_uploaded_file($path)) {
-            throw new MediaUploadException('Bilder müssen gültige Uploads sein und dürfen höchstens 5 MB groß sein.');
+            throw new MediaUploadException('Images must be valid uploads and cannot exceed 5 MB in size.');
         }
         $finfo = new \finfo(FILEINFO_MIME_TYPE);
         $mime = $finfo->file($path);
         if (!is_string($mime) || !in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true)) {
-            throw new MediaUploadException('Erlaubt sind JPEG-, PNG-, WebP- und GIF-Bilder.');
+            throw new MediaUploadException('JPEG, PNG, WebP, and GIF images are permitted.');
         }
         if ($favicon && $mime !== 'image/png') {
-            throw new MediaUploadException('Favicons müssen als PNG hochgeladen werden.');
+            throw new MediaUploadException('Favicons must be uploaded as PNG files.');
         }
         $image = getimagesize($path);
         if ($image === false || $image['mime'] !== $mime) {
-            throw new MediaUploadException('Die Bilddatei konnte nicht sicher gelesen werden.');
+            throw new MediaUploadException('The image file could not be read securely.');
         }
         $width = (int)$image[0];
         $height = (int)$image[1];
         if ($width < 1 || $height < 1 || $width > 5000 || $height > 5000 || $width * $height > 16000000
             || ($favicon && ($width > 512 || $height > 512))) {
-            throw new MediaUploadException('Bilder dürfen höchstens 5000 × 5000 Pixel und 16 Megapixel, Favicons höchstens 512 × 512 Pixel haben.');
+            throw new MediaUploadException('Images may have a maximum size of 5000 × 5000 pixels and 16 megapixels; favicons may have a maximum size of 512 × 512 pixels.');
         }
         return self::moveUpload($path, self::TYPES[$mime], [
             'mime_type' => $mime,
@@ -66,12 +66,12 @@ final class MediaUploads {
             }
         }
         if ($selected > 4) {
-            throw new MediaUploadException('Pro Beitrag sind höchstens vier Medienanhänge erlaubt.');
+            throw new MediaUploadException('A maximum of four media attachments is permitted per post.');
         }
         $existing = $pdo->prepare('SELECT COUNT(*) FROM post_media WHERE post_id=?');
         $existing->execute([$postId]);
         if ((int)$existing->fetchColumn() + $selected > 4) {
-            throw new MediaUploadException('Pro Beitrag sind höchstens vier Medienanhänge erlaubt.');
+            throw new MediaUploadException('A maximum of four media attachments is permitted per post.');
         }
         $stored = [];
         $totalBytes = 0;
@@ -82,36 +82,36 @@ final class MediaUploads {
                 continue;
             }
             if ($error !== UPLOAD_ERR_OK) {
-                throw new MediaUploadException('Ein Medienanhang konnte nicht hochgeladen werden.');
+                throw new MediaUploadException('A media attachment could not be uploaded.');
             }
             $path = is_string($files['tmp_name'][$index] ?? null) ? $files['tmp_name'][$index] : '';
             $size = is_file($path) ? (int)filesize($path) : 0;
             if ($size < 1 || $size > 10 * 1024 * 1024 || !is_uploaded_file($path)) {
-                throw new MediaUploadException('Medienanhänge müssen gültige Uploads sein und dürfen jeweils höchstens 10 MB groß sein.');
+                throw new MediaUploadException('Media attachments must be valid uploads, and each one may be no larger than 10 MB.');
             }
             $totalBytes += $size;
             if ($totalBytes > 25 * 1024 * 1024) {
-                throw new MediaUploadException('Alle Medienanhänge zusammen dürfen höchstens 25 MB groß sein.');
+                throw new MediaUploadException('The total size of all media attachments must not exceed 25 MB.');
             }
             $finfo = new \finfo(FILEINFO_MIME_TYPE);
             $mime = $finfo->file($path);
             if (!is_string($mime) || !isset(self::TYPES[$mime])) {
-                throw new MediaUploadException('Erlaubt sind JPEG, PNG, WebP, GIF und OGG-Audio.');
+                throw new MediaUploadException('JPEG, PNG, WebP, GIF, and OGG audio are permitted.');
             }
             $width = null;
             $height = null;
             if (str_starts_with($mime, 'image/')) {
                 $image = getimagesize($path);
                 if ($image === false || $image['mime'] !== $mime) {
-                    throw new MediaUploadException('Ein Bildanhang konnte nicht sicher gelesen werden.');
+                    throw new MediaUploadException('An image attachment could not be read securely.');
                 }
                 $width = (int)$image[0];
                 $height = (int)$image[1];
                 if ($width < 1 || $height < 1 || $width > 5000 || $height > 5000 || $width * $height > 16000000) {
-                    throw new MediaUploadException('Bilder dürfen höchstens 5000 × 5000 Pixel und 16 Megapixel haben.');
+                    throw new MediaUploadException('Images may have a maximum size of 5000 × 5000 pixels and 16 megapixels.');
                 }
             } elseif (file_get_contents($path, false, null, 0, 4) !== 'OggS') {
-                throw new MediaUploadException('Die OGG-Datei besitzt keinen gültigen Container-Header.');
+                throw new MediaUploadException('The OGG file does not have a valid container header.');
             }
 
             $upload = self::moveUpload($path, self::TYPES[$mime], [
@@ -159,12 +159,12 @@ final class MediaUploads {
     private static function moveUpload(string $temporaryPath, string $extension, array $metadata): array {
         $directory = App::$basePath . '/storage/uploads';
         if (!is_dir($directory) && !mkdir($directory, 0770, true) && !is_dir($directory)) {
-            throw new MediaUploadException('Der private Upload-Ordner konnte nicht angelegt werden.');
+            throw new MediaUploadException('The private upload folder could not be created.');
         }
         $filename = bin2hex(random_bytes(32)) . '.' . $extension;
         $destination = $directory . '/' . $filename;
         if (!move_uploaded_file($temporaryPath, $destination)) {
-            throw new MediaUploadException('Die Datei konnte nicht sicher gespeichert werden.');
+            throw new MediaUploadException('The file could not be saved securely.');
         }
         return $metadata + ['filename' => $filename, 'path' => $destination];
     }

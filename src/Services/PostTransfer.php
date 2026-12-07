@@ -22,7 +22,7 @@ final class PostTransfer {
         $query->execute([$blogId]);
         $posts = $query->fetchAll();
         if (count($posts) > self::MAX_POSTS) {
-            throw new RuntimeException('Der Export enthält mehr als 10000 Beiträge.');
+            throw new RuntimeException('The export contains more than 10,000 entries.');
         }
         $tags = $pdo->prepare(
             'SELECT t.name FROM tags t JOIN post_tags pt ON pt.tag_id=t.id WHERE pt.post_id=? ORDER BY t.name'
@@ -56,21 +56,21 @@ final class PostTransfer {
                 $owned->execute([$blogId, $filename, $blogId, $filename]);
                 if ($owned->fetchColumn() === false) {
                     if (isset($localFiles[$filename])) {
-                        throw new RuntimeException('Ein verlinktes Medium gehört nicht zu diesem Blog und kann nicht exportiert werden.');
+                        throw new RuntimeException('A linked medium does not belong to this blog and cannot be exported.');
                     }
                     continue;
                 }
                 $path = App::$basePath . '/storage/uploads/' . $filename;
                 $size = is_file($path) ? filesize($path) : false;
                 if ($size === false || $size < 1 || $size > 10 * 1024 * 1024) {
-                    throw new RuntimeException('Eine Mediendatei fehlt oder ist zu groß für den Export.');
+                    throw new RuntimeException('A media file is missing or is too large for export.');
                 }
                 $mediaBytes += (int)ceil($size / 3) * 4;
                 if ($mediaBytes > self::MAX_BYTES) {
-                    throw new RuntimeException('Der Export überschreitet die Grenze von 50 MB.');
+                    throw new RuntimeException('The export exceeds the 50 MB limit.');
                 }
                 $data = file_get_contents($path);
-                if ($data === false) throw new RuntimeException('Eine Mediendatei konnte nicht gelesen werden.');
+                if ($data === false) throw new RuntimeException('A media file could not be read.');
                 $media[$filename] = base64_encode($data);
             }
             $exportPosts[] = [
@@ -87,7 +87,7 @@ final class PostTransfer {
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
         );
         if (strlen($json) > self::MAX_BYTES) {
-            throw new RuntimeException('Der Export überschreitet die Grenze von 50 MB.');
+            throw new RuntimeException('The export exceeds the 50 MB limit.');
         }
         return $json;
     }
@@ -95,14 +95,14 @@ final class PostTransfer {
     public static function import(PDO $pdo, int $blogId, string $path, string $format): array {
         $size = is_file($path) ? filesize($path) : false;
         if ($size === false || $size < 1 || $size > self::MAX_BYTES) {
-            throw new RuntimeException('Die Datei ist leer oder größer als 50 MB.');
+            throw new RuntimeException('The file is empty or larger than 50 MB.');
         }
         if ($format === 'writefreely') {
             [$posts, $media] = [self::readWriteFreely($path), []];
         } elseif ($format === 'inklet') {
             [$posts, $media] = self::readInklet($path);
         } else {
-            throw new RuntimeException('Unbekanntes Importformat.');
+            throw new RuntimeException('Unknown import format.');
         }
         $known = [];
         $existing = $pdo->prepare('SELECT id FROM posts WHERE blog_id=?');
@@ -137,7 +137,7 @@ final class PostTransfer {
                 foreach ($required as $oldName) {
                     if (!array_key_exists($oldName, $media)) {
                         if ($format === 'writefreely' || !isset($localFiles[$oldName])) continue;
-                        throw new RuntimeException('Eine im Beitrag referenzierte Mediendatei fehlt im Export.');
+                        throw new RuntimeException('A media file referenced in the post is missing from the export.');
                     }
                     $storedMedia[$oldName] = self::restoreMedia($pdo, $blogId, $oldName, $media[$oldName], $createdFiles);
                 }
@@ -148,7 +148,7 @@ final class PostTransfer {
                         : $match[0],
                     $body
                 );
-                if ($body === null) throw new RuntimeException('Medienlinks konnten nicht verarbeitet werden.');
+                if ($body === null) throw new RuntimeException('Media links could not be processed.');
                 $slug = unique_post_slug($post['slug'] !== '' ? $post['slug'] : $post['title'], $pdo, $blogId);
                 $insert = $pdo->prepare(
                     'INSERT INTO posts(blog_id,title,slug,excerpt,body_markdown,status,created_at,updated_at,published_at)
@@ -179,38 +179,38 @@ final class PostTransfer {
 
     private static function readWriteFreely(string $path): array {
         $handle = fopen($path, 'rb');
-        if ($handle === false) throw new RuntimeException('Die CSV-Datei konnte nicht geöffnet werden.');
+        if ($handle === false) throw new RuntimeException('The CSV file could not be opened.');
         try {
             $headers = fgetcsv($handle, 0, ',', '"', '');
-            if (!is_array($headers)) throw new RuntimeException('Die CSV-Datei besitzt keine Kopfzeile.');
+            if (!is_array($headers)) throw new RuntimeException('The CSV file does not have a header row.');
             $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string)$headers[0]);
             if (count($headers) !== count(array_unique($headers))
                 || array_diff(['id', 'slug', 'blog', 'url', 'created', 'title', 'body'], $headers) !== []) {
-                throw new RuntimeException('Die CSV-Kopfzeile entspricht nicht dem WriteFreely-Export.');
+                throw new RuntimeException('The CSV header does not match the WriteFreely export.');
             }
             $posts = [];
             while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
                 if ($row === [null]) continue;
                 if (count($row) !== count($headers) || count($posts) >= self::MAX_POSTS) {
-                    throw new RuntimeException('Die CSV enthält eine ungültige Zeile oder zu viele Beiträge.');
+                    throw new RuntimeException('The CSV contains an invalid row or too many entries.');
                 }
                 $entry = array_combine($headers, $row);
-                if (!is_array($entry)) throw new RuntimeException('Die CSV-Zeile konnte nicht gelesen werden.');
+                if (!is_array($entry)) throw new RuntimeException('The CSV line could not be read.');
                 $parts = parse_url((string)$entry['url']);
                 if (!is_array($parts) || !isset($parts['host']) || trim((string)$entry['id']) === '') {
-                    throw new RuntimeException('Die CSV enthält einen Beitrag ohne gültige Herkunftsadresse oder ID.');
+                    throw new RuntimeException('The CSV contains an entry without a valid origin address or ID.');
                 }
                 if (trim((string)$entry['created']) === '') {
-                    throw new RuntimeException('Die CSV enthält einen Beitrag ohne Erstellungsdatum.');
+                    throw new RuntimeException('The CSV contains an entry with no creation date.');
                 }
                 try {
                     $created = (new \DateTimeImmutable((string)$entry['created']))->getTimestamp();
                 } catch (\Exception $error) {
-                    throw new RuntimeException('Die CSV enthält ein ungültiges Erstellungsdatum.', 0, $error);
+                    throw new RuntimeException('The CSV contains an invalid creation date.', 0, $error);
                 }
                 $originalBody = str_replace(["\\r\\n", "\\n", "\r\n", "\r"], "\n", (string)$entry['body']);
                 $lines = preg_split('/\n{1,2}/', $originalBody, 2);
-                if ($lines === false) throw new RuntimeException('Die CSV-Zeilenumbrüche konnten nicht verarbeitet werden.');
+                if ($lines === false) throw new RuntimeException('The CSV line breaks could not be processed.');
                 $title = trim(html_entity_decode(strip_tags(Markdown::render($lines[0])), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                 if ($title === '') $title = trim((string)$entry['title']);
                 if ($title === '') $title = 'Beitrag ' . $entry['id'];
@@ -234,17 +234,17 @@ final class PostTransfer {
 
     private static function readInklet(string $path): array {
         $data = file_get_contents($path);
-        if ($data === false) throw new RuntimeException('Die Exportdatei konnte nicht gelesen werden.');
+        if ($data === false) throw new RuntimeException('The export file could not be read.');
         try {
             $decoded = json_decode($data, true, 64, JSON_THROW_ON_ERROR);
         } catch (\JsonException $error) {
-            throw new RuntimeException('Die Inklet-Exportdatei enthält ungültiges JSON.', 0, $error);
+            throw new RuntimeException('The Inklet export file contains invalid JSON.', 0, $error);
         }
         if (!is_array($decoded) || ($decoded['format'] ?? null) !== 'inklet-posts'
             || ($decoded['version'] ?? null) !== 1 || !is_array($decoded['posts'] ?? null)
             || !array_is_list($decoded['posts']) || !is_array($decoded['media'] ?? null)
             || count($decoded['posts']) > self::MAX_POSTS) {
-            throw new RuntimeException('Die Datei ist kein unterstützter Inklet-Beitragsexport.');
+            throw new RuntimeException('The file is not a supported Inklet post export.');
         }
         return [$decoded['posts'], $decoded['media']];
     }
@@ -263,37 +263,37 @@ final class PostTransfer {
             || !is_array($post['tags'] ?? null) || count($post['tags']) > 10
             || !is_array($post['attachments'] ?? null) || count($post['attachments']) > 4
             || !array_is_list($post['tags']) || !array_is_list($post['attachments'])) {
-            throw new RuntimeException('Beitrag ' . $number . ' enthält ungültige oder zu große Daten.');
+            throw new RuntimeException('Entry ' . $number . ' contains invalid or excessively large data.');
         }
         foreach ($post['tags'] as $tag) {
             if (!is_string($tag) || trim($tag) === '' || strlen($tag) > 100) {
-                throw new RuntimeException('Beitrag ' . $number . ' enthält einen ungültigen Tag.');
+                throw new RuntimeException('Post ' . $number . ' contains an invalid tag.');
             }
         }
         foreach ($post['attachments'] as $filename) {
             if (!is_string($filename) || preg_match(self::MEDIA_PATTERN, $filename) !== 1) {
-                throw new RuntimeException('Beitrag ' . $number . ' enthält einen ungültigen Mediennamen.');
+                throw new RuntimeException('Post ' . $number . ' contains an invalid media name.');
             }
         }
         if (count(array_unique($post['attachments'])) !== count($post['attachments'])) {
-            throw new RuntimeException('Beitrag ' . $number . ' enthält doppelte Medienanhänge.');
+            throw new RuntimeException('Post ' . $number . ' contains duplicate media attachments.');
         }
     }
 
     private static function restoreMedia(PDO $pdo, int $blogId, string $oldName, mixed $encoded, array &$createdFiles): array {
         if (preg_match(self::MEDIA_PATTERN, $oldName) !== 1 || !is_string($encoded)
             || strlen($encoded) > 14 * 1024 * 1024) {
-            throw new RuntimeException('Ein exportiertes Medium ist ungültig oder zu groß.');
+            throw new RuntimeException('An exported medium is invalid or too large.');
         }
         $bytes = base64_decode($encoded, true);
         if ($bytes === false || strlen($bytes) < 1 || strlen($bytes) > 10 * 1024 * 1024) {
-            throw new RuntimeException('Ein exportiertes Medium konnte nicht dekodiert werden.');
+            throw new RuntimeException('An exported medium could not be decoded.');
         }
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
         $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp',
             'image/gif' => 'gif', 'audio/ogg' => 'ogg', 'application/ogg' => 'ogg'];
         if (!is_string($mime) || !isset($extensions[$mime]) || !str_ends_with($oldName, '.' . $extensions[$mime])) {
-            throw new RuntimeException('Der Typ eines exportierten Mediums ist ungültig.');
+            throw new RuntimeException('The type of an exported medium is invalid.');
         }
         $width = null;
         $height = null;
@@ -301,24 +301,24 @@ final class PostTransfer {
             $image = getimagesizefromstring($bytes);
             if ($image === false || $image['mime'] !== $mime || $image[0] < 1 || $image[1] < 1
                 || $image[0] > 5000 || $image[1] > 5000 || $image[0] * $image[1] > 16000000) {
-                throw new RuntimeException('Ein exportiertes Bild ist ungültig oder zu groß.');
+                throw new RuntimeException('An exported image is invalid or too large.');
             }
             [$width, $height] = [$image[0], $image[1]];
         } elseif (!str_starts_with($bytes, 'OggS')) {
-            throw new RuntimeException('Ein exportiertes OGG-Medium ist ungültig.');
+            throw new RuntimeException('An exported OGG medium is invalid.');
         }
         $directory = App::$basePath . '/storage/uploads';
         if (!is_dir($directory) && !mkdir($directory, 0770, true) && !is_dir($directory)) {
-            throw new RuntimeException('Der Upload-Ordner konnte nicht angelegt werden.');
+            throw new RuntimeException('The upload folder could not be created.');
         }
         $filename = bin2hex(random_bytes(32)) . '.' . $extensions[$mime];
         $path = $directory . '/' . $filename;
         $handle = fopen($path, 'xb');
-        if ($handle === false) throw new RuntimeException('Eine Mediendatei konnte nicht angelegt werden.');
+        if ($handle === false) throw new RuntimeException('A media file could not be created.');
         $createdFiles[] = $filename;
         try {
             if (fwrite($handle, $bytes) !== strlen($bytes)) {
-                throw new RuntimeException('Eine Mediendatei konnte nicht vollständig gespeichert werden.');
+                throw new RuntimeException('A media file could not be saved completely.');
             }
         } finally {
             fclose($handle);

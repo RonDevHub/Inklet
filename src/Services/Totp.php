@@ -74,13 +74,13 @@ final class Totp {
     private static function base32Decode(string $encoded): string {
         $encoded = strtoupper(rtrim($encoded, '='));
         if ($encoded === '' || preg_match('/^[A-Z2-7]+$/', $encoded) !== 1) {
-            throw new RuntimeException('Ungültiges TOTP-Geheimnis.');
+            throw new RuntimeException('Invalid TOTP secret.');
         }
         $bits = '';
         foreach (str_split($encoded) as $character) {
             $position = strpos(self::ALPHABET, $character);
             if ($position === false) {
-                throw new RuntimeException('Ungültiges TOTP-Geheimnis.');
+                throw new RuntimeException('Invalid TOTP secret.');
             }
             $bits .= str_pad(decbin($position), 5, '0', STR_PAD_LEFT);
         }

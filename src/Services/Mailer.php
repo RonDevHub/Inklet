@@ -39,12 +39,12 @@ final class Mailer {
     public static function send(string $recipient, string $subject, string $text, string $html, string $template): void {
         $configuration = self::configuration();
         if ($configuration === null || !self::isConfigured()) {
-            throw new RuntimeException('Der SMTP-Versand ist nicht eingerichtet.');
+            throw new RuntimeException('SMTP sending is not configured.');
         }
         if (filter_var($recipient, FILTER_VALIDATE_EMAIL) === false
             || preg_match('/[\r\n]/', $subject) === 1
             || strlen($subject) > 200) {
-            throw new RuntimeException('Ungültige E-Mail-Adresse oder Betreffzeile.');
+            throw new RuntimeException('Invalid email address or subject line.');
         }
 
         $pdo = Database::connection();
@@ -91,7 +91,7 @@ final class Mailer {
             $update = $pdo->prepare("UPDATE email_delivery_log SET status='failed',error_code=? WHERE id=?");
             $update->execute([mb_substr(strtolower((new \ReflectionClass($error))->getShortName()), 0, 80), $logId]);
             error_log('Inklet SMTP delivery failed (' . get_class($error) . ').');
-            throw new RuntimeException('Der E-Mail-Versand ist fehlgeschlagen.', 0, $error);
+            throw new RuntimeException('The email could not be sent.', 0, $error);
         }
     }
 }

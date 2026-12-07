@@ -136,12 +136,12 @@ final class MastodonOutbox {
             return false;
         }
         if ($job['status'] !== 'published') {
-            self::finish($jobId, 'cancelled', 'Beitrag ist nicht mehr veröffentlicht.');
+            self::finish($jobId, 'cancelled', 'The post is no longer published.');
             return false;
         }
         if (!is_string($job['instance_url']) || !is_string($job['access_token_encrypted'])
             || $job['access_token_encrypted'] === '') {
-            self::finish($jobId, 'failed', 'Mastodon-Verbindung nicht vorhanden.');
+            self::finish($jobId, 'failed', 'Mastodon connection not available.');
             return false;
         }
 
@@ -159,11 +159,11 @@ final class MastodonOutbox {
             foreach ($attachments->fetchAll() as $attachment) {
                 $filename = (string)$attachment['filename'];
                 if (preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif|ogg)$/', $filename) !== 1) {
-                    throw new RuntimeException('Ein lokaler Mastodon-Anhang besitzt einen ungültigen Dateinamen.');
+                    throw new RuntimeException('A local Mastodon attachment has an invalid filename.');
                 }
                 $path = App::$basePath . '/storage/uploads/' . $filename;
                 if (!is_file($path) || (int)filesize($path) !== (int)$attachment['size_bytes']) {
-                    throw new RuntimeException('Ein lokaler Mastodon-Anhang ist nicht mehr verfügbar.');
+                    throw new RuntimeException('A local Mastodon attachment is no longer available.');
                 }
                 $mediaIds[] = Mastodon::uploadMedia(
                     (string)$job['instance_url'],

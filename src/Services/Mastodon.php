@@ -11,12 +11,12 @@ final class Mastodon {
             || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])
             || (isset($parts['port']) && (int)$parts['port'] !== 443)
             || (isset($parts['path']) && !in_array($parts['path'], ['', '/'], true))) {
-            throw new RuntimeException('Bitte eine gültige Mastodon-Instanz mit HTTPS und ohne Pfad angeben.');
+            throw new RuntimeException('Please provide a valid Mastodon instance using HTTPS and without a path.');
         }
         $host = strtolower(rtrim((string)($parts['host'] ?? ''), '.'));
         if ($host === '' || filter_var($host, FILTER_VALIDATE_IP)
             || preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $host) !== 1) {
-            throw new RuntimeException('Der Mastodon-Host muss ein öffentlicher Domainname sein.');
+            throw new RuntimeException('The Mastodon host must be a public domain name.');
         }
         return 'https://' . $host;
     }
@@ -49,7 +49,7 @@ final class Mastodon {
             'website' => rtrim((string)\Inklet\Core\App::config('url'), '/'),
         ]);
         if (!is_string($response['client_id'] ?? null) || !is_string($response['client_secret'] ?? null)) {
-            throw new RuntimeException('Die Instanz hat keine OAuth-App-Zugangsdaten zurückgegeben.');
+            throw new RuntimeException('The instance did not return any OAuth app credentials.');
         }
         return ['client_id' => $response['client_id'], 'client_secret' => $response['client_secret']];
     }
@@ -79,7 +79,7 @@ final class Mastodon {
     ): string {
         $instance = self::normalizeInstance($instance);
         if (strlen($code) > 2048 || preg_match('/[\r\n]/', $clientId . $clientSecret . $code) === 1) {
-            throw new RuntimeException('Die Mastodon-OAuth-Antwort enthält ungültige Daten.');
+            throw new RuntimeException('The Mastodon OAuth response contains invalid data.');
         }
         $response = self::requestWithToken($instance, null, '/oauth/token', 'POST', [
             'grant_type' => 'authorization_code',
@@ -89,7 +89,7 @@ final class Mastodon {
             'code' => $code,
         ]);
         if (!is_string($response['access_token'] ?? null) || $response['access_token'] === '') {
-            throw new RuntimeException('Die Instanz hat keinen Zugriffstoken ausgestellt.');
+            throw new RuntimeException('The instance has not issued an access token.');
         }
         return $response['access_token'];
     }
@@ -109,7 +109,7 @@ final class Mastodon {
             || (int)filesize($filePath) > 25 * 1024 * 1024
             || !in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'audio/ogg', 'application/ogg'], true)
             || mb_strlen($description) > 1500) {
-            throw new RuntimeException('Der Mastodon-Medienanhang ist ungültig oder zu groß.');
+            throw new RuntimeException('The Mastodon media attachment is invalid or too large.');
         }
         $response = self::request(
             self::normalizeInstance($instance),
@@ -122,7 +122,7 @@ final class Mastodon {
             ]
         );
         if (!is_string($response['id'] ?? null) || $response['id'] === '') {
-            throw new RuntimeException('Mastodon hat keine Medienkennung zurückgegeben.');
+            throw new RuntimeException('Mastodon did not return a media identifier.');
         }
         return $response['id'];
     }
@@ -136,12 +136,12 @@ final class Mastodon {
     ): array {
         $instance = self::normalizeInstance($instance);
         if (trim($token) === '' || trim($status) === '') {
-            throw new RuntimeException('Mastodon-Zugangsdaten und Beitragstext dürfen nicht leer sein.');
+            throw new RuntimeException('Mastodon access credentials and post text must not be empty.');
         }
         $capabilities = self::verify($instance, $token);
         if (mb_strlen($status) > $capabilities['max_characters']) {
-            throw new RuntimeException('Der Mastodon-Beitrag überschreitet das Limit von '
-                . $capabilities['max_characters'] . ' Zeichen.');
+            throw new RuntimeException('The Mastodon post exceeds the limit of '
+            . $capabilities['max_characters'] . ' characters.');
         }
         $fields = ['status' => $status];
         foreach (array_slice($mediaIds, 0, 4) as $index => $mediaId) {
@@ -158,7 +158,7 @@ final class Mastodon {
             ['Idempotency-Key: ' . hash('sha256', $idempotencyKey)]
         );
         if (!is_string($response['id'] ?? null) || $response['id'] === '') {
-            throw new RuntimeException('Mastodon hat keine Beitragskennung zurückgegeben.');
+            throw new RuntimeException('Mastodon did not return a post identifier.');
         }
         return ['id' => $response['id']];
     }
@@ -183,7 +183,7 @@ final class Mastodon {
         array $additionalHeaders = []
     ): array {
         if ($token !== null && preg_match('/[\r\n]/', $token) === 1) {
-            throw new RuntimeException('Das Mastodon-Zugriffstoken enthält ungültige Zeichen.');
+            throw new RuntimeException('The Mastodon access token contains invalid characters.');
         }
         $instance = self::normalizeInstance($instance);
         $host = (string)parse_url($instance, PHP_URL_HOST);
@@ -191,7 +191,7 @@ final class Mastodon {
         $resolve = [self::pinnedResolution($host, $addresses)];
         $curl = curl_init($instance . $path);
         if ($curl === false) {
-            throw new RuntimeException('Mastodon-Verbindung konnte nicht gestartet werden.');
+            throw new RuntimeException('Could not establish a connection to Mastodon.');
         }
         $headers = ['Accept: application/json'];
         if ($token !== null) {
@@ -224,14 +224,14 @@ final class Mastodon {
         $curlError = curl_error($curl);
         curl_close($curl);
         if ($body === false) {
-            throw new RuntimeException('Mastodon-Verbindung fehlgeschlagen: ' . ($curlError ?: 'Netzwerkfehler'));
+            throw new RuntimeException('Mastodon connection failed: ' . ($curlError ?: 'Network error'));
         }
         if ($code < 200 || $code >= 300) {
-            throw new RuntimeException('Mastodon hat HTTP ' . $code . ' zurückgegeben.');
+            throw new RuntimeException('Mastodon returned HTTP ' . $code . '.');
         }
         $data = json_decode($body, true);
         if (!is_array($data)) {
-            throw new RuntimeException('Mastodon hat eine ungültige API-Antwort zurückgegeben.');
+            throw new RuntimeException('Mastodon returned an invalid API response.');
         }
         return $data;
     }
@@ -239,7 +239,7 @@ final class Mastodon {
     private static function publicAddresses(string $host): array {
         $records = dns_get_record($host, DNS_A | DNS_AAAA);
         if (!is_array($records) || $records === []) {
-            throw new RuntimeException('Der Mastodon-Host konnte nicht aufgelöst werden.');
+            throw new RuntimeException('The Mastodon host could not be resolved.');
         }
         $addresses = [];
         foreach ($records as $record) {
@@ -248,12 +248,12 @@ final class Mastodon {
                 continue;
             }
             if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-                throw new RuntimeException('Die Mastodon-Instanz verweist auf eine nicht öffentliche IP-Adresse.');
+                throw new RuntimeException('The Mastodon instance points to a non-public IP address.');
             }
             $addresses[] = $address;
         }
         if ($addresses === []) {
-            throw new RuntimeException('Der Mastodon-Host besitzt keine öffentliche IP-Adresse.');
+            throw new RuntimeException('The Mastodon host does not have a public IP address.');
         }
         return array_values(array_unique($addresses));
     }
