@@ -1,4 +1,19 @@
-# Inklet
+<h1 align="center">
+  <img src="public/assets/favicon.svg" height="80"><br>
+  Inklet
+</h1>
+
+<div align="center">
+
+![Created](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/created-at/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/lastcommit/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/stars/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/issues/*/*/en) ![GitHub Repo language](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/language/*/*/en) ![GitHub Repo license](https://mini-badges.rondev.de/github/RonDevHub/Inklet/license/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/release/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/forks/*/*/en) ![GitHub Repo downlods](https://mini-badges.rondev.de/github/RonDevHub/Inklet/downloads/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/watchers) ![status-badge](https://ci.commitcloud.net/api/badges/25/status.svg) 
+
+![GHCR Pulls](https://ghcr-badge.elias.eu.org/shield/rondevhub/Inklet)
+
+[![Buy me a coffee](https://mini-badges.rondev.de/icon/cuptogo/Buy_me_a_Coffee-c1d82f-222/for-the-badge "Buy me a coffee")](https://www.buymeacoffee.com/RonDev)
+[![Buy me a coffee](https://mini-badges.rondev.de/icon/cuptogo/ko--fi.com-c1d82f-222/for-the-badge "Buy me a coffee")](https://ko-fi.com/U6U31EV2VS)
+[![Pizza Power](https://mini-badges.rondev.de/icon/paypal/PayPal/for-the-badge "Pizza Power")](https://www.paypal.com/donate/?hosted_button_id=PWY939TPCQ3RA)
+</div>
+<hr>
 
 Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PDO, SQLite, and MariaDB/MySQL. The web server document root must be `public/`.
 
