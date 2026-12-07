@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="public/assets/favicon.svg" height="85"><br>
+  <img src="public/assets/favicon.svg" height="80"><br>
   Inklet
 </h1>
 
