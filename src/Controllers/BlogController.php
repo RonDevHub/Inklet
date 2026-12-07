@@ -102,7 +102,7 @@ final class BlogController {
             'images' => $images,
             'attachments' => $attachmentQuery->fetchAll(),
             'blogSignature' => (string)($signatureQuery->fetchColumn() ?: ''),
-            'html' => Markdown::render($post['body_markdown']),
+            'html' => Markdown::render(Markdown::postBody($post)),
             'tags' => $tagQuery->fetchAll(),
         ]);
     }
@@ -210,7 +210,8 @@ final class BlogController {
         foreach ($posts as $post) {
             $url = rtrim((string)App::config('url'), '/') . '/blog/'
                 . rawurlencode($post['blog_slug']) . '/' . rawurlencode($post['slug']);
-            $description = (string)($post['excerpt'] ?: strip_tags(Markdown::render($post['body_markdown'])));
+            [$summary] = Markdown::overview($post);
+            $description = html_entity_decode(strip_tags($summary), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $xml .= '<item><title>' . $this->xml($post['title']) . '</title><link>' . $this->xml($url)
                 . '</link><guid isPermaLink="true">' . $this->xml($url) . '</guid><pubDate>'
                 . gmdate(DATE_RSS, (int)$post['published_at']) . '</pubDate><description>'
@@ -227,11 +228,13 @@ final class BlogController {
             . '" rel="self"/><updated>' . gmdate(DATE_ATOM, $updated) . '</updated>';
         foreach ($posts as $post) {
             $url = $baseUrl . '/blog/' . rawurlencode($post['blog_slug']) . '/' . rawurlencode($post['slug']);
+            [$before, $after, $hasMore] = Markdown::splitMore((string)$post['body_markdown']);
+            $content = $hasMore ? $before . $after : $before;
             $xml .= '<entry><title>' . $this->xml($post['title']) . '</title><id>' . $this->xml($url)
                 . '</id><link href="' . $this->xml($url) . '"/><published>'
                 . gmdate(DATE_ATOM, (int)$post['published_at']) . '</published><updated>'
                 . gmdate(DATE_ATOM, (int)$post['updated_at']) . '</updated><content type="text">'
-                . $this->xml((string)$post['body_markdown']) . '</content></entry>';
+                . $this->xml($content) . '</content></entry>';
         }
         return $xml . '</feed>';
     }
