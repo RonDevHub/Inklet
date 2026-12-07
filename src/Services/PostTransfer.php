@@ -16,7 +16,9 @@ final class PostTransfer {
 
     public static function export(PDO $pdo, int $blogId): string {
         $query = $pdo->prepare(
-            'SELECT p.*,s.source_hash FROM posts p LEFT JOIN imported_post_sources s ON s.post_id=p.id
+            'SELECT p.*,s.source_hash,auto_title.post_id AS automatic_title_post_id FROM posts p
+             LEFT JOIN imported_post_sources s ON s.post_id=p.id
+             LEFT JOIN post_automatic_titles auto_title ON auto_title.post_id=p.id
              WHERE p.blog_id=? ORDER BY p.id'
         );
         $query->execute([$blogId]);
@@ -76,6 +78,7 @@ final class PostTransfer {
             $exportPosts[] = [
                 'source' => $post['source_hash'] ?: self::localSource($blogId, $postId),
                 'title' => $post['title'], 'slug' => $post['slug'], 'excerpt' => $post['excerpt'] ?? '',
+                'automatic_title' => $post['automatic_title_post_id'] !== null,
                 'body' => $post['body_markdown'], 'status' => $post['status'],
                 'created' => (int)$post['created_at'], 'updated' => (int)$post['updated_at'],
                 'published' => $post['published_at'] === null ? null : (int)$post['published_at'],
@@ -159,6 +162,9 @@ final class PostTransfer {
                     $post['created'], $post['updated'], $post['published'],
                 ]);
                 $postId = (int)$pdo->lastInsertId();
+                if ($post['automatic_title'] ?? false) {
+                    $pdo->prepare('INSERT INTO post_automatic_titles(post_id) VALUES(?)')->execute([$postId]);
+                }
                 $pdo->prepare('INSERT INTO imported_post_sources(blog_id,source_hash,post_id) VALUES(?,?,?)')
                     ->execute([$blogId, $post['source'], $postId]);
                 foreach ($attachmentNames as $position => $filename) {
@@ -250,7 +256,8 @@ final class PostTransfer {
     }
 
     private static function validatePost(mixed $post, int $number): void {
-        if (!is_array($post) || !is_string($post['source'] ?? null)
+        if (!is_array($post) || (isset($post['automatic_title']) && !is_bool($post['automatic_title']))
+            || !is_string($post['source'] ?? null)
             || preg_match('/^[a-f0-9]{64}$/', $post['source']) !== 1
             || !is_string($post['title'] ?? null) || trim($post['title']) === '' || mb_strlen($post['title']) > 190
             || !is_string($post['slug'] ?? null) || strlen($post['slug']) > 190
