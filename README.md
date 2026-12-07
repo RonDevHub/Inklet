@@ -114,7 +114,7 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 - Per-blog themes/colors, protected logo/cover/favicon/Open-Graph uploads and signatures; administrators can set a global logo and default Open-Graph image.
 - Safe Markdown rendering supports HTTPS images, internal uploaded-media paths, and the limited `<img>`, `<sub>`, `<sup>`, and `<ins>` tags; other raw HTML is removed or escaped.
 - Administrator service policies and trusted administrator-only CSS/head/footer code.
-- Markdown posts, drafts, publishing, excerpts, tags, and scoped blog/post links.
+- A full-page Markdown editor with light/dark themes, writing/preview modes, optional tag suggestions, drafts and publishing. The first heading from `#` to `####` becomes the title; `<!--more-->` in the text controls the overview. Existing separate titles and excerpts remain available in post options.
 - Public blog archives paginated at 10 published posts per page, search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
 - Encrypted Mastodon access-token storage, connection testing, instance character-limit checks, manual/automatic publishing, and a duplicate-safe retrying outbox worker.
 - Mastodon OAuth account linking, multiple accounts per user with an administrator-configurable limit, and post media attachments (instance support varies).
