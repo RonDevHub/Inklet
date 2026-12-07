@@ -109,7 +109,7 @@ final class Security {
         $token = $_POST['_csrf'] ?? '';
         $expected = $_SESSION['_csrf'] ?? null;
         if (!is_string($token) || !is_string($expected) || !hash_equals($expected, $token)) {
-            http_response_code(419); exit('Ungültiges oder abgelaufenes Formular-Token.');
+            http_response_code(419); exit('Invalid or expired form token.');
         }
     }
     public static function e(?string $v): string { return htmlspecialchars($v ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }

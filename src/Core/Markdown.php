@@ -29,7 +29,7 @@ final class Markdown {
 
     private static function sanitize(string $html): string {
         if (!class_exists(DOMDocument::class)) {
-            throw new RuntimeException('Die sichere Markdown-Ausgabe benötigt die PHP-DOM-Erweiterung.');
+            throw new RuntimeException('Secure Markdown output requires the PHP DOM extension.');
         }
         $document = new DOMDocument('1.0', 'UTF-8');
         $previous = libxml_use_internal_errors(true);
@@ -40,11 +40,11 @@ final class Markdown {
                 LIBXML_HTML_NODEFDTD | LIBXML_NONET
             );
             if (!$loaded) {
-                throw new RuntimeException('Markdown konnte nicht sicher verarbeitet werden.');
+                throw new RuntimeException('Markdown could not be processed securely.');
             }
             $root = $document->getElementById('inklet-markdown-root');
             if (!$root instanceof DOMElement) {
-                throw new RuntimeException('Markdown-Ausgabe konnte nicht sicher verarbeitet werden.');
+                throw new RuntimeException('Markdown could not be processed securely.');
             }
             self::sanitizeChildren($root);
             $output = '';
