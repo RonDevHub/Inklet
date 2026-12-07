@@ -7,7 +7,7 @@ declare(strict_types=1);
 <p class="muted"><a href="/blog/<?= rawurlencode($blog['slug']) ?>/feed.xml">RSS feed of this blog</a></p>
 <form method="get" action="/search"><input type="hidden" name="blog" value="<?= \Inklet\Core\Security::e($blog['slug']) ?>"><label>Search in this blog</label><input type="search" name="q"><button>Search</button></form>
 <?php if($tags): ?><p>Tags: <?php foreach($tags as $tag): ?><a href="/tag/<?= \Inklet\Core\Security::e($tag['slug']) ?>">#<?= \Inklet\Core\Security::e($tag['name']) ?></a> <?php endforeach; ?></p><?php endif; ?>
-<?php foreach($posts as $p): ?><article><small><?= date('d.m.Y',(int)$p['published_at']) ?></small><h2><a href="/blog/<?= \Inklet\Core\Security::e($blog['slug']) ?>/<?= \Inklet\Core\Security::e($p['slug']) ?>"><?= \Inklet\Core\Security::e($p['title']) ?></a></h2><?php if($p['excerpt']): ?><p><?= \Inklet\Core\Security::e($p['excerpt']) ?></p><?php endif; ?></article><?php endforeach; ?>
+<?php foreach($posts as $p): ?><article><small><?= date('d.m.Y',(int)$p['published_at']) ?></small><h2><a href="/blog/<?= \Inklet\Core\Security::e($blog['slug']) ?>/<?= \Inklet\Core\Security::e($p['slug']) ?>"><?= \Inklet\Core\Security::e($p['title']) ?></a></h2><?php $summaryPost = $p; require __DIR__ . '/post_summary.php'; ?></article><?php endforeach; ?>
 <?php if ($pages > 1): ?>
     <nav aria-label="Beitragsseiten">
         <?php if ($page > 1): ?><a href="/blog/<?= rawurlencode($blog['slug']) ?>?page=<?= $page - 1 ?>">← Vorherige Seite</a><?php endif; ?>

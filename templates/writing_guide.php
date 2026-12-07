@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <article>
     <h1>Writing Instructions</h1>
-    <p>Posts are written in the editor using Markdown. The live preview appears next to the editor and can be shown or hidden. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
+    <p>Posts are written directly in the editor using Markdown. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
     <h2>Headings and Text</h2>
     <pre><code># Headings 1
 ## Headings 2
@@ -40,11 +40,11 @@ echo "Code is displayed as code";
     <p>In the editor, you can also attach up to four media directly to a post. Mastodon receives these attachments upon publishing; OGG audio is embedded as an audio file.</p>
     <h2>Publish article</h2>
     <ol>
-        <li>Choose a meaningful title. This will automatically generate the post address.</li>
-        <li>The excerpt is optional and appears in overviews and feeds.</li>
-        <li>Enter up to ten tags in the separate tag field; separate them with commas.</li>
-        <li>Save the post as a draft or select "Published".</li>
+        <li>Start writing. The first Markdown heading from <code>#</code> to <code>####</code> becomes the title. Without one, the title is “Ohne Titel”. You can set a separate title in the post options.</li>
+        <li>Put <code>&lt;!--more--&gt;</code> in the text to end the overview there. Without it, the full post appears in overviews. Existing separate excerpts remain available in the post options and are used when there is no marker.</li>
+        <li>Optionally choose previously used tags or enter up to ten tags, separated by commas, under post options.</li>
+        <li>Save the post as a draft or publish it. Local caching lasts only for the current browser session and does not replace saving.</li>
     </ol>
-    <p>Markdown is written in the content field. Tags and excerpts belong in their own fields and are not inserted into the Markdown text.</p>
+    <p>The post address stays the same when you edit a title. The marker is ignored inside code blocks and inline code.</p>
     <p><a class="button" href="/editor">To the editor</a></p>
 </article>

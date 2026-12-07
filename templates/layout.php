@@ -94,13 +94,40 @@ if ($name === 'blog' && $page > 1) {
 .post-body blockquote > :last-child,.editor-grid #editor-preview blockquote > :last-child{margin-bottom:0}
 @media(max-width:700px){.editor-grid{grid-template-columns:1fr}}
 @media(prefers-color-scheme:dark){input,textarea,select{border-color:#555}pre{background:#242827}header,footer{border-color:#444}}
+<?php if ($name === 'editor'): ?>
+body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>main{max-width:none;padding:0}
+.writing-editor{--paper:#f6f3eb;--surface:#fffdf7;--ink:#353b39;--border:#b8c2ba;--accent:#35685a;background:var(--paper);color:var(--ink);min-height:100vh;min-height:100dvh}
+.writing-editor[data-theme="dark"]{--paper:#303a3b;--surface:#3b4747;--ink:#e7e9df;--border:#758783;--accent:#b4d7c6;color-scheme:dark}
+.writing-editor form{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.writing-editor input,.writing-editor textarea,.writing-editor select{background:var(--surface);color:var(--ink);border-color:var(--border)}
+.writing-editor button{background:var(--accent);color:#fff}.writing-editor[data-theme="dark"] button{color:#273634}
+.writing-editor input::placeholder,.writing-editor textarea::placeholder{color:var(--ink);opacity:.65}
+.writing-editor .muted{color:inherit;opacity:.8}.writing-editor .error{color:#a62323}.writing-editor[data-theme="dark"] .error{color:#ffb8ae}
+.editor-toolbar,.editor-tool-group,.editor-actions,.editor-tags{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.editor-toolbar{position:relative;padding:.6rem clamp(1rem,3vw,2rem);border-bottom:1px solid var(--border)}
+.editor-tool-group+.editor-tool-group{border-left:1px solid var(--border);padding-left:.5rem}.editor-options{margin-left:auto}
+.writing-editor .editor-icon{display:inline-flex;align-items:center;justify-content:center;width:2.75rem;height:2.75rem;padding:.65rem;border:0;border-radius:6px;cursor:pointer;background:transparent;color:var(--ink)}
+.writing-editor[data-theme="dark"] .editor-icon{color:var(--ink)}
+.writing-editor .editor-icon:hover,.writing-editor .editor-icon[aria-pressed="true"],.editor-options[open] summary{background:var(--surface)}
+.editor-icon svg{width:1.3rem;height:1.3rem}.editor-options summary{list-style:none}.editor-options summary::-webkit-details-marker{display:none}
+.editor-options-panel{position:absolute;z-index:2;right:1rem;top:calc(100% + .35rem);width:min(28rem,calc(100vw - 2rem));max-height:calc(100dvh - 5rem);overflow:auto;padding:1.25rem;border:1px solid var(--border);border-radius:8px;background:var(--paper);box-shadow:0 12px 32px #0003}
+.editor-options-panel h2{font-size:1.2rem}.editor-options-panel a{color:var(--accent)}
+.editor-grid{display:flex;flex:1;min-height:0}.editor-grid textarea,.editor-grid section{width:100%;min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);margin:0;border:0;border-radius:0;padding:clamp(1.5rem,4vw,4rem);font-size:1.1rem;line-height:1.8}
+.editor-grid textarea{resize:none}.editor-grid section{background:var(--surface);overflow-wrap:anywhere}
+.editor-grid textarea[hidden],.editor-grid section[hidden]{display:none}
+.editor-grid #editor-preview{border:0;padding:0;min-height:0}
+.writing-editor #editor-status:not(:empty),.writing-editor .error{margin:.5rem 1rem}
+.editor-tags{justify-content:flex-start}.editor-tag{font-size:.9rem}.editor-actions{justify-content:flex-start}
+.editor-tag[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}
+.writing-editor pre{background:var(--surface)}.writing-editor :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+<?php endif; ?>
 </style>
 <?= $head_code ?? '' ?>
 <style id="admin-custom-css"><?= setting('admin_css', '') ?></style>
 <?= setting('admin_head_code', '') ?>
 <link rel="alternate" type="application/rss+xml" title="<?= \Inklet\Core\Security::e(setting('service_name', 'Inklet')) ?> RSS" href="<?= \Inklet\Core\Security::e($siteUrl . $rssPath) ?>">
 <link rel="alternate" type="application/atom+xml" title="<?= \Inklet\Core\Security::e(setting('service_name', 'Inklet')) ?> Atom" href="<?= \Inklet\Core\Security::e($siteUrl . '/atom.xml') ?>">
-</head><body>
+</head><body<?= $name === 'editor' ? ' class="editor-page"' : '' ?>>
 <header>
     <a href="/" class="site-brand"><?php if ($siteLogo !== null): ?><img src="/media/<?= \Inklet\Core\Security::e($siteLogo) ?>" alt="" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"><?php endif; ?> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong></a>
     <nav>
