@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS post_automatic_titles (post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE);

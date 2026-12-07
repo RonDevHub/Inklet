@@ -17,7 +17,7 @@ final class SecurityController {
             $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
             $password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
             if (!password_verify($password, $user['password_hash'])) {
-                $this->render($user, 'Das aktuelle Passwort ist falsch.');
+                $this->render($user, 'The current password is incorrect.');
                 return;
             }
             if ($action === 'begin') {
@@ -25,7 +25,7 @@ final class SecurityController {
                 $existing->execute([$user['id']]);
                 $enabledAt = $existing->fetchColumn();
                 if ($enabledAt !== false && $enabledAt !== null) {
-                    $this->render($user, 'Zwei-Faktor-Anmeldung ist bereits aktiviert.');
+                    $this->render($user, 'Two-factor authentication is already enabled.');
                     return;
                 }
                 $secret = Totp::generateSecret();
@@ -42,13 +42,13 @@ final class SecurityController {
             if ($action === 'enable') {
                 $security = $this->securityRow((int)$user['id']);
                 if (!$security || $security['totp_enabled_at'] !== null || $security['totp_secret'] === null) {
-                    $this->render($user, 'Starte zuerst die Einrichtung der Authenticator-App.');
+                    $this->render($user, 'Start by setting up the authenticator app.');
                     return;
                 }
                 $secret = Security::decrypt($security['totp_secret']);
                 $code = is_string($_POST['code'] ?? null) ? trim($_POST['code']) : '';
                 if (!Totp::verify($secret, $code)) {
-                    $this->render($user, 'Der Code stimmt nicht. Prüfe die Uhrzeit deines Geräts und versuche es erneut.', $secret);
+                    $this->render($user, 'The code is incorrect. Check the time on your device and try again.', $secret);
                     return;
                 }
                 $recoveryCodes = Totp::recoveryCodes();
@@ -71,7 +71,7 @@ final class SecurityController {
             if ($action === 'disable' || $action === 'regenerate') {
                 $security = $this->securityRow((int)$user['id']);
                 if (!$security || $security['totp_enabled_at'] === null || $security['totp_secret'] === null) {
-                    $this->render($user, 'Zwei-Faktor-Anmeldung ist nicht aktiviert.');
+                    $this->render($user, 'Two-factor authentication is not enabled.');
                     return;
                 }
                 $code = is_string($_POST['code'] ?? null) ? trim($_POST['code']) : '';
@@ -84,7 +84,7 @@ final class SecurityController {
                     }
                     if (!$valid) {
                         $pdo->rollBack();
-                        $this->render($user, 'Der aktuelle Authenticator- oder Wiederherstellungscode ist ungültig.');
+                        $this->render($user, 'The current authenticator or recovery code is invalid.');
                         return;
                     }
                     if ($action === 'disable') {
@@ -107,7 +107,7 @@ final class SecurityController {
                     throw $error;
                 }
             }
-            $this->render($user, 'Unbekannte Sicherheitsaktion.');
+            $this->render($user, 'Unknown security action.');
             return;
         }
 

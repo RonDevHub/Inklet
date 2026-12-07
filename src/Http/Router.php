@@ -22,6 +22,6 @@ final class Router {
                 return;
             }
         }
-        http_response_code(404); echo '404 – Nicht gefunden';
+        http_response_code(404); echo '404 - Not Found';
     }
 }

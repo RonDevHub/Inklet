@@ -22,7 +22,7 @@ final class PostTransferController {
         $blogId = $query->fetchColumn();
         if ($blogId === false) {
             http_response_code(403);
-            exit('Kein aktives Konto mit Blog vorhanden.');
+            exit('No active account with a blog exists.');
         }
         return (int)$blogId;
     }
@@ -44,7 +44,7 @@ final class PostTransferController {
             return;
         }
         header('Content-Type: application/json; charset=utf-8');
-        header('Content-Disposition: attachment; filename="inklet-beitraege-' . gmdate('Y-m-d') . '.json"');
+        header('Content-Disposition: attachment; filename="inklet-contributions-' . gmdate('Y-m-d') . '.json"');
         header('Cache-Control: private, no-store');
         header('X-Content-Type-Options: nosniff');
         echo $json;
@@ -57,7 +57,7 @@ final class PostTransferController {
         if (!is_array($file) || (int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
             || !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name'])) {
             http_response_code(400);
-            View::render('post_transfer', ['error' => 'Der Upload ist fehlgeschlagen. Prüfe Dateigröße und PHP-Uploadlimits.']);
+            View::render('post_transfer', ['error' => 'The upload failed. Check the file size and PHP upload limits.']);
             return;
         }
         $format = is_string($_POST['format'] ?? null) ? $_POST['format'] : '';

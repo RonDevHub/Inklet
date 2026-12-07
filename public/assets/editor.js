@@ -5,20 +5,79 @@
     const status = document.getElementById('editor-status');
     const restoreButton = document.getElementById('restore-draft');
     const previewToggle = document.getElementById('preview-toggle');
+    const writeMode = document.getElementById('write-mode');
     const previewPanel = document.getElementById('preview-panel');
     const editorGrid = document.getElementById('editor-grid');
-    if (!form || !body || !preview || !status || !restoreButton || !previewToggle || !previewPanel || !editorGrid) return;
+    const editor = document.getElementById('writing-editor');
+    const themeLight = document.getElementById('editor-theme-light');
+    const themeDark = document.getElementById('editor-theme-dark');
+    if (!form || !body || !preview || !status || !restoreButton || !previewToggle || !writeMode || !previewPanel || !editorGrid) return;
 
     const key = `inklet-editor:${form.dataset.userId}:${window.location.pathname}`;
+    const pendingKey = `inklet-editor-pending:${form.dataset.userId}`;
     const fields = ['title', 'excerpt', 'tags', 'body_markdown', 'status'];
     const values = () => Object.fromEntries(fields.map((name) => [name, form.elements.namedItem(name).value]));
     const setValues = (draft) => fields.forEach((name) => {
         if (typeof draft[name] === 'string') form.elements.namedItem(name).value = draft[name];
     });
-    const matchesCurrent = (draft) => fields.every((name) => draft[name] === form.elements.namedItem(name).value);
+    const matchesCurrent = (draft) => fields.every((name) => {
+        const current = form.elements.namedItem(name).value;
+        if (typeof draft[name] !== 'string') return false;
+        if (name === 'tags') {
+            const normalize = (value) => [...new Set(value.split(',').map((tag) => tag.trim()).filter(Boolean))].sort().join('\n');
+            return normalize(draft[name]) === normalize(current);
+        }
+        return ['title', 'excerpt'].includes(name) ? draft[name].trim() === current.trim() : draft[name] === current;
+    });
     let previewSequence = 0;
     let previewTimer;
     let saveTimer;
+
+    if (editor && themeLight && themeDark) {
+        const applyTheme = (theme) => {
+            const dark = theme === 'dark';
+            editor.dataset.theme = dark ? 'dark' : 'light';
+            themeLight.setAttribute('aria-pressed', String(!dark));
+            themeDark.setAttribute('aria-pressed', String(dark));
+        };
+        try {
+            applyTheme(localStorage.getItem('inklet-editor-theme'));
+        } catch (error) {
+            status.textContent = 'The editor color cannot be saved in this browser.';
+        }
+        const selectTheme = (theme) => {
+            applyTheme(theme);
+            try {
+                localStorage.setItem('inklet-editor-theme', theme);
+            } catch (error) {
+                status.textContent = 'The editor color cannot be saved in this browser.';
+            }
+        };
+        themeLight.addEventListener('click', () => selectTheme('light'));
+        themeDark.addEventListener('click', () => selectTheme('dark'));
+    }
+
+    const tagsInput = form.elements.namedItem('tags');
+    const tagButtons = editor ? editor.querySelectorAll('.editor-tag') : [];
+    const selectedTags = () => tagsInput.value.split(',').map((tag) => tag.trim()).filter(Boolean);
+    const updateTagButtons = () => tagButtons.forEach((button) => {
+        button.setAttribute('aria-pressed', String(selectedTags().includes(button.dataset.tag)));
+    });
+    tagButtons.forEach((button) => button.addEventListener('click', () => {
+        const tags = selectedTags();
+        const index = tags.indexOf(button.dataset.tag);
+        if (index >= 0) tags.splice(index, 1);
+        else if (tags.length < 10) tags.push(button.dataset.tag);
+        else {
+            status.textContent = 'You can select a maximum of ten tags.';
+            return;
+        }
+        tagsInput.value = tags.join(', ');
+        updateTagButtons();
+        saveDraft();
+    }));
+    tagsInput.addEventListener('input', updateTagButtons);
+    updateTagButtons();
 
     const updatePreview = () => {
         const sequence = ++previewSequence;
@@ -45,20 +104,26 @@
         }, 300);
     };
 
-    previewToggle.addEventListener('click', () => {
-        previewPanel.hidden = !previewPanel.hidden;
-        previewToggle.setAttribute('aria-expanded', String(!previewPanel.hidden));
-        previewToggle.textContent = previewPanel.hidden ? 'Show live preview' : 'Hide live preview';
-        editorGrid.classList.toggle('preview-hidden', previewPanel.hidden);
+    const setPreviewMode = (enabled) => {
+        previewPanel.hidden = !enabled;
+        body.hidden = enabled;
+        previewToggle.setAttribute('aria-pressed', String(enabled));
+        writeMode.setAttribute('aria-pressed', String(!enabled));
         updatePreview();
+    };
+    previewToggle.addEventListener('click', () => setPreviewMode(true));
+    writeMode.addEventListener('click', () => {
+        setPreviewMode(false);
+        body.focus();
     });
+    body.addEventListener('invalid', () => setPreviewMode(false));
 
     const saveDraft = (immediate = false) => {
         window.clearTimeout(saveTimer);
         const persist = () => {
             try {
                 sessionStorage.setItem(key, JSON.stringify(values()));
-                status.textContent = 'Draft is cached locally for this browser session.';
+                status.textContent = 'Temporarily stored for this browser session. Please save as a draft to secure the post permanently.';
             } catch (error) {
                 status.textContent = 'Local caching is not available in this browser.';
             }
@@ -71,6 +136,12 @@
     };
 
     try {
+        const pending = sessionStorage.getItem(pendingKey);
+        if (form.dataset.saved === '1' && pending) {
+            const saved = sessionStorage.getItem(pending);
+            if (saved && matchesCurrent(JSON.parse(saved))) sessionStorage.removeItem(pending);
+            sessionStorage.removeItem(pendingKey);
+        }
         const stored = sessionStorage.getItem(key);
         if (stored) {
             const draft = JSON.parse(stored);
@@ -80,6 +151,7 @@
                 restoreButton.hidden = false;
                 restoreButton.addEventListener('click', () => {
                     setValues(draft);
+                    updateTagButtons();
                     restoreButton.hidden = true;
                     updatePreview();
                     saveDraft();
@@ -94,7 +166,16 @@
         updatePreview();
         saveDraft();
     });
-    form.addEventListener('submit', () => saveDraft(true));
-    form.elements.namedItem('status').addEventListener('change', saveDraft);
+    form.addEventListener('submit', (event) => {
+        if (event.submitter && ['draft', 'published'].includes(event.submitter.value)) {
+            form.elements.namedItem('status').value = event.submitter.value;
+        }
+        saveDraft(true);
+        try {
+            sessionStorage.setItem(pendingKey, key);
+        } catch (error) {
+            status.textContent = 'Local caching is not available in this browser.';
+        }
+    });
     updatePreview();
 })();

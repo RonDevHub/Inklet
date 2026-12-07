@@ -63,15 +63,22 @@ final class DashboardController {
     public function edit(string $id='0'): void {
         $u=$this->user(); $pdo=Database::connection();
         $b=$pdo->prepare('SELECT * FROM blogs WHERE user_id=?');$b->execute([$u['id']]);$blog=$b->fetch();
-        if (!$blog) { http_response_code(409); exit('Für dieses Konto ist kein Blog eingerichtet.'); }
+        if (!$blog) { http_response_code(409); exit('No blog has been set up for this account.'); }
         $post=null;
         $postTags = [];
         $attachments = [];
+        $automaticTitle = true;
+        $availableTagsQuery = $pdo->prepare('SELECT name FROM tags WHERE blog_id=? ORDER BY name');
+        $availableTagsQuery->execute([(int)$blog['id']]);
+        $availableTags = $availableTagsQuery->fetchAll(\PDO::FETCH_COLUMN);
         $blogMetadata = $pdo->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
         $blogMetadata->execute([(int)$blog['id']]);
         $blogSignature = $blogMetadata->fetchColumn();
         if((int)$id>0){
             $q=$pdo->prepare('SELECT p.* FROM posts p WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Nicht gefunden');}
+            $titleModeQuery = $pdo->prepare('SELECT 1 FROM post_automatic_titles WHERE post_id=?');
+            $titleModeQuery->execute([(int)$post['id']]);
+            $automaticTitle = $titleModeQuery->fetchColumn() !== false;
             $tagQuery=$pdo->prepare('SELECT t.name FROM tags t JOIN post_tags pt ON pt.tag_id=t.id WHERE pt.post_id=? ORDER BY t.name');
             $tagQuery->execute([$post['id']]);$postTags=array_column($tagQuery->fetchAll(),'name');
             $mediaQuery = $pdo->prepare(
@@ -86,22 +93,30 @@ final class DashboardController {
             $titleInput=$_POST['title']??'';$bodyInput=$_POST['body_markdown']??'';$excerptInput=$_POST['excerpt']??'';$tagInput=$_POST['tags']??'';
             $title=is_string($titleInput)?trim($titleInput):'';
             $body=is_string($bodyInput)?$bodyInput:'';
+            $automaticTitle = $title === '';
+            if ($automaticTitle) {
+                $title = Markdown::title($body) ?: 'Ohne Titel';
+            }
             $excerpt=is_string($excerptInput)?trim($excerptInput):'';
-            $tags=is_string($tagInput)?array_slice(array_unique(array_filter(array_map('trim',explode(',',$tagInput)))),0,10):[];
-            $status=($_POST['status']??'draft')==='published'?'published':'draft';
+            $tags=is_string($tagInput)?array_values(array_unique(array_filter(array_map('trim',explode(',',$tagInput))))):[];
+            $status=($_POST['action']??$_POST['status']??'draft')==='published'?'published':'draft';
             $removeMedia = is_array($_POST['remove_media'] ?? null)
                 ? array_values(array_filter(array_map('intval', $_POST['remove_media']), static fn(int $mediaId): bool => $mediaId > 0))
                 : [];
             if (count($removeMedia) > 4 || count($attachments) - count($removeMedia) > 4) {
-                $error='Ungültige Medienauswahl.';
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));return;
+                $error='Invalid media selection.';
+                $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
+                $postTags = $tags;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));return;
             }
-            if(strlen($excerpt)>1000 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
-                $error='Der Auszug darf höchstens 1000 Zeichen lang sein; Tags dürfen höchstens 100 Zeichen lang sein.';
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));return;
+            if(strlen($excerpt)>1000 || count($tags)>10 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
+                $error='Der Auszug darf höchstens 1.000 Zeichen und jeder Tag höchstens 100 Zeichen lang sein; maximal zehn Tags sind erlaubt.';
+                $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
+                $postTags = $tags;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));return;
             }
-            if($title===''||$body===''){ $error='Titel und Inhalt sind erforderlich.';View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));return;}
-            $slug=$post && $title===$post['title']
+            if(trim($body)===''){ $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));return;}
+            $slug=$post
                 ? (string)$post['slug']
                 : unique_post_slug($title,$pdo,(int)$blog['id'],$post?(int)$post['id']:null);$now=time();
             $newMediaFiles = [];
@@ -116,6 +131,10 @@ final class DashboardController {
                     $s=$pdo->prepare('INSERT INTO posts(blog_id,title,slug,excerpt,body_markdown,status,created_at,updated_at,published_at) VALUES(?,?,?,?,?,?,?,?,?)');
                     $s->execute([$blog['id'],$title,$slug,$excerpt,$body,$status,$now,$now,$status==='published'?$now:null]);
                     $postId=(int)$pdo->lastInsertId();
+                }
+                $pdo->prepare('DELETE FROM post_automatic_titles WHERE post_id=?')->execute([$postId]);
+                if ($automaticTitle) {
+                    $pdo->prepare('INSERT INTO post_automatic_titles(post_id) VALUES(?)')->execute([$postId]);
                 }
                 if ($removeMedia !== []) {
                     $removedMediaFiles = $this->removePostMedia((int)$blog['id'], $postId, $removeMedia, $pdo);
@@ -154,7 +173,7 @@ final class DashboardController {
                 ]);
                 $postTags = $tags;
                 $error = $e->getMessage();
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature'));
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));
                 return;
             }catch(\Throwable $e){
                 if($pdo->inTransaction())$pdo->rollBack();
@@ -162,9 +181,9 @@ final class DashboardController {
                 throw $e;
             }
             MediaUploads::removeStored($removedMediaFiles);
-            header('Location: /editor/'.$postId);return;
+            header('Location: /editor/'.$postId.'?saved=1');return;
         }
-        View::render('editor',compact('post','blog','postTags','attachments','blogSignature'));
+        View::render('editor',compact('post','blog','postTags','attachments','blogSignature','automaticTitle','availableTags'));
     }
     public function delete(string $id): void {
         $u=$this->user();Security::verifyCsrf();

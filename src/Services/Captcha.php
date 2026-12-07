@@ -85,7 +85,7 @@ final class Captcha {
             default => '',
         };
         if ($field === '') {
-            throw new RuntimeException('Unbekannter CAPTCHA-Anbieter.');
+            throw new RuntimeException('Unknown CAPTCHA provider.');
         }
         $response = $_POST[$field] ?? '';
         if (!is_string($response) || $response === '' || strlen($response) > 4096) {
@@ -94,11 +94,11 @@ final class Captcha {
         $endpoint = match ($configuration['provider']) {
             'turnstile' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
             'hcaptcha' => 'https://api.hcaptcha.com/siteverify',
-            default => throw new RuntimeException('Unbekannter CAPTCHA-Anbieter.'),
+            default => throw new RuntimeException('Unknown CAPTCHA provider.'),
         };
         $curl = curl_init($endpoint);
         if ($curl === false) {
-            throw new RuntimeException('CAPTCHA-Prüfung konnte nicht gestartet werden.');
+            throw new RuntimeException('CAPTCHA check could not be started.');
         }
         $options = [
             CURLOPT_POST => true,

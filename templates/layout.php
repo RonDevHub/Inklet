@@ -94,13 +94,59 @@ if ($name === 'blog' && $page > 1) {
 .post-body blockquote > :last-child,.editor-grid #editor-preview blockquote > :last-child{margin-bottom:0}
 @media(max-width:700px){.editor-grid{grid-template-columns:1fr}}
 @media(prefers-color-scheme:dark){input,textarea,select{border-color:#555}pre{background:#242827}header,footer{border-color:#444}}
+<?php if ($name === 'editor'): ?>
+body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>main{max-width:none;padding:0}
+.writing-editor{--paper:#f6f3eb;--surface:#fffdf7;--ink:#353b39;--border:#b8c2ba;--accent:#35685a;background:var(--paper);color:var(--ink);min-height:100vh;min-height:100dvh}
+.writing-editor[data-theme="dark"]{--paper:#303a3b;--surface:#3b4747;--ink:#e7e9df;--border:#758783;--accent:#b4d7c6;color-scheme:dark}
+.writing-editor form{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.writing-editor input,.writing-editor textarea,.writing-editor select{background:var(--surface);color:var(--ink);border-color:var(--border)}
+.writing-editor button{background:var(--accent);color:#fff}.writing-editor[data-theme="dark"] button{color:#273634}
+.writing-editor input::placeholder,.writing-editor textarea::placeholder{color:var(--ink);opacity:.65}
+.writing-editor .muted{color:inherit;opacity:.8}.writing-editor .error{color:#a62323}.writing-editor[data-theme="dark"] .error{color:#ffb8ae}
+.editor-toolbar,.editor-tool-group,.editor-actions,.editor-tags{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.editor-toolbar{position:relative;padding:.6rem clamp(1rem,3vw,2rem);border-bottom:1px solid var(--border)}
+.editor-tool-group+.editor-tool-group{border-left:1px solid var(--border);padding-left:.5rem}.editor-options{margin-left:auto}
+.writing-editor .editor-icon{display:inline-flex;align-items:center;justify-content:center;width:2.75rem;height:2.75rem;padding:.65rem;border:0;border-radius:6px;cursor:pointer;background:transparent;color:var(--ink)}
+.writing-editor[data-theme="dark"] .editor-icon{color:var(--ink)}
+.writing-editor .editor-icon:hover,.writing-editor .editor-icon[aria-pressed="true"],.editor-options[open] summary{background:var(--surface)}
+.editor-icon svg{width:1.3rem;height:1.3rem}.editor-options summary{list-style:none}.editor-options summary::-webkit-details-marker{display:none}
+.editor-options-panel{position:absolute;z-index:2;right:1rem;top:calc(100% + .35rem);width:min(28rem,calc(100vw - 2rem));max-height:calc(100dvh - 5rem);overflow:auto;padding:1.25rem;border:1px solid var(--border);border-radius:8px;background:var(--paper);box-shadow:0 12px 32px #0003}
+.editor-options-panel h2{font-size:1.2rem}.editor-options-panel a{color:var(--accent)}
+.editor-grid{display:flex;flex:1;min-height:0}.editor-grid textarea,.editor-grid section{width:100%;min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);margin:0;border:0;border-radius:0;padding:clamp(1.5rem,4vw,4rem);font-size:1.1rem;line-height:1.8}
+.editor-grid textarea{resize:none}.editor-grid section{background:var(--surface);overflow-wrap:anywhere}
+.editor-grid textarea[hidden],.editor-grid section[hidden]{display:none}
+.editor-grid #editor-preview{border:0;padding:0;min-height:0}
+.writing-editor #editor-status:not(:empty),.writing-editor .error{margin:.5rem 1rem}
+.editor-tags{justify-content:flex-start}.editor-tag{font-size:.9rem}.editor-actions{justify-content:flex-start}
+.editor-tag[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}
+.writing-editor pre{background:var(--surface)}.writing-editor :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.dashboard-toolbar{ display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.75rem 0;}
+.post-list{ display: flex; flex-direction: column; gap: 0.35rem;}
+.post-card{ margin: 0; border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 5px; padding: 0.55rem 0.85rem; background: rgba(128, 128, 128, 0.03); transition: border-color 0.15s ease;}
+.post-card:hover{ border-color: rgba(128, 128, 128, 0.5);}
+.post-card__header{ display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;}
+.post-card__title-group{ display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; min-width: 0;}
+.post-card__title{ font-size: 0.98rem;}
+.post-card__badge{ font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.08rem 0.38rem; border-radius: 3px; border: 1px solid rgba(128, 128, 128, 0.3); opacity: 0.8;}
+.post-card__actions{ display: flex; align-items: center; gap: 0.65rem; font-size: 0.86rem; flex-shrink: 0;}
+.post-card__inline-form{ display: inline; margin: 0;}
+.post-card__link{ background: none; border: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; opacity: 0.8;}
+.post-card__link:hover{ opacity: 1;}
+.post-card__link--danger:hover{ color: #e5484d;}
+.post-card__meta{ margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid rgba(128, 128, 128, 0.18); font-size: 0.84rem;}
+.post-card__mastodon-row{ margin: 0.15rem 0;}
+.post-card__status{ font-family: monospace; opacity: 0.85;}
+.post-card__queue-form{ margin-top: 0.4rem;}
+.post-card__btn{ font-size: 0.78rem; padding: 0.2rem 0.5rem; border-radius: 4px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; cursor: pointer;}
+.post-card__btn:hover{ background: rgba(128, 128, 128, 0.15);}
+<?php endif; ?>
 </style>
 <?= $head_code ?? '' ?>
 <style id="admin-custom-css"><?= setting('admin_css', '') ?></style>
 <?= setting('admin_head_code', '') ?>
 <link rel="alternate" type="application/rss+xml" title="<?= \Inklet\Core\Security::e(setting('service_name', 'Inklet')) ?> RSS" href="<?= \Inklet\Core\Security::e($siteUrl . $rssPath) ?>">
 <link rel="alternate" type="application/atom+xml" title="<?= \Inklet\Core\Security::e(setting('service_name', 'Inklet')) ?> Atom" href="<?= \Inklet\Core\Security::e($siteUrl . '/atom.xml') ?>">
-</head><body>
+</head><body<?= $name === 'editor' ? ' class="editor-page"' : '' ?>>
 <header>
     <a href="/" class="site-brand"><?php if ($siteLogo !== null): ?><img src="/media/<?= \Inklet\Core\Security::e($siteLogo) ?>" alt="" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"><?php endif; ?> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong></a>
     <nav>
