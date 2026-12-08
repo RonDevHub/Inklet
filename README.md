@@ -21,32 +21,36 @@ Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PD
 
 1. Install PHP 8.2+ with `pdo_sqlite`, `mbstring`, `openssl`, `curl`, and `dom`, plus Composer.
 2. Run `composer install --no-dev --optimize-autoloader`.
-3. Copy `.env.example` to `.env`. `APP_KEY` may remain empty on a fresh install: Inklet creates a cryptographically random key in the private `storage/app.key` file. Back up this file together with the database; it cannot be regenerated for an existing installation. A non-empty invalid `APP_KEY` is rejected.
+3. Copy `.env.example` to `.env` and set `SETUP_TOKEN` to a unique 64-character value generated with `openssl rand -hex 32`. `APP_KEY` may remain empty on a fresh install: Inklet creates a cryptographically random key in the private `storage/app.key` file. Back up this file together with the database; it cannot be regenerated for an existing installation. A non-empty invalid `APP_KEY` is rejected.
 4. Point the web server at `public/`. For local development:
    `php -S 127.0.0.1:8080 -t public public/index.php`
-5. Open the site. On an installation without an administrator, Inklet automatically applies pending migrations and displays a one-time form for the blog name, username, email, and password. Setup logs the new administrator in and cannot be reopened afterward.
+5. Open the site and enter the configured `SETUP_TOKEN` in the one-time setup form along with the blog name, username, email, and password. Inklet automatically applies pending migrations, logs in the new administrator, and cannot reopen setup afterward.
 6. Run the focused regression checks with `composer test`.
 
 No CLI database setup is required for normal first launch. Optional CLI alternatives are `php bin/migrate.php` for manual migrations and `php bin/create-admin.php admin@example.org 'Ein-langes-sicheres-Passwort'` for administrator creation.
 
-The first-run form is intentionally available to the first visitor until it is claimed. Keep a new instance private or firewall it until you have completed setup.
+The first-run form requires the secret `SETUP_TOKEN`; never share it or send it over an unencrypted connection. Keep a new instance private until setup is complete, then rotate or remove the token from the environment. The token is only needed for initial setup.
 
 For existing installations, keep the same `APP_KEY` configured or preserve `storage/app.key`. Inklet refuses startup rather than generating a replacement key if an administrator or prior installation data already exists.
 
 ## Docker
 
-Copy `.env.example` to `.env` and set unique values for `APP_KEY`, `DB_PASSWORD`, and `MARIADB_ROOT_PASSWORD` (use a different password for the database user and root). Then start the stack:
+Copy `.env.example` to `.env` and set unique values for `APP_KEY`, `SETUP_TOKEN` (`openssl rand -hex 32`), `DB_PASSWORD`, and `MARIADB_ROOT_PASSWORD` (use a different password for the database user and root). Then start the stack:
 
 ```sh
 docker compose pull
 docker compose up -d
 ```
 
-Compose pulls `ghcr.io/rondevhub/inklet:latest` and starts MariaDB 11.4 with persistent named database and application-storage volumes. The app waits for MariaDB, applies pending migrations at container startup, and listens on port 8080. Open `http://localhost:8080` to complete the one-time form with blog name, username, email, and password. The generated key and application storage persist in the `inklet_storage` volume; database contents persist in `mariadb_data`. Do not use `docker compose down -v` if you want to keep them.
+Compose pulls `ghcr.io/rondevhub/inklet:latest` and starts MariaDB 11.4 with persistent named database and application-storage volumes. The app waits for MariaDB, applies pending migrations at container startup, and listens on port 8080. Open `http://localhost:8080` to complete the one-time form with the setup token, blog name, username, email, and password. The generated key and application storage persist in the `inklet_storage` volume; database contents persist in `mariadb_data`. Do not use `docker compose down -v` if you want to keep them.
 
 The Compose stack also runs a background worker that delivers queued Mastodon posts. For a non-Docker installation, run `php bin/mastodon-worker.php` as a supervised long-running process, or schedule `php bin/maintenance.php` to process queued posts periodically.
 
-Set **Administration → General → Public page address** to your externally reachable HTTPS origin, for example `https://blog.example.org`. This trusted setting takes precedence over `APP_URL` for blog links, OAuth, mail, feeds, and the worker; HTTP is accepted only for local testing. Configure TLS on your reverse proxy and set `SESSION_SECURE_COOKIE=true` when using HTTPS. Do not rely on untrusted forwarded host headers.
+Set **Administration → General → Public page address** to your externally reachable HTTPS origin, for example `https://blog.example.org`. This trusted setting takes precedence over `APP_URL` for blog links, OAuth, mail, feeds, and the worker; HTTP is accepted only for local testing. `SESSION_SECURE_COOKIE=auto` enables Secure cookies when `APP_URL` is HTTPS; set it to `true` when TLS is terminated by a reverse proxy but `APP_URL` is not HTTPS. Use `false` only for local HTTP development. Do not rely on untrusted forwarded host headers.
+
+To enable trending and search for GIFs and stickers in the editor, add a KLIPY API key under **Administration → General Settings**. Inklet encrypts the key at rest and only displays the picker after a key has been configured. The editor browser calls KLIPY directly, so the key is visible to signed-in editors; allow browser HTTPS requests to `api.klipy.com`.
+
+In **single-user** mode, the first account's blog is served at this public address directly. Existing post URLs remain under `/blog/{blog-slug}/{post-slug}`.
 
 To connect Mastodon, sign in and open **Settings → Mastodon**. Start the OAuth flow for your HTTPS instance, or add a personal access token with account-read and status-write permissions. Multiple accounts are supported up to the administrator-configured per-user limit. You can manually queue published posts from the dashboard or enable automatic queueing per account. Tokens are encrypted with `APP_KEY`.
 
@@ -64,7 +68,7 @@ The maximum import/export file size is 50 MiB, and PHP's upload limits also appl
 
 SQLite is the default for standalone installations. For MariaDB/MySQL, set `DB_CONNECTION=mysql` and configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`; then run `php bin/migrate.php`. Docker Compose configures MariaDB automatically.
 
-Maintenance cleans expired records and processes up to 20 queued Mastodon jobs per run. It can also delete inactive non-admin users if that administrator setting is enabled. Run it daily or more frequently if needed. Ensure `storage/` is writable by PHP and not exposed publicly. For production, serve HTTPS and set `SESSION_SECURE_COOKIE=true`.
+Maintenance publishes due scheduled posts and processes up to 20 queued Mastodon jobs per run. It also cleans expired records and can delete inactive non-admin users if that administrator setting is enabled. Run it frequently enough for your desired scheduling precision; Docker Compose checks the worker every 20 seconds. Ensure `storage/` is writable by PHP and not exposed publicly. For production, serve HTTPS and use `SESSION_SECURE_COOKIE=auto` or `true`.
 
 ### External cron service
 
@@ -110,15 +114,18 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 - Password-based login, CSRF checks on write forms, session ID rotation, configurable rolling login-failure limits, and administrator account controls.
 - Self-service username, email, and password changes protected by the current password; administrators can create, edit, activate, suspend, reset, and delete accounts while preserving the last active administrator.
 - Optional email confirmation, resend, password-reset links, SMTP test messages, and administrator account notifications.
-- Optional self-hosted arithmetic CAPTCHA or server-verified Turnstile/hCaptcha checks, plus TOTP two-factor sign-in with one-time recovery codes; TOTP can be configured from **Settings → Security**.
+- Optional self-hosted arithmetic CAPTCHA, self-hosted [Cap](https://trycap.dev/de/) integration, or server-verified Turnstile/hCaptcha checks, plus TOTP two-factor sign-in with one-time recovery codes; TOTP can be configured from **Settings → Security**. Enable Cap's **Serve widget files from this server** setting so the widget, WebAssembly, challenges, and token verification all use your Cap instance.
+- Optional Under Attack mode gates dynamic pages with the configured CAPTCHA and grants a signed, HttpOnly verification cookie for a selectable duration (24 hours by default); feeds, the web app manifest, the maintenance cron route, and static assets are exempt.
 - Per-blog themes/colors, protected logo/cover/favicon/Open-Graph uploads and signatures; administrators can set a global logo and default Open-Graph image.
 - Safe Markdown rendering supports HTTPS images, internal uploaded-media paths, and the limited `<img>`, `<sub>`, `<sup>`, and `<ins>` tags; other raw HTML is removed or escaped.
+- Public homepages, blogs, and posts include canonical URLs, search/social preview metadata, and structured data; article images and configured blog/site images are used for share cards, with a branded fallback. `robots.txt` and `sitemap.xml` expose public content to crawlers.
+- Public sites and blogs provide installable standalone web app manifests with 192px and 512px icons based on the Inklet favicon, plus the blog's custom favicon when configured. Offline caching is not enabled.
 - Administrator service policies and trusted administrator-only CSS/head/footer code.
-- A full-page Markdown editor with light/dark themes, writing/preview modes, optional tag suggestions, drafts and publishing. The first heading from `#` to `####` becomes the title; `<!--more-->` in the text controls the overview. Existing separate titles and excerpts remain available in post options.
+- A full-page Markdown editor with light/dark themes, writing/preview modes, optional tag suggestions, drafts, publishing, and future publication scheduling in the local time zone. The first heading from `#` to `####` becomes the title; `<!--more-->` in the text controls the overview. Existing separate titles and excerpts remain available in post options.
 - Public blog archives paginated at 10 published posts per page, search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
 - Encrypted Mastodon access-token storage, connection testing, instance character-limit checks, manual/automatic publishing, and a duplicate-safe retrying outbox worker.
 - Mastodon OAuth account linking, multiple accounts per user with an administrator-configurable limit, and post media attachments (instance support varies).
 - Content-security and browser security headers, AES-256-GCM helpers, and protected `APP_KEY` handling.
 - Docker support with persistent storage.
 
-Configure SMTP and a valid site URL before enabling email confirmation or password reset. SMTP and CAPTCHA test pages are available in the administrator settings. The self-hosted arithmetic CAPTCHA needs no external service but offers weaker bot resistance than Turnstile or hCaptcha. Verify external services on the target deployment before enabling public multi-user registration.
+Configure SMTP and a valid site URL before enabling email confirmation or password reset. SMTP and CAPTCHA test pages are available in the administrator settings. The self-hosted arithmetic CAPTCHA needs no external service but offers weaker bot resistance than specialized providers. Cap can be self-hosted; configure its HTTPS instance endpoint and site credentials in administrator settings, and enable its widget asset server. Verify external services on the target deployment before enabling public multi-user registration.

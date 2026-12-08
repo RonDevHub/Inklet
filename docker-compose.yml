@@ -8,6 +8,7 @@ services:
         condition: service_healthy
     environment:
       APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       APP_URL: https://examle.org
       DB_CONNECTION: mysql
       DB_HOST: inklet_db

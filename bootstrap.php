@@ -13,7 +13,7 @@ if (PHP_SAPI !== 'cli' && session_status() !== PHP_SESSION_ACTIVE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
     session_set_cookie_params([
-        'httponly' => true, 'secure' => filter_var(\Inklet\Core\env('SESSION_SECURE_COOKIE', 'false'), FILTER_VALIDATE_BOOL),
+        'httponly' => true, 'secure' => Env::secureCookies(),
         'samesite' => 'Lax', 'path' => '/',
     ]);
     session_start();
