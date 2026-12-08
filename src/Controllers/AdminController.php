@@ -10,6 +10,7 @@ use Inklet\Services\Captcha;
 use Inklet\Services\Mailer;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\Maintenance;
+use Inklet\Services\UnderAttack;
 use PDO;
 use RuntimeException;
 
@@ -40,6 +41,7 @@ final class AdminController {
         View::render('admin', [
             'users' => $users,
             'settings' => all_settings(),
+            'klipyConfigured' => setting('klipy_api_key_encrypted') !== '',
             'smtp' => Mailer::publicConfiguration(),
             'captcha' => $this->publicCaptchaConfiguration(),
             'siteAssets' => $this->siteAssets(),
@@ -65,9 +67,21 @@ final class AdminController {
             header('Location: /admin?error=invalid_public_url');
             return;
         }
+        $klipyApiKey = trim(self::postString('klipy_api_key'));
+        if (strlen($klipyApiKey) > 512 || preg_match('/[\r\n\x00]/', $klipyApiKey) === 1) {
+            header('Location: /admin?error=invalid_klipy_key');
+            return;
+        }
+        $encryptedKlipyApiKey = setting('klipy_api_key_encrypted');
+        if ($klipyApiKey !== '') {
+            $encryptedKlipyApiKey = Security::encrypt($klipyApiKey);
+        } elseif (isset($_POST['clear_klipy_api_key'])) {
+            $encryptedKlipyApiKey = '';
+        }
         $values = [
             'mode' => $mode,
             'public_url' => $publicUrl,
+            'klipy_api_key_encrypted' => $encryptedKlipyApiKey,
             'registration_enabled' => $mode === 'multi' && isset($_POST['registration_enabled']) ? '1' : '0',
             'approval_required' => $mode === 'multi' && isset($_POST['approval_required']) ? '1' : '0',
             'service_name' => mb_substr(trim(self::postString('service_name', 'Inklet')), 0, 120),
@@ -190,8 +204,13 @@ final class AdminController {
         $provider = self::postString('provider', 'none');
         $siteKey = trim(self::postString('site_key'));
         $secret = self::postString('secret');
-        if (!in_array($provider, ['none', 'turnstile', 'hcaptcha', 'self_hosted'], true)
-            || strlen($siteKey) > 512 || strlen($secret) > 4096) {
+        $capEndpoint = rtrim(trim(self::postString('cap_endpoint')), '/');
+        if (!in_array($provider, ['none', 'turnstile', 'hcaptcha', 'self_hosted', 'cap'], true)) {
+            header('Location: /admin?error=invalid_captcha');
+            return;
+        }
+        if (strlen($siteKey) > 512 || strlen($secret) > 4096 || strlen($capEndpoint) > 1000
+            || ($capEndpoint !== '' && !self::validCapEndpoint($capEndpoint))) {
             header('Location: /admin?error=invalid_captcha');
             return;
         }
@@ -205,14 +224,38 @@ final class AdminController {
         if (in_array($provider, ['none', 'self_hosted'], true)) {
             $siteKey = '';
             $secretEncrypted = '';
+            $capEndpoint = '';
         }
         $loginEnabled = $provider !== 'none' && isset($_POST['login_enabled']) ? 1 : 0;
         $registrationEnabled = $provider !== 'none' && isset($_POST['registration_enabled']) ? 1 : 0;
-        if (($loginEnabled || $registrationEnabled) && !in_array($provider, ['none', 'self_hosted'], true)
-            && ($siteKey === '' || $secretEncrypted === '')) {
+        if (($loginEnabled || $registrationEnabled)
+            && !in_array($provider, ['none', 'self_hosted'], true)
+            && ($siteKey === '' || $secretEncrypted === '' || ($provider === 'cap' && $capEndpoint === ''))) {
             header('Location: /admin?error=captcha_keys_required');
             return;
         }
+        $underAttackEnabled = isset($_POST['under_attack_enabled']);
+        $currentUnderAttack = UnderAttack::configuration();
+        $cookieHoursInput = self::postString(
+            'under_attack_cookie_hours',
+            (string)$currentUnderAttack['cookie_hours']
+        );
+        $cookieHours = filter_var($cookieHoursInput, FILTER_VALIDATE_INT);
+        if ($cookieHours === false || !in_array($cookieHours, UnderAttack::COOKIE_HOURS, true)) {
+            header('Location: /admin?error=invalid_under_attack');
+            return;
+        }
+        $captchaConfigured = Captcha::hasRequiredConfiguration([
+            'provider' => $provider,
+            'site_key' => $siteKey,
+            'secret_encrypted' => $secretEncrypted,
+            'cap_endpoint' => $provider === 'cap' ? $capEndpoint : '',
+        ]);
+        if ($underAttackEnabled && !$captchaConfigured && $provider !== 'none') {
+            header('Location: /admin?error=captcha_keys_required');
+            return;
+        }
+        $underAttackEnabled = $underAttackEnabled && $captchaConfigured;
         $pdo = Database::connection();
         $driver = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
         $sql = $driver === 'sqlite'
@@ -224,8 +267,29 @@ final class AdminController {
                VALUES(1,?,?,?,?,?) ON DUPLICATE KEY UPDATE provider=VALUES(provider),site_key=VALUES(site_key),
                secret_encrypted=VALUES(secret_encrypted),login_enabled=VALUES(login_enabled),
                registration_enabled=VALUES(registration_enabled)';
-        $save = $pdo->prepare($sql);
-        $save->execute([$provider, $siteKey, $secretEncrypted, $loginEnabled, $registrationEnabled]);
+        $endpointSql = $driver === 'sqlite'
+            ? 'INSERT INTO captcha_provider_settings(id,cap_endpoint) VALUES(1,?)
+               ON CONFLICT(id) DO UPDATE SET cap_endpoint=excluded.cap_endpoint'
+            : 'INSERT INTO captcha_provider_settings(id,cap_endpoint) VALUES(1,?)
+               ON DUPLICATE KEY UPDATE cap_endpoint=VALUES(cap_endpoint)';
+        $underAttackSql = $driver === 'sqlite'
+            ? 'INSERT INTO under_attack_configuration(id,enabled,cookie_hours) VALUES(1,?,?)
+               ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,cookie_hours=excluded.cookie_hours'
+            : 'INSERT INTO under_attack_configuration(id,enabled,cookie_hours) VALUES(1,?,?)
+               ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),cookie_hours=VALUES(cookie_hours)';
+        $pdo->beginTransaction();
+        try {
+            $save = $pdo->prepare($sql);
+            $save->execute([$provider, $siteKey, $secretEncrypted, $loginEnabled, $registrationEnabled]);
+            $pdo->prepare($endpointSql)->execute([$provider === 'cap' ? $capEndpoint : '']);
+            $pdo->prepare($underAttackSql)->execute([$underAttackEnabled ? 1 : 0, $cookieHours]);
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
         header('Location: /admin?captcha_saved=1');
     }
 
@@ -245,6 +309,9 @@ final class AdminController {
         View::render('captcha_test', [
             'provider' => $provider,
             'siteKey' => Captcha::siteKey(),
+            'capEndpoint' => Captcha::capWidgetEndpoint(),
+            'capAssetsBase' => Captcha::capAssetsBase(),
+            'capWidgetScriptUrl' => Captcha::capWidgetScriptUrl(),
             'challenge' => Captcha::challenge('admin_test'),
             'success' => $success,
         ]);
@@ -414,14 +481,33 @@ final class AdminController {
         return is_string($_POST[$key] ?? null) ? $_POST[$key] : $default;
     }
 
+    private static function validCapEndpoint(string $endpoint): bool {
+        if (filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
+            return false;
+        }
+        $parts = parse_url($endpoint);
+        return is_array($parts)
+            && strtolower((string)($parts['scheme'] ?? '')) === 'https'
+            && isset($parts['host'])
+            && !isset($parts['user'])
+            && !isset($parts['pass'])
+            && !isset($parts['query'])
+            && !isset($parts['fragment']);
+    }
+
     private function publicCaptchaConfiguration(): array {
         $configuration = Captcha::configuration();
+        $underAttack = UnderAttack::configuration();
         return [
             'provider' => $configuration['provider'],
             'site_key' => $configuration['site_key'],
+            'cap_endpoint' => $configuration['cap_endpoint'],
             'has_secret' => $configuration['secret_encrypted'] !== '',
             'login_enabled' => (int)$configuration['login_enabled'],
             'registration_enabled' => (int)$configuration['registration_enabled'],
+            'can_enable_under_attack' => Captcha::hasRequiredConfiguration($configuration),
+            'under_attack_enabled' => (int)$underAttack['enabled'],
+            'under_attack_cookie_hours' => (int)$underAttack['cookie_hours'],
         ];
     }
 
