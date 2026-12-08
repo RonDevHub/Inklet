@@ -2,36 +2,29 @@
 declare(strict_types=1);
 ?>
 <div class="writing-editor" id="writing-editor" data-theme="light">
-    <form id="editor-form" method="post" enctype="multipart/form-data" data-user-id="<?= (int)($_SESSION['user_id'] ?? 0) ?>" data-saved="<?= ($_GET['saved'] ?? '') === '1' ? '1' : '0' ?>">
+    <form id="editor-form" method="post" enctype="multipart/form-data" data-user-id="<?= (int)($_SESSION['user_id'] ?? 0) ?>" data-post-id="<?= (int)($post['id'] ?? 0) ?>" data-saved="<?= ($_GET['saved'] ?? '') === '1' ? '1' : '0' ?>">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <input type="hidden" name="editor_token" value="<?= \Inklet\Core\Security::e($editorToken ?? '') ?>">
+        <input type="hidden" id="editor-media-ids" name="editor_media_ids" value="<?= \Inklet\Core\Security::e($editorMediaIds ?? '') ?>">
+        <input type="hidden" id="editor-media-data" name="editor_media_data" value="<?= \Inklet\Core\Security::e($editorMediaData ?? '') ?>">
         <input type="hidden" name="status" value="<?= \Inklet\Core\Security::e($post['status'] ?? 'draft') ?>">
         <div class="editor-toolbar" aria-label="Editor Tools">
-            <div class="editor-tool-group" role="group" aria-label="Depiction">
-                <button id="editor-theme-light" class="editor-icon" type="button" aria-label="Bright Editor" title="Bright Editor" aria-pressed="true"><svg aria-hidden="true" viewBox="0 -32 576 576"><path fill="currentColor" d="M288 432c13.3 0 24 10.7 24 24l0 64c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-64c0-13.3 10.7-24 24-24zM129.6 380.4c9.4-9.4 24.6-9.4 34 0s9.4 24.6 0 34l-45.3 45.3c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l45.2-45.3zm282.8 0c9.4-9.4 24.6-9.4 34 0l45.3 45.3c9.4 9.4 9.4 24.6 0 33.9s-24.6 9.4-33.9 0l-45.3-45.3c-9.4-9.4-9.4-24.6 0-34zM288 384a128 128 0 1 1 0-256 128 128 0 1 1 0 256zm0-208a80 80 0 1 0 0 160 80 80 0 1 0 0-160zM88 232c13.3 0 24 10.7 24 24s-10.7 24-24 24l-64 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l64 0zm464 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-64 0c-13.3 0-24-10.7-24-24s10.7-24 24-24l64 0zM84.3 52.3c9.4-9.4 24.6-9.4 33.9 0l45.3 45.2c9.4 9.4 9.4 24.6 0 34s-24.6 9.4-34 0L84.3 86.3c-9.4-9.4-9.4-24.6 0-33.9zm373.4 0c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9l-45.3 45.3c-9.4 9.4-24.6 9.4-34 0s-9.4-24.6 0-34l45.3-45.2zM288-32c13.3 0 24 10.7 24 24l0 64c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-64c0-13.3 10.7-24 24-24z"/></svg></button>
-                <button id="editor-theme-dark" class="editor-icon" type="button" aria-label="Dark Editor" title="Dark Editor" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M239.3 48.7c-107.1 8.5-191.3 98.1-191.3 207.3 0 114.9 93.1 208 208 208 33.3 0 64.7-7.8 92.6-21.7-103.4-23.4-180.6-115.8-180.6-226.3 0-65.8 27.4-125.1 71.3-167.3zM0 256c0-141.4 114.6-256 256-256 19.4 0 38.4 2.2 56.7 6.3 9.9 2.2 17.3 10.5 18.5 20.5s-4 19.8-13.1 24.4c-60.6 30.2-102.1 92.7-102.1 164.8 0 101.6 82.4 184 184 184 5 0 9.9-.2 14.8-.6 10.1-.8 19.6 4.8 23.8 14.1s2 20.1-5.3 27.1C387.3 484.8 324.8 512 256 512 114.6 512 0 397.4 0 256z"/></svg></button>
+            <div class="editor-tool-group" role="group" aria-label="Editor theme">
+                <button id="editor-theme-toggle" class="editor-icon" type="button" aria-label="Switch to dark editor theme" title="Switch to dark editor theme" aria-pressed="false">
+                    <svg id="editor-theme-icon-light" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    <svg id="editor-theme-icon-dark" aria-hidden="true" viewBox="0 0 24 24" hidden><path fill="currentColor" d="M20.2 15.1A8.8 8.8 0 0 1 8.9 3.8 9 9 0 1 0 20.2 15.1Z"/></svg>
+                </button>
             </div>
             <div class="editor-tool-group" role="group" aria-label="View Options">
-                <button id="write-mode" class="editor-icon" type="button" aria-label="Writing mode" title="Writing mode" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 576 512"><path fill="currentColor" d="M58.9 315.1c-10.7 10.7-18.5 24.1-22.6 38.7L.9 481.6c-2.3 8.3 0 17.3 6.2 23.4s15.1 8.5 23.4 6.2l127.8-35.5c14.6-4.1 27.9-11.8 38.7-22.6l294-294C504.4 145.6 512 127.2 512 108s-7.6-37.6-21.2-51.1L455.1 21.2C441.6 7.6 423.2 0 404 0s-37.6 7.6-51.1 21.2l-294 294zM404 48c6.4 0 12.6 2.6 17.2 7.1l35.7 35.7c4.6 4.6 7.1 10.7 7.1 17.2s-2.6 12.6-7.1 17.2L404 178.1 333.9 108 386.8 55.1c4.6-4.6 10.7-7.1 17.2-7.1zM92.9 349.1L300 141.9 370.1 212 162.9 419.1c-4.9 4.9-10.9 8.4-17.6 10.3l-86.9 24.1 24.1-86.9c1.8-6.6 4.6-12.7 10.3-17.6zM280 464c-13.3 0-24 10.7-24 24s10.7 24 24 24l272 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-272 0z"/></svg></button>
-                <button id="preview-toggle" class="editor-icon" type="button" aria-label="Preview mode" title="Preview mode" aria-pressed="false" aria-controls="preview-panel"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M232 114l-19.6-8.2C171.5 88.8 127.6 80 83.2 80l-35.2 0 0 352 35.2 0c50.8 0 101.2 9 148.8 26.4L232 114zm48 344.4C327.6 441 378 432 428.8 432l35.2 0 0-352-35.2 0c-44.4 0-88.3 8.8-129.2 25.8L280 114 280 458.4zM230.9 61.5L256 72 281.1 61.5C327.9 42 378.1 32 428.8 32L464 32c26.5 0 48 21.5 48 48l0 352c0 26.5-21.5 48-48 48l-35.2 0c-50.7 0-100.9 10-147.7 29.5l-12.8 5.3c-7.9 3.3-16.7 3.3-24.6 0l-12.8-5.3C184.1 490 133.9 480 83.2 480L48 480c-26.5 0-48-21.5-48-48L0 80C0 53.5 21.5 32 48 32l35.2 0c50.7 0 100.9 10 147.7 29.5z"/></svg></button>
+                <button id="editor-mode-toggle" class="editor-icon" type="button" aria-label="Switch to preview mode" title="Switch to preview mode" aria-pressed="false" aria-controls="preview-panel">
+                    <svg id="editor-mode-icon-write" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                    <svg id="editor-mode-icon-preview" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M12 6.5C9.5 4.8 6.5 4.3 2.5 5v14c4-.7 7-.2 9.5 1.5m0-14c2.5-1.7 5.5-2.2 9.5-1.5v14c-4-.7-7-.2-9.5 1.5m0-14v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>
+                </button>
             </div>
-            <details class="editor-options"<?= !empty($error) ? ' open' : '' ?>>
-                <summary class="editor-icon" aria-label="Post options" title="Post options"><svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M0 88C0 74.7 10.7 64 24 64l400 0c13.3 0 24 10.7 24 24s-10.7 24-24 24L24 112C10.7 112 0 101.3 0 88zM0 256c0-13.3 10.7-24 24-24l400 0c13.3 0 24 10.7 24 24s-10.7 24-24 24L24 280c-13.3 0-24-10.7-24-24s10.7-24 24-24zM448 424c0 13.3-10.7 24-24 24L24 448c-13.3 0-24-10.7-24-24s10.7-24 24-24l400 0c13.3 0 24 10.7 24 24z"/></svg></summary>
-                <div class="editor-options-panel">
-                    <h2>Post options</h2>
-                    <div class="editor-actions">
-                        <?php if (($post['status'] ?? 'draft') === 'published'): ?>
-                        <button type="submit" name="action" value="published">Publish</button>
-                        <button type="submit" name="action" value="draft">Draft</button>
-                        <?php else: ?>
-                        <button type="submit" name="action" value="draft">Draft</button>
-                        <button type="submit" name="action" value="published">Publish</button>
-                        <?php endif; ?>
-                    </div>
-                    <p><a href="/dashboard">Go to dashboard</a></p>
-                    <label for="editor-title">Custom title (optional)</label>
-                    <input id="editor-title" name="title" value="<?= \Inklet\Core\Security::e($automaticTitle ? '' : ($post['title'] ?? '')) ?>" placeholder="Automatically generated from the heading">
-                    <label for="editor-excerpt">Separate pull-out (optional)</label>
-                    <textarea id="editor-excerpt" name="excerpt" maxlength="1000" style="min-height:6rem"><?= \Inklet\Core\Security::e($post['excerpt']??'') ?></textarea>
+            <details class="editor-hashtag-options" name="editor-toolbar-menus">
+                <summary class="editor-icon" aria-label="Hashtags" title="Hashtags"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M226.9 29c2.8-13-5.5-25.7-18.4-28.5S182.7 6 180 18.9L156.6 128 68.5 128c-13.3 0-24 10.7-24 24s10.7 24 24 24l77.8 0-34.3 160-88 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l77.7 0-21.2 99c-2.8 13 5.5 25.7 18.4 28.5s25.7-5.5 28.5-18.4l23.4-109 155.4 0-21.2 99c-2.8 13 5.5 25.7 18.4 28.5s25.7-5.5 28.5-18.4l23.4-109 88 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-77.7 0 34.3-160 88.1 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-77.8 0 21.2-99c2.8-13-5.5-25.7-18.4-28.5S387.2 6 384.4 18.9l-23.4 109.1-155.4 0 21.2-99zM195.4 176l155.4 0-34.3 160-155.4 0 34.3-160z"/></svg></summary>
+                <div class="editor-options-panel editor-hashtag-panel">
+                    <h2>Hashtags</h2>
                     <label for="editor-tags">Tags (separated by commas, maximum 10)</label>
                     <input id="editor-tags" name="tags" value="<?= \Inklet\Core\Security::e(implode(', ',$postTags??[])) ?>">
                     <?php if (!empty($availableTags)): ?>
@@ -40,24 +33,105 @@ declare(strict_types=1);
                             <?php foreach ($availableTags as $tag): ?><button type="button" class="editor-tag" data-tag="<?= \Inklet\Core\Security::e($tag) ?>">#<?= \Inklet\Core\Security::e($tag) ?></button><?php endforeach; ?>
                         </div>
                     <?php endif; ?>
-                    <h2>Media attachments</h2>
-                    <p>Up to four images (JPEG, PNG, WebP, GIF) or OGG audio files; maximum 10 MB per file.</p>
-                    <?php foreach (($attachments ?? []) as $attachment): ?>
-                        <div>
-                            <?php if (str_starts_with($attachment['mime_type'], 'image/')): ?>
-                                <img src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>" alt="" style="max-width:16rem;max-height:12rem">
-                            <?php else: ?>
-                                <audio controls src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>"></audio>
-                            <?php endif; ?>
-                            <label><input style="width:auto" type="checkbox" name="remove_media[]" value="<?= (int)$attachment['id'] ?>"> Remove attachment</label>
-                        </div>
-                    <?php endforeach; ?>
-                    <label for="editor-attachments">Attach files</label>
-                    <input id="editor-attachments" name="attachments[]" type="file" accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,.ogg" multiple>
                 </div>
             </details>
+            <details class="editor-media-options" name="editor-toolbar-menus">
+                <summary class="editor-icon" aria-label="Media attachments" title="Media attachments"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M241.4 18.4c53.1-53.1 139.2-53.1 192.3 0s53.1 139.2 0 192.3L264 380.5c-34.4 34.4-90.1 34.4-124.5 0s-34.4-90.1 0-124.5L298 97.6c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9L173.5 289.9c-15.6 15.6-15.6 40.9 0 56.6s40.9 15.6 56.6 0L399.8 176.8c34.4-34.4 34.4-90.1 0-124.5s-90.1-34.4-124.4 0l-181 181c-53.1 53.1-53.1 139.2 0 192.3s139.2 53.1 192.3 0L428.1 284.3c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9L320.6 459.6c-71.9 71.9-188.4 71.9-260.2 0s-71.9-188.4 0-260.2l181-181z"/></svg></summary>
+                <div class="editor-options-panel editor-media-panel">
+                    <h2>Media attachments</h2>
+                    <p>Up to four images (JPEG, PNG, WebP, GIF) or OGG audio files; maximum 10 MB per file and 25 MB total.</p>
+                    <p>Uploads are saved immediately and inserted at the current cursor position. Use the trash icon to delete media immediately.</p>
+                    <p>Set image size in Markdown with <code>=640x360</code> (width × height), <code>=640</code> (width), <code>=x360</code> (height), or <code>=50%</code> (width percentage). For example: <code>![Alt](/media/file.png =640x360)</code>.</p>
+                    <div class="editor-media-list" id="editor-media-list">
+                    <?php foreach (($attachments ?? []) as $attachment): ?>
+                        <?php $mediaUrl = '/media/' . \Inklet\Core\Security::e($attachment['filename']); ?>
+                        <article class="editor-media-item" data-media-id="<?= (int)$attachment['id'] ?>" data-media-filename="<?= \Inklet\Core\Security::e($attachment['filename']) ?>">
+                            <div class="editor-media-preview">
+                            <?php if (str_starts_with($attachment['mime_type'], 'image/')): ?>
+                                <img src="<?= $mediaUrl ?>" alt="" style="max-width:16rem;max-height:12rem">
+                            <?php else: ?>
+                                <audio controls src="<?= $mediaUrl ?>"></audio>
+                            <?php endif; ?>
+                                <button class="editor-media-delete-badge" type="button" data-media-id="<?= (int)$attachment['id'] ?>" aria-label="Delete media <?= \Inklet\Core\Security::e($attachment['filename']) ?>" title="Delete media">
+                                    <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M166.2-16c-13.3 0-25.3 8.3-30 20.8L120 48 24 48C10.7 48 0 58.7 0 72S10.7 96 24 96l400 0c13.3 0 24-10.7 24-24S437.3 48 424 48l-96 0-16.2-43.2C307.1-7.7 295.2-16 281.8-16L166.2-16zM32 144l0 304c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-304-48 0 0 304c0 8.8-7.2 16-16 16L96 464c-8.8 0-16-7.2-16-16l0-304-48 0zm160 72c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176zm112 0c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176z"/></svg>
+                                </button>
+                            </div>
+                            <a class="editor-media-link" href="<?= $mediaUrl ?>"><?= $mediaUrl ?></a>
+                        </article>
+                    <?php endforeach; ?>
+                    </div>
+                    <label for="editor-attachments">Upload media</label>
+                    <input id="editor-attachments" type="file" accept="image/jpeg,image/png,image/webp,image/gif,audio/ogg,.ogg" multiple>
+                    <div class="editor-upload-progress" id="editor-upload-progress" hidden>
+                        <div class="editor-upload-progress-track" id="editor-upload-progress-track" role="progressbar" aria-label="Media upload and conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                            <span class="editor-upload-progress-bar" id="editor-upload-progress-bar"></span>
+                        </div>
+                        <span id="editor-upload-progress-label" aria-live="polite"></span>
+                    </div>
+                </div>
+            </details>
+            <?php if (!empty($klipyEnabled)): ?>
+            <details class="editor-gif-options" id="editor-gif-options" name="editor-toolbar-menus" data-api-key="<?= \Inklet\Core\Security::e($klipyAppKey ?? '') ?>">
+                <summary class="editor-icon" id="editor-gif-summary" aria-label="Search GIFs and stickers" title="Search GIFs and stickers">
+                    <svg aria-hidden="true" viewBox="0 0 576 512"><path fill="currentColor" d="M80 112c-8.8 0-16 7.2-16 16l0 256c0 8.8 7.2 16 16 16l416 0c8.8 0 16-7.2 16-16l0-256c0-8.8-7.2-16-16-16L80 112zM16 128c0-35.3 28.7-64 64-64l416 0c35.3 0 64 28.7 64 64l0 256c0 35.3-28.7 64-64 64L80 448c-35.3 0-64-28.7-64-64l0-256zm136 88l0 80c0 4.4 3.6 8 8 8l16 0c4.4 0 8-3.6 8-8l0-32c0-13.3 10.7-24 24-24s24 10.7 24 24l0 32c0 30.9-25.1 56-56 56l-16 0c-30.9 0-56-25.1-56-56l0-80c0-30.9 25.1-56 56-56l40 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-40 0c-4.4 0-8 3.6-8 8zm144-56c13.3 0 24 10.7 24 24l0 144c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-144c0-13.3 10.7-24 24-24zm88 0l80 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-56 0 0 32 40 0c13.3 0 24 10.7 24 24s-10.7 24-24 24l-40 0 0 40c0 13.3-10.7 24-24 24s-24-10.7-24-24l0-144c0-13.3 10.7-24 24-24z"/></svg>
+                </summary>
+                <div class="editor-options-panel editor-gif-panel">
+                    <h2 id="editor-gif-heading">Trending GIFs</h2>
+                    <div class="editor-gif-tabs" role="group" aria-label="KLIPY media type">
+                        <button class="editor-gif-tab" id="editor-gif-tab-gifs" type="button" data-gif-type="gifs" aria-pressed="true">GIFs</button>
+                        <button class="editor-gif-tab" id="editor-gif-tab-stickers" type="button" data-gif-type="stickers" aria-pressed="false">Stickers</button>
+                    </div>
+                    <label for="editor-gif-search">Search GIFs or stickers</label>
+                    <input id="editor-gif-search" type="search" maxlength="100" autocomplete="off" placeholder="Search GIFs">
+                    <p id="editor-gif-status" role="status" aria-live="polite">Trending GIFs from KLIPY.</p>
+                    <div class="editor-gif-results" id="editor-gif-results"></div>
+                    <button class="editor-gif-more" id="editor-gif-more" type="button" hidden>Load more</button>
+                    <p class="editor-gif-credit"><a href="https://klipy.com/" target="_blank" rel="noopener noreferrer">GIFs and stickers provided by KLIPY</a></p>
+                </div>
+            </details>
+            <?php endif; ?>
+            <details class="editor-options" name="editor-toolbar-menus"<?= !empty($error) ? ' open' : '' ?>>
+                <summary class="editor-icon" aria-label="Post options" title="Post options"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M205.5 92.7l13.7-60.7 73.6 0 13.7 60.7c1.7 7.4 6.8 13.6 13.8 16.7 10.8 4.8 21 10.7 30.4 17.6 6.1 4.5 14.1 5.9 21.4 3.6l59.5-18.5 36.8 63.8-45.8 42.3c-5.6 5.2-8.4 12.7-7.6 20.2 1.3 11.5 1.3 23.7 0 35.2-.8 7.6 2 15.1 7.6 20.2l45.8 42.3-36.8 63.8-59.5-18.5c-7.3-2.3-15.2-.9-21.4 3.6-9.4 6.9-19.6 12.9-30.4 17.6-7 3.1-12.1 9.3-13.8 16.7l-13.7 60.7-73.6 0-13.7-60.7c-1.7-7.4-6.8-13.6-13.8-16.7-10.8-4.8-21-10.7-30.4-17.6-6.1-4.5-14.1-5.9-21.4-3.6l-59.5 18.5-36.8-63.8 45.8-42.3c5.6-5.2 8.4-12.7 7.6-20.2-1.3-11.5-1.3-23.7 0-35.2 .8-7.6-2-15.1-7.6-20.2l-45.8-42.3 36.8-63.8 59.5 18.5c7.3 2.3 15.2 .9 21.4-3.6 9.4-6.9 19.6-12.9 30.4-17.6 7-3.1 12.1-9.3 13.8-16.7zM212.8-16c-18.7 0-34.9 13-39 31.2L161.2 70.8c-6.3 3.2-12.3 6.7-18.2 10.5L88.6 64.4c-17.9-5.6-37.2 2-46.5 18.2L-1.1 157.4c-9.3 16.2-6.2 36.7 7.5 49.4l41.9 38.7c-.3 6.9-.3 14 0 21L6.4 305.2c-13.7 12.7-16.9 33.2-7.5 49.4l43.2 74.8c9.3 16.2 28.7 23.7 46.5 18.2l54.5-16.9c5.9 3.8 11.9 7.3 18.2 10.5l12.6 55.6c4.1 18.2 20.3 31.2 39 31.2l86.4 0c18.7 0 34.9-13 39-31.2l12.6-55.6c6.3-3.2 12.3-6.7 18.2-10.5l54.5 16.9c17.9 5.6 37.2-2 46.5-18.2l43.2-74.8c9.3-16.2 6.2-36.7-7.5-49.4l-41.9-38.7c.3-6.9 .3-14 0-21l41.9-38.7c13.7-12.7 16.8-33.2 7.5-49.4L470 82.6c-9.4-16.2-28.7-23.7-46.5-18.2L369 81.3c-5.9-3.8-11.9-7.3-18.2-10.5L338.3 15.2C334.1-3 317.9-16 299.2-16l-86.4 0zM304 256a48 48 0 1 1 -96 0 48 48 0 1 1 96 0zm-48-96a96 96 0 1 0 0 192 96 96 0 1 0 0-192z"/></svg></summary>
+                <div class="editor-options-panel">
+                    <h2>Post options</h2>
+                    <label for="editor-title">Custom title (optional)</label>
+                    <input id="editor-title" name="title" value="<?= \Inklet\Core\Security::e($automaticTitle ? '' : ($post['title'] ?? '')) ?>" placeholder="Automatically generated from the heading">
+                    <label for="editor-excerpt">Separate pull-out (optional)</label>
+                    <textarea id="editor-excerpt" name="excerpt" maxlength="1000" style="min-height:6rem"><?= \Inklet\Core\Security::e($post['excerpt']??'') ?></textarea>
+                </div>
+            </details>
+            <div class="editor-save-actions" role="group" aria-label="Post actions">
+                <button class="editor-toolbar-action editor-save-draft-action" id="editor-save-draft" type="submit" name="action" value="draft" aria-label="Save as draft" title="Save as draft">
+                    <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M64 80c-8.8 0-16 7.2-16 16l0 320c0 8.8 7.2 16 16 16l320 0c8.8 0 16-7.2 16-16l0-242.7c0-4.2-1.7-8.3-4.7-11.3L320 86.6 320 176c0 17.7-14.3 32-32 32l-160 0c-17.7 0-32-14.3-32-32l0-96-32 0zm80 0l0 80 128 0 0-80-128 0zM0 96C0 60.7 28.7 32 64 32l242.7 0c17 0 33.3 6.7 45.3 18.7L429.3 128c12 12 18.7 28.3 18.7 45.3L448 416c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96zM160 320a64 64 0 1 1 128 0 64 64 0 1 1 -128 0z"/></svg>
+                    <span>Save draft</span>
+                    <span class="editor-last-saved" id="editor-last-saved">
+                        Last saved: <?= isset($post['updated_at']) ? date('d.m.Y H:i', (int)$post['updated_at']) : 'Not saved yet' ?>
+                    </span>
+                </button>
+                <div class="editor-publish-control">
+                    <button class="editor-toolbar-action" id="editor-publish" type="button" aria-label="Publish options" title="Publish options" aria-expanded="false" aria-controls="editor-publish-menu">
+                        <svg aria-hidden="true" viewBox="0 0 576 512"><path fill="currentColor" d="M169.9 280L94.9 448.6 461.2 280 169.9 280zm291.3-48L94.9 63.4 169.9 232 461.2 232zM34.8 465.6L128 256 34.8 46.4C33 42.2 32 37.6 32 33 32 14.8 46.7 0 64.8 0 69.5 0 74.2 1 78.5 3L554.2 222c13.3 6.1 21.8 19.4 21.8 34s-8.5 27.9-21.8 34L78.5 509c-4.3 2-9 3-13.7 3-18.1 0-32.8-14.8-32.8-33 0-4.6 1-9.2 2.8-13.4z"/></svg>
+                        <span>Publish</span>
+                    </button>
+                    <div class="editor-publish-menu" id="editor-publish-menu" hidden role="group" aria-labelledby="editor-publish-menu-title">
+                        <h2 id="editor-publish-menu-title">Publish options</h2>
+                        <label for="editor-publish-at">Schedule date and time</label>
+                        <input id="editor-publish-at" name="publish_at" type="datetime-local" step="60" value="<?= \Inklet\Core\Security::e(is_string($_POST['publish_at'] ?? null) ? $_POST['publish_at'] : '') ?>" data-scheduled-at="<?= (int)($post['scheduled_at'] ?? 0) ?>" aria-describedby="editor-publish-timezone-note">
+                        <input id="editor-publish-timezone" name="publish_timezone" type="hidden" value="<?= \Inklet\Core\Security::e(is_string($_POST['publish_timezone'] ?? null) ? $_POST['publish_timezone'] : 'UTC') ?>">
+                        <p class="editor-publish-timezone" id="editor-publish-timezone-note">Times use your local time zone.</p>
+                        <div class="editor-publish-options">
+                            <button class="editor-publish-option" id="editor-publish-now" type="submit" name="action" value="published">Publish now</button>
+                            <button class="editor-publish-option" type="submit" name="action" value="schedule">Schedule</button>
+                        </div>
+                    </div>
+                </div>
+                <a class="editor-icon editor-dashboard-icon" href="/dashboard" aria-label="Back to dashboard" title="Back to dashboard">
+                    <svg aria-hidden="true" viewBox="0 0 384 512"><path fill="currentColor" d="M7.5 105c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l151 151 151-151c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9l-151 151 151 151c9.4 9.4 9.4 24.6 0 33.9s-24.6 9.4-33.9 0l-151-151-151 151c-9.4 9.4-24.6 9.4-33.9 0s-9.4-24.6 0-33.9l151-151-151-151z"/></svg>
+                </a>
+            </div>
         </div>
         <?php if(!empty($error)): ?><p class="error" role="alert"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+        <p class="editor-schedule-status" id="editor-schedule-status" data-scheduled-at="<?= (int)($post['scheduled_at'] ?? 0) ?>" role="status" aria-live="polite" hidden></p>
         <button id="restore-draft" type="button" hidden>Restore local draft</button>
         <div class="editor-grid" id="editor-grid">
             <textarea id="editor-body" name="body_markdown" aria-label="Post in Markdown" required autofocus placeholder="Just start writing… &#10;&#10;The first heading (# to ####) becomes the title.&#10;Use &lt;!--more--&gt; to determine where the preview ends in the overview."><?= \Inklet\Core\Security::e($post['body_markdown']??'') ?></textarea>

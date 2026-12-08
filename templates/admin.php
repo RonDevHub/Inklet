@@ -10,9 +10,11 @@ $adminErrors = [
     'invalid_smtp' => 'The SMTP settings are invalid.',
     'smtp_test_failed' => 'The test shipment failed. Check SMTP configuration and server logs.',
     'invalid_captcha' => 'The CAPTCHA settings are invalid.',
-    'captcha_keys_required' => 'Public and secret keys are required to enable CAPTCHA protection.',
+    'captcha_keys_required' => 'The endpoint and public and secret keys are required to enable this CAPTCHA provider.',
+    'invalid_under_attack' => 'The Under Attack cookie lifetime is invalid.',
     'invalid_site_asset' => 'The image could not be saved. Check file type, size, and image dimensions.',
     'invalid_public_url' => 'The public page address must be a valid HTTPS address without a path (HTTP only for localhost).',
+    'invalid_klipy_key' => 'The KLIPY API key is invalid. Check its length and remove any line breaks.',
 ];
 $singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
@@ -41,6 +43,13 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <label for="public_url">Public page address (HTTPS)</label>
         <input id="public_url" name="public_url" type="url" maxlength="500" placeholder="https://blog.example.org" value="<?= \Inklet\Core\Security::e($settings['public_url'] ?? (string)\Inklet\Core\App::config('url')) ?>">
         <small>The external address without a path; it is used, among other things, for blog links, emails, feeds, and Mastodon OAuth. For local tests, HTTP is allowed on localhost.</small>
+        <h3>GIF search in the editor</h3>
+        <p>Save a KLIPY API key to enable GIF and sticker search in the editor. The key is encrypted at rest and sent directly from the editor browser to KLIPY, so it is visible to signed-in editors.</p>
+        <label for="klipy_api_key">KLIPY API key <?= $klipyConfigured ? '(configured; leave blank to keep)' : '' ?></label>
+        <input id="klipy_api_key" name="klipy_api_key" type="password" maxlength="512" autocomplete="new-password">
+        <?php if ($klipyConfigured): ?>
+            <label><input style="width:auto" type="checkbox" name="clear_klipy_api_key" value="1"> Clear saved KLIPY API key</label>
+        <?php endif; ?>
         <label for="blocked_domains">Blocked email domains (comma-separated)</label>
         <input id="blocked_domains" name="blocked_domains" maxlength="20000" value="<?= \Inklet\Core\Security::e($settings['blocked_domains'] ?? '') ?>">
         <label for="login_attempts">Failed attempts up to suspension</label>
@@ -66,7 +75,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
 
     <section class="admin-tab-panel" id="panel-registration" role="tabpanel" aria-labelledby="tab-registration" hidden>
         <h2>Registration and Accounts</h2>
-        <label for="mode">Betriebsart</label>
+        <label for="mode">Operating modes</label>
         <select id="mode" name="mode">
             <option value="single" <?= $singleMode ? 'selected' : '' ?>>Single-user</option>
             <option value="multi" <?= !$singleMode ? 'selected' : '' ?>>Multi-user</option>
@@ -141,22 +150,39 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
 
 <section class="admin-tab-panel" id="panel-captcha" role="tabpanel" aria-labelledby="tab-captcha" hidden>
     <h2>Server-side bot protection</h2>
-    <p>"No CAPTCHA" only uses the existing rate cap. The self-hosted compute CAPTCHA requires no external services; it is simpler than a specialized CAPTCHA provider. Provider keys are stored encrypted.</p>
+    <p>"No CAPTCHA" only uses the existing rate cap. The arithmetic challenge is self-hosted but simpler than a specialized provider. Cap is a self-hosted CAPTCHA option; enable “Serve widget files from this server” in your Cap instance to serve its widget and WebAssembly files locally. <a href="https://trycap.dev/de/" rel="noopener noreferrer" target="_blank">Learn more about Cap</a>. Provider secrets are stored encrypted.</p>
     <form method="post" action="/admin/captcha">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
         <label for="captcha_provider">Provider</label>
         <select id="captcha_provider" name="provider">
-            <?php foreach (['none' => 'No CAPTCHA (rate cap only)', 'self_hosted' => 'Self-hosted calculation CAPTCHA', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha'] as $value => $label): ?>
+            <?php foreach (['none' => 'No CAPTCHA (rate cap only)', 'self_hosted' => 'Self-hosted calculation CAPTCHA', 'cap' => 'Cap (self-hosted)', 'turnstile' => 'Cloudflare Turnstile', 'hcaptcha' => 'hCaptcha'] as $value => $label): ?>
                 <option value="<?= $value ?>" <?= $captcha['provider'] === $value ? 'selected' : '' ?>><?= $label ?></option>
             <?php endforeach; ?>
         </select>
+        <label for="captcha_cap_endpoint">Cap server endpoint</label>
+        <input id="captcha_cap_endpoint" name="cap_endpoint" type="url" maxlength="1000" placeholder="https://cap.example.com" value="<?= \Inklet\Core\Security::e($captcha['cap_endpoint']) ?>">
+        <small>Enter the HTTPS base URL of your Cap instance. Create a site key and secret in its dashboard; only your server verifies challenge tokens.</small>
         <label for="captcha_site_key">Public site key</label><input id="captcha_site_key" name="site_key" maxlength="512" value="<?= \Inklet\Core\Security::e($captcha['site_key']) ?>">
         <label for="captcha_secret">Secret Key <?= $captcha['has_secret'] ? '(saved; leave blank to keep it)' : '' ?></label>
         <input id="captcha_secret" type="password" name="secret" maxlength="4096" autocomplete="new-password">
-        <?php if ($captcha['has_secret']): ?><label><input style="width:auto" type="checkbox" name="clear_captcha_secret" value="1"> Delete stored key</label><?php endif; ?>
-        <label><input style="width:auto" type="checkbox" name="login_enabled" value="1" <?= $captcha['login_enabled'] ? 'checked' : '' ?>> Protect sign-in</label>
+        <?php if ($captcha['has_secret']): ?><label><input style="width:auto" type="checkbox" name="clear_captcha_secret" value="1"> Delete stored key</label><br><?php endif; ?>
+        <label><input style="width:auto" type="checkbox" name="login_enabled" value="1" <?= $captcha['login_enabled'] ? 'checked' : '' ?>> Protect sign-in</label><br>
         <label><input style="width:auto" type="checkbox" name="registration_enabled" value="1" <?= $captcha['registration_enabled'] ? 'checked' : '' ?>> Protect registration</label>
-        <button>Save bot protection</button>
+        <h3>Under Attack mode</h3>
+        <label class="<?= $captcha['can_enable_under_attack'] ? '' : 'admin-disabled' ?>">
+            <input style="width:auto" type="checkbox" name="under_attack_enabled" value="1"
+                <?= $captcha['under_attack_enabled'] ? 'checked' : '' ?>
+                <?= $captcha['can_enable_under_attack'] ? '' : 'disabled' ?>>
+            Enable Under Attack mode
+        </label>
+        <label for="under_attack_cookie_hours" class="<?= $captcha['can_enable_under_attack'] ? '' : 'admin-disabled' ?>">Keep visitors verified for</label>
+        <select id="under_attack_cookie_hours" name="under_attack_cookie_hours" <?= $captcha['can_enable_under_attack'] ? '' : 'disabled' ?>>
+            <?php foreach ([1 => '1 hour', 6 => '6 hours', 12 => '12 hours', 24 => '24 hours (default)', 48 => '2 days', 72 => '3 days', 168 => '7 days'] as $hours => $label): ?>
+                <option value="<?= $hours ?>" <?= $captcha['under_attack_cookie_hours'] === $hours ? 'selected' : '' ?>><?= $label ?></option>
+            <?php endforeach; ?>
+        </select>
+        <small>When enabled, protected pages show only a CAPTCHA until it is solved. Static assets, scheduled maintenance, and RSS/Atom feeds remain available. A signed HttpOnly cookie prevents repeat challenges until it expires. Choose a provider and configure its required keys to enable this option.</small>
+        <p><button>Save bot protection</button></p>
     </form>
     <p><a class="button" href="/admin/captcha/test">Test stored CAPTCHA service</a></p>
 </section>

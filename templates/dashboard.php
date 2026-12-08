@@ -5,6 +5,8 @@ declare(strict_types=1);
 <?php if (($_GET['mastodon_queued'] ?? '') === '1'): ?><p>The post has been placed in the Mastodon queue.</p><?php endif; ?>
 <?php if (($_GET['mastodon_existing'] ?? '') === '1'): ?><p>For all connected accounts, the post is already in progress or published. Details are available for the respective account.</p><?php endif; ?>
 <?php if (($_GET['error'] ?? '') === 'mastodon_not_ready'): ?><p class="error">Post is not published or a Mastodon compound is missing.</p><?php endif; ?>
+<?php if (($_GET['error'] ?? '') === 'no_posts_selected'): ?><p class="error">Select at least one post to delete.</p><?php endif; ?>
+<?php if (($_GET['error'] ?? '') === 'invalid_post_selection'): ?><p class="error">The selected posts could not be verified. Please refresh the dashboard and try again.</p><?php endif; ?>
 <p>Logged in as <?= \Inklet\Core\Security::e($user['email']) ?></p>
 <?php if (!empty($blogUrl)): ?><p>Your Blog: <a href="<?= \Inklet\Core\Security::e($blogUrl) ?>"><?= \Inklet\Core\Security::e($blogUrl) ?></a></p><?php endif; ?>
 <div class="dashboard-toolbar">
@@ -13,10 +15,27 @@ declare(strict_types=1);
     <?php if ($user['is_admin']): ?><a class="button" href="/admin">Administration</a><?php endif; ?>
     <form method="post" action="/logout" class="post-card__inline-form">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-        <button type="submit">Log out</button>
+        <button class="button" type="submit">Log out</button>
     </form>
 </div>
 <p><a href="/dashboard/transfer">Importing and exporting posts</a></p>
+<div class="dashboard-post-controls">
+    <nav aria-label="Filter posts">
+        <?php foreach (['all' => 'All', 'draft' => 'Draft', 'views' => 'Views', 'published' => 'Published'] as $filterKey => $filterLabel): ?>
+            <a href="<?= $filterKey === 'all' ? '/dashboard' : '/dashboard?filter=' . rawurlencode($filterKey) ?>" <?= $filter === $filterKey ? 'aria-current="page"' : '' ?>><?= \Inklet\Core\Security::e($filterLabel) ?></a>
+        <?php endforeach; ?>
+    </nav>
+    <form id="bulk-delete-form" method="post" action="/delete-selected" class="dashboard-bulk-delete" hidden
+          data-confirm-message="Delete {count} selected posts? This cannot be undone."
+          data-no-selection="Select at least one post to delete.">
+        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <input type="hidden" name="return_filter" value="<?= \Inklet\Core\Security::e($filter) ?>">
+        <input type="hidden" name="return_page" value="<?= (int)$page ?>">
+        <button class="dashboard-delete-button" type="submit" aria-label="Delete selected posts" title="Delete selected posts">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" aria-hidden="true" focusable="false"><path fill="currentColor" d="M262.2 48C248.9 48 236.9 56.3 232.2 68.8L216 112L120 112C106.7 112 96 122.7 96 136C96 149.3 106.7 160 120 160L520 160C533.3 160 544 149.3 544 136C544 122.7 533.3 112 520 112L424 112L407.8 68.8C403.1 56.3 391.2 48 377.8 48L262.2 48zM128 208L128 512C128 547.3 156.7 576 192 576L448 576C483.3 576 512 547.3 512 512L512 208L464 208L464 512C464 520.8 456.8 528 448 528L192 528C183.2 528 176 520.8 176 512L176 208L128 208zM288 280C288 266.7 277.3 256 264 256C250.7 256 240 266.7 240 280L240 456C240 469.3 250.7 480 264 480C277.3 480 288 469.3 288 456L288 280zM400 280C400 266.7 389.3 256 376 256C362.7 256 352 266.7 352 280L352 456C352 469.3 362.7 480 376 480C389.3 480 400 469.3 400 456L400 280z"/></svg>
+        </button>
+    </form>
+</div>
 <div class="post-list">
     <?php foreach ($posts as $post): ?>
         <?php
@@ -42,8 +61,11 @@ declare(strict_types=1);
         <article class="post-card">
             <header class="post-card__header">
                 <div class="post-card__title-group">
+                    <label><input style="width:auto;margin:0" type="checkbox" name="post_ids[]" value="<?= (int)$post['id'] ?>" form="bulk-delete-form" aria-label="Select <?= \Inklet\Core\Security::e($post['title']) ?> for deletion"></label>
                     <strong class="post-card__title"><?= \Inklet\Core\Security::e($post['title']) ?></strong>
                     <span class="post-card__badge"><?= \Inklet\Core\Security::e($post['status']) ?></span>
+                    <?php if (!empty($post['scheduled_at'])): ?><span class="post-card__badge">Scheduled</span><?php endif; ?>
+                    <span class="post-card__badge"><?= (int)$post['view_count'] ?> <?= (int)$post['view_count'] === 1 ? 'view' : 'views' ?></span>
                 </div>
 
                 <div class="post-card__actions">
@@ -81,8 +103,9 @@ declare(strict_types=1);
 
 <?php if ($pages > 1): ?>
     <nav aria-label="Beitragsseiten" style="margin-top: 0.75rem;">
-        <?php if ($page > 1): ?><a href="/dashboard?page=<?= $page - 1 ?>">← Previous page</a><?php endif; ?>
+        <?php $filterQuery = $filter === 'all' ? '' : '&amp;filter=' . rawurlencode($filter); ?>
+        <?php if ($page > 1): ?><a href="/dashboard?page=<?= $page - 1 ?><?= $filterQuery ?>">← Previous page</a><?php endif; ?>
         <span>Seite <?= $page ?> von <?= $pages ?></span>
-        <?php if ($page < $pages): ?><a href="/dashboard?page=<?= $page + 1 ?>">Next page →</a><?php endif; ?>
+        <?php if ($page < $pages): ?><a href="/dashboard?page=<?= $page + 1 ?><?= $filterQuery ?>">Next page →</a><?php endif; ?>
     </nav>
 <?php endif; ?>

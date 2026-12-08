@@ -16,11 +16,15 @@ declare(strict_types=1);
         <?php elseif ($provider === 'hcaptcha'): ?>
             <div class="h-captcha" data-sitekey="<?= \Inklet\Core\Security::e($siteKey) ?>"></div>
             <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+        <?php elseif ($provider === 'cap' && !empty($capEndpoint) && !empty($capWidgetScriptUrl)): ?>
+            <cap-widget data-cap-api-endpoint="<?= \Inklet\Core\Security::e($capEndpoint) ?>"></cap-widget>
+            <script src="/assets/cap-widget-init.js" data-csp-nonce="<?= \Inklet\Core\Security::e((string)($_SERVER['INKLET_CAPTCHA_SCRIPT_NONCE'] ?? '')) ?>" data-cap-assets-base="<?= \Inklet\Core\Security::e($capAssetsBase) ?>" defer></script>
+            <script src="<?= \Inklet\Core\Security::e($capWidgetScriptUrl) ?>" defer></script>
         <?php elseif ($provider === 'self_hosted' && !empty($challenge)): ?>
             <label for="captcha_answer">Security question: <?= \Inklet\Core\Security::e($challenge['question']) ?></label>
             <input type="hidden" name="captcha_nonce" value="<?= \Inklet\Core\Security::e($challenge['nonce']) ?>">
             <input id="captcha_answer" type="number" name="captcha_answer" min="4" max="18" required>
         <?php endif; ?>
-        <button>Run check</button>
+        <p><button>Run check</button></p>
     </form>
 <?php endif; ?>

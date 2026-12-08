@@ -2,9 +2,7 @@
 declare(strict_types=1);
 ?>
 <article>
-    <?php if (!empty($images['cover'])): ?><img src="/media/<?= \Inklet\Core\Security::e($images['cover']['filename']) ?>" alt="" style="width:100%;max-height:24rem;object-fit:cover"><?php endif; ?>
-    <?php if (!empty($images['logo'])): ?><p><img src="/media/<?= \Inklet\Core\Security::e($images['logo']['filename']) ?>" alt="<?= \Inklet\Core\Security::e($blog['title']) ?>" style="max-width:12rem;max-height:8rem;object-fit:contain"></p><?php endif; ?>
-    <small><?= date('d.m.Y',(int)$post['published_at']) ?> · <a href="/blog/<?= \Inklet\Core\Security::e($post['blog_slug']) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
+    <small><?= date('d.m.Y',(int)$post['published_at']) ?><?php if (!empty($showViewCount)): ?> · <?= (int)$viewCount ?> <?= (int)$viewCount === 1 ? 'view' : 'views' ?><?php endif; ?> · <a href="<?= \Inklet\Core\Security::e(blog_path((string)$post['blog_slug'])) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
     <h1><?= \Inklet\Core\Security::e($post['title']) ?></h1>
     <?php if (!empty($tags)): ?>
         <p class="post-tags" aria-label="Tags">
@@ -12,9 +10,15 @@ declare(strict_types=1);
         </p>
     <?php endif; ?>
     <div class="post-body"><?= $html ?></div>
-    <?php if (!empty($attachments)): ?>
+    <?php
+    $unplacedAttachments = array_values(array_filter(
+        $attachments ?? [],
+        static fn(array $attachment): bool => !str_contains($html, 'src="/media/' . $attachment['filename'] . '"')
+    ));
+    ?>
+    <?php if ($unplacedAttachments !== []): ?>
         <section class="post-attachments" aria-label="Medienanhänge">
-            <?php foreach ($attachments as $attachment): ?>
+            <?php foreach ($unplacedAttachments as $attachment): ?>
                 <?php if (str_starts_with($attachment['mime_type'], 'image/')): ?>
                     <p><img src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>" alt=""></p>
                 <?php else: ?>
