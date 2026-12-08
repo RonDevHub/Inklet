@@ -21,6 +21,26 @@ function all_settings(): array {
     foreach($pdo->query('SELECT '.$keyColumn.' AS setting_key,value FROM settings') as $r)$out[$r['setting_key']]=$r['value'];
     return $out;
 }
+function primary_blog_slug(): ?string {
+    static $resolved = false;
+    static $slug = null;
+    if ($resolved) {
+        return $slug;
+    }
+    $resolved = true;
+    $query = Database::connection()->query(
+        'SELECT b.slug FROM blogs b JOIN users u ON u.id=b.user_id ORDER BY u.created_at ASC,u.id ASC LIMIT 1'
+    );
+    $primarySlug = $query->fetchColumn();
+    $slug = $primarySlug === false ? null : (string)$primarySlug;
+    return $slug;
+}
+function blog_path(string $slug): string {
+    if (setting('mode', 'single') === 'single' && primary_blog_slug() === $slug) {
+        return '/';
+    }
+    return '/blog/' . rawurlencode($slug);
+}
 function registration_allowed(): bool {
     return setting('mode', 'single') === 'multi' && setting('registration_enabled', '0') === '1';
 }
