@@ -9,7 +9,7 @@ use RuntimeException;
 
 final class Markdown {
     private const ALLOWED_TAGS = [
-        'a', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+        'a', 'audio', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'hr', 'img', 'li', 'ol', 'p', 'pre', 's', 'strong', 'sub', 'sup', 'table', 'tbody',
         'td', 'th', 'thead', 'tr', 'ul', 'ins',
     ];
@@ -135,7 +135,48 @@ final class Markdown {
         [$before, $after, $hasMore] = self::splitMore($source);
         if ($hasMore) $source = $before . $after;
         if (class_exists(\Parsedown::class)) {
-            $p = new \Parsedown();
+            $p = new class extends \Parsedown {
+                protected function inlineImage($Excerpt) {
+                    if (preg_match(
+                        '~^!\[([^\]\r\n]*)\]\((/media/[a-f0-9]{64}\.(?:jpg|png|webp|gif)|https://[^\s)]+)\s+=((?:[1-9][0-9]{0,3}%?(?:x[1-9][0-9]{0,3})?)|x[1-9][0-9]{0,3})\)~i',
+                        $Excerpt['text'],
+                        $match
+                    ) === 1) {
+                        $width = null;
+                        $height = null;
+                        $size = $match[3];
+                        if ($size[0] === 'x') {
+                            $height = substr($size, 1);
+                        } elseif (str_contains($size, 'x')) {
+                            [$width, $height] = explode('x', $size, 2);
+                        } else {
+                            $width = $size;
+                        }
+                        if (($width === null || self::isDimensionAllowed($width, true))
+                            && ($height === null || self::isDimensionAllowed($height, false))) {
+                            $attributes = ['src' => $match[2], 'alt' => $match[1]];
+                            if ($width !== null) $attributes['width'] = $width;
+                            if ($height !== null) $attributes['height'] = $height;
+                            return [
+                                'extent' => strlen($match[0]),
+                                'element' => [
+                                    'name' => 'img',
+                                    'attributes' => $attributes,
+                                    'autobreak' => true,
+                                ],
+                            ];
+                        }
+                    }
+                    return parent::inlineImage($Excerpt);
+                }
+
+                private static function isDimensionAllowed(string $value, bool $allowPercent): bool {
+                    if ($allowPercent && preg_match('/^(?:[1-9][0-9]?|100)%$/', $value) === 1) {
+                        return true;
+                    }
+                    return preg_match('/^[1-9][0-9]{0,3}$/', $value) === 1 && (int)$value <= 5000;
+                }
+            };
             $p->setSafeMode(false);
             $p->setMarkupEscaped(false);
             $html = $p->text($source);
@@ -146,7 +187,25 @@ final class Markdown {
         return self::sanitize($html);
     }
 
-    private static function sanitize(string $html): string {
+    public static function renderInlineFormatting(string $source): string {
+        $source = str_replace(["\r\n", "\r", "\n"], ' ', $source);
+        if (class_exists(\Parsedown::class)) {
+            $parsedown = new \Parsedown();
+            $parsedown->setSafeMode(false);
+            $parsedown->setMarkupEscaped(true);
+            $html = $parsedown->line($source);
+        } else {
+            $html = htmlspecialchars($source, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
+        $html = preg_replace('/\+\+(.+?)\+\+/s', '<ins>$1</ins>', $html);
+        if (!is_string($html)) {
+            throw new RuntimeException('Blog description formatting could not be processed.');
+        }
+        return self::sanitize($html, ['del', 'em', 'ins', 's', 'strong']);
+    }
+
+    private static function sanitize(string $html, ?array $allowedTags = null): string {
+        $allowedTags ??= self::ALLOWED_TAGS;
         if (!class_exists(DOMDocument::class)) {
             throw new RuntimeException('Secure Markdown output requires the PHP DOM extension.');
         }
@@ -165,7 +224,7 @@ final class Markdown {
             if (!$root instanceof DOMElement) {
                 throw new RuntimeException('Markdown could not be processed securely.');
             }
-            self::sanitizeChildren($root);
+            self::sanitizeChildren($root, $allowedTags);
             $output = '';
             foreach ($root->childNodes as $child) {
                 $serialized = $document->saveHTML($child);
@@ -180,7 +239,7 @@ final class Markdown {
         }
     }
 
-    private static function sanitizeChildren(DOMNode $parent): void {
+    private static function sanitizeChildren(DOMNode $parent, array $allowedTags): void {
         foreach (iterator_to_array($parent->childNodes) as $child) {
             if (!$child instanceof DOMElement) {
                 if ($child->nodeType !== XML_TEXT_NODE) {
@@ -189,12 +248,12 @@ final class Markdown {
                 continue;
             }
             $tag = strtolower($child->tagName);
-            if (!in_array($tag, self::ALLOWED_TAGS, true)) {
+            if (!in_array($tag, $allowedTags, true)) {
                 if (in_array($tag, ['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template'], true)) {
                     $parent->removeChild($child);
                     continue;
                 }
-                self::sanitizeChildren($child);
+                self::sanitizeChildren($child, $allowedTags);
                 while ($child->firstChild !== null) {
                     $parent->insertBefore($child->firstChild, $child);
                 }
@@ -202,14 +261,15 @@ final class Markdown {
                 continue;
             }
             self::sanitizeAttributes($child, $tag);
-            self::sanitizeChildren($child);
+            self::sanitizeChildren($child, $allowedTags);
         }
     }
 
     private static function sanitizeAttributes(DOMElement $element, string $tag): void {
         $allowed = match ($tag) {
             'a' => ['href', 'title'],
-            'img' => ['src', 'alt', 'title'],
+            'audio' => ['controls', 'src'],
+            'img' => ['src', 'alt', 'title', 'width', 'height'],
             default => [],
         };
         foreach (iterator_to_array($element->attributes) as $attribute) {
@@ -226,6 +286,18 @@ final class Markdown {
             || !self::isSafeImageSource($element->getAttribute('src')))) {
             $element->parentNode?->removeChild($element);
             return;
+        }
+        if ($tag === 'img') {
+            foreach (['width' => true, 'height' => false] as $attribute => $allowPercent) {
+                if ($element->hasAttribute($attribute)
+                    && !self::isValidImageDimension($element->getAttribute($attribute), $allowPercent)) {
+                    $element->removeAttribute($attribute);
+                }
+            }
+        }
+        if ($tag === 'audio' && (!$element->hasAttribute('src')
+            || !self::isSafeAudioSource($element->getAttribute('src')))) {
+            $element->parentNode?->removeChild($element);
         }
     }
 
@@ -262,5 +334,19 @@ final class Markdown {
             && isset($parts['host'])
             && !isset($parts['user'])
             && !isset($parts['pass']);
+    }
+
+    private static function isValidImageDimension(string $value, bool $allowPercent): bool {
+        if ($allowPercent && preg_match('/^(?:[1-9][0-9]?|100)%$/', $value) === 1) {
+            return true;
+        }
+        if (preg_match('/^[1-9][0-9]{0,3}$/', $value) !== 1) {
+            return false;
+        }
+        return (int)$value <= 5000;
+    }
+
+    private static function isSafeAudioSource(string $url): bool {
+        return preg_match('~^/media/[a-f0-9]{64}\.ogg$~', trim($url)) === 1;
     }
 }
