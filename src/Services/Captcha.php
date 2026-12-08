@@ -10,20 +10,44 @@ use RuntimeException;
 final class Captcha {
     public static function configuration(): array {
         $query = Database::connection()->query('SELECT * FROM captcha_configuration WHERE id=1');
-        return $query->fetch() ?: [
+        $configuration = $query->fetch() ?: [
             'provider' => 'none',
             'site_key' => '',
             'secret_encrypted' => '',
             'login_enabled' => 0,
             'registration_enabled' => 0,
         ];
+        $endpointQuery = Database::connection()->query(
+            'SELECT cap_endpoint FROM captcha_provider_settings WHERE id=1'
+        );
+        $configuration['cap_endpoint'] = (string)($endpointQuery->fetchColumn() ?: '');
+        return $configuration;
     }
 
     public static function enabledFor(string $context): bool {
+        if ($context === 'under_attack') {
+            return UnderAttack::isActive();
+        }
         $configuration = self::configuration();
         $flag = $context === 'registration' ? 'registration_enabled' : 'login_enabled';
         return $configuration['provider'] !== 'none'
             && (int)$configuration[$flag] === 1;
+    }
+
+    public static function isConfigured(): bool {
+        return self::hasRequiredConfiguration(self::configuration());
+    }
+
+    public static function hasRequiredConfiguration(array $configuration): bool {
+        return match ($configuration['provider'] ?? 'none') {
+            'self_hosted' => true,
+            'turnstile', 'hcaptcha' => (string)($configuration['site_key'] ?? '') !== ''
+                && (string)($configuration['secret_encrypted'] ?? '') !== '',
+            'cap' => (string)($configuration['site_key'] ?? '') !== ''
+                && (string)($configuration['secret_encrypted'] ?? '') !== ''
+                && (string)($configuration['cap_endpoint'] ?? '') !== '',
+            default => false,
+        };
     }
 
     public static function provider(): string {
@@ -32,6 +56,25 @@ final class Captcha {
 
     public static function siteKey(): string {
         return (string)self::configuration()['site_key'];
+    }
+
+    public static function capWidgetEndpoint(): string {
+        $configuration = self::configuration();
+        if ($configuration['cap_endpoint'] === '' || $configuration['site_key'] === '') {
+            return '';
+        }
+        return rtrim((string)$configuration['cap_endpoint'], '/') . '/'
+            . rawurlencode((string)$configuration['site_key']) . '/';
+    }
+
+    public static function capAssetsBase(): string {
+        $endpoint = (string)self::configuration()['cap_endpoint'];
+        return $endpoint === '' ? '' : rtrim($endpoint, '/') . '/assets';
+    }
+
+    public static function capWidgetScriptUrl(): string {
+        $assetsBase = self::capAssetsBase();
+        return $assetsBase === '' ? '' : $assetsBase . '/widget.js';
     }
 
     public static function challenge(string $context): ?array {
@@ -54,6 +97,10 @@ final class Captcha {
     }
 
     public static function verify(string $context): bool {
+        if (in_array($context, ['login', 'registration'], true)
+            && UnderAttack::isActive() && UnderAttack::isVerified()) {
+            return true;
+        }
         $configuration = self::configuration();
         $enabled = $context === 'admin_test'
             ? $configuration['provider'] !== 'none'
@@ -76,12 +123,14 @@ final class Captcha {
             $candidate = hash_hmac('sha256', $nonce . ':' . trim($answer), (string)App::config('key'));
             return hash_equals($challenge['answer_hash'], $candidate);
         }
-        if ($configuration['site_key'] === '' || $configuration['secret_encrypted'] === '') {
+        if ($configuration['site_key'] === '' || $configuration['secret_encrypted'] === ''
+            || ($configuration['provider'] === 'cap' && $configuration['cap_endpoint'] === '')) {
             return false;
         }
         $field = match ($configuration['provider']) {
             'turnstile' => 'cf-turnstile-response',
             'hcaptcha' => 'h-captcha-response',
+            'cap' => 'cap-token',
             default => '',
         };
         if ($field === '') {
@@ -94,19 +143,31 @@ final class Captcha {
         $endpoint = match ($configuration['provider']) {
             'turnstile' => 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
             'hcaptcha' => 'https://api.hcaptcha.com/siteverify',
+            'cap' => rtrim((string)$configuration['cap_endpoint'], '/') . '/'
+                . rawurlencode((string)$configuration['site_key']) . '/siteverify',
             default => throw new RuntimeException('Unknown CAPTCHA provider.'),
         };
+        $isCap = $configuration['provider'] === 'cap';
+        $postBody = $isCap
+            ? json_encode([
+                'secret' => Security::decrypt((string)$configuration['secret_encrypted']),
+                'response' => $response,
+            ])
+            : http_build_query([
+                'secret' => Security::decrypt((string)$configuration['secret_encrypted']),
+                'response' => $response,
+                'remoteip' => (string)($_SERVER['REMOTE_ADDR'] ?? ''),
+            ]);
+        if ($postBody === false) {
+            return false;
+        }
         $curl = curl_init($endpoint);
         if ($curl === false) {
             throw new RuntimeException('CAPTCHA check could not be started.');
         }
         $options = [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => http_build_query([
-                'secret' => Security::decrypt((string)$configuration['secret_encrypted']),
-                'response' => $response,
-                'remoteip' => (string)($_SERVER['REMOTE_ADDR'] ?? ''),
-            ]),
+            CURLOPT_POSTFIELDS => $postBody,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_TIMEOUT => 10,
@@ -114,7 +175,9 @@ final class Captcha {
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: ' . ($isCap ? 'application/json' : 'application/x-www-form-urlencoded'),
+            ],
         ];
         curl_setopt_array($curl, $options);
         $body = curl_exec($curl);
@@ -131,6 +194,9 @@ final class Captcha {
         $result = json_decode($body, true);
         if (!is_array($result) || ($result['success'] ?? false) !== true) {
             return false;
+        }
+        if ($isCap) {
+            return true;
         }
         $expectedHost = parse_url((string)App::config('url'), PHP_URL_HOST);
         $verifiedHost = $result['hostname'] ?? null;
@@ -152,8 +218,25 @@ final class Captcha {
                 'frame' => ['https://hcaptcha.com', 'https://*.hcaptcha.com'],
                 'connect' => ['https://hcaptcha.com', 'https://*.hcaptcha.com'],
             ],
+            'cap' => [
+                'img' => [],
+                'script' => [self::capEndpointOrigin(), "'wasm-unsafe-eval'"],
+                'frame' => [],
+                'connect' => [self::capEndpointOrigin()],
+                'worker' => ['blob:'],
+            ],
             'self_hosted' => ['img' => [], 'script' => [], 'frame' => [], 'connect' => []],
-            default => ['img' => [], 'script' => [], 'frame' => [], 'connect' => []],
+            default => ['img' => [], 'script' => [], 'frame' => [], 'connect' => [], 'worker' => []],
         };
+    }
+
+    private static function capEndpointOrigin(): string {
+        $endpoint = (string)self::configuration()['cap_endpoint'];
+        $parts = parse_url($endpoint);
+        if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+            return "'self'";
+        }
+        return $parts['scheme'] . '://' . $parts['host']
+            . (isset($parts['port']) ? ':' . $parts['port'] : '');
     }
 }
