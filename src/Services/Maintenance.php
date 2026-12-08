@@ -34,6 +34,23 @@ final class Maintenance {
             $pdo->prepare('DELETE FROM login_attempts WHERE attempted_at < ?')->execute([$now - 86400]);
             $pdo->prepare('DELETE FROM rate_limit_buckets WHERE locked_until < ? AND window_started_at < ?')->execute([$now, $now - 86400]);
             $pdo->prepare("DELETE FROM mastodon_account_outbox WHERE status='cancelled' AND updated_at < ?")->execute([$now - 30 * 86400]);
+            $orphanCutoff = $now - 30 * 86400;
+            $orphanMedia = $pdo->prepare(
+                'SELECT m.id,m.filename FROM media_assets m
+                 JOIN editor_media_uploads e ON e.media_id=m.id
+                 WHERE e.created_at < ?
+                 AND NOT EXISTS (SELECT 1 FROM post_media pm WHERE pm.media_id=m.id)'
+            );
+            $orphanMedia->execute([$orphanCutoff]);
+            $orphanRows = $orphanMedia->fetchAll();
+            if ($orphanRows !== []) {
+                $orphanIds = array_map('intval', array_column($orphanRows, 'id'));
+                $placeholders = implode(',', array_fill(0, count($orphanIds), '?'));
+                $pdo->prepare('DELETE FROM media_assets WHERE id IN (' . $placeholders . ')')
+                    ->execute($orphanIds);
+                MediaUploads::removeStored(array_column($orphanRows, 'filename'));
+            }
+            PostScheduler::publishDue($now, 20);
             $sent = MastodonOutbox::processAvailable(20);
 
             $deleteDays = (int)setting('inactivity_delete_days', '0');

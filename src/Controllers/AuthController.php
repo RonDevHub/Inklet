@@ -9,6 +9,7 @@ use Inklet\Core\View;
 use Inklet\Services\Captcha;
 use Inklet\Services\Mailer;
 use Inklet\Services\Totp;
+use Inklet\Services\UnderAttack;
 use PDO;
 use RuntimeException;
 
@@ -519,9 +520,13 @@ final class AuthController {
 
     private function captchaView(string $context): array {
         return [
-            'enabled' => Captcha::enabledFor($context),
+            'enabled' => Captcha::enabledFor($context)
+                && !(UnderAttack::isActive() && UnderAttack::isVerified()),
             'provider' => Captcha::provider(),
             'site_key' => Captcha::siteKey(),
+            'cap_endpoint' => Captcha::capWidgetEndpoint(),
+            'cap_assets_base' => Captcha::capAssetsBase(),
+            'cap_widget_script_url' => Captcha::capWidgetScriptUrl(),
             'challenge' => Captcha::challenge($context),
         ];
     }

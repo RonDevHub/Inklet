@@ -1,7 +1,8 @@
 FROM composer:2 AS composer
 FROM php:8.2-apache
-RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev libcurl4-openssl-dev libonig-dev libxml2-dev unzip \
-    && docker-php-ext-install pdo_sqlite pdo_mysql curl mbstring dom \
+RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev libcurl4-openssl-dev libonig-dev libxml2-dev libjpeg62-turbo-dev libpng-dev libwebp-dev unzip \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo_sqlite pdo_mysql curl mbstring dom gd \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

@@ -26,12 +26,19 @@ header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 $captchaSources = Captcha::contentSecurityPolicy();
 $scriptSources = array_merge(["'self'"], $captchaSources['script']);
 $frameSources = array_merge(["'self'"], $captchaSources['frame']);
-$connectSources = array_merge(["'self'"], $captchaSources['connect']);
+$connectSources = array_merge(["'self'", 'https://api.klipy.com'], $captchaSources['connect']);
+$workerSources = array_merge(["'self'"], $captchaSources['worker'] ?? []);
 $imageSources = array_merge(["'self'", 'data:', 'https:'], $captchaSources['img']);
+if (Captcha::provider() === 'cap') {
+    $captchaScriptNonce = base64_encode(random_bytes(18));
+    $_SERVER['INKLET_CAPTCHA_SCRIPT_NONCE'] = $captchaScriptNonce;
+    $scriptSources[] = "'nonce-" . $captchaScriptNonce . "'";
+}
 header(
     "Content-Security-Policy: default-src 'self'; img-src " . implode(' ', $imageSources)
     . "; style-src 'self' 'unsafe-inline'; script-src " . implode(' ', $scriptSources)
     . "; frame-src " . implode(' ', $frameSources) . "; connect-src " . implode(' ', $connectSources)
+    . "; worker-src " . implode(' ', $workerSources)
     . "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 );
 (new Inklet\Http\Router())->dispatch();

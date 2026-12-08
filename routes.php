@@ -12,8 +12,14 @@ use Inklet\Controllers\MediaController;
 use Inklet\Controllers\MastodonAccountsController;
 use Inklet\Controllers\PostTransferController;
 use Inklet\Controllers\MaintenanceController;
+use Inklet\Controllers\UnderAttackController;
 return [
+ ['GET','~^/under-attack$~',[UnderAttackController::class,'challenge']],
+ ['POST','~^/under-attack/verify$~',[UnderAttackController::class,'verify']],
  ['GET','~^/$~',[BlogController::class,'home']],
+ ['GET','~^/manifest\.webmanifest$~',[BlogController::class,'manifest']],
+ ['GET','~^/robots\.txt$~',[BlogController::class,'robots']],
+ ['GET','~^/sitemap\.xml$~',[BlogController::class,'sitemap']],
  ['GET','~^/feed\.xml$~',[BlogController::class,'rss']],
  ['GET','~^/atom\.xml$~',[BlogController::class,'atom']],
  ['GET','~^/blog/([a-z0-9-]+)/feed\.xml$~',[BlogController::class,'blogRss']],
@@ -47,8 +53,11 @@ return [
  ['POST','~^/settings/mastodon/test/([0-9]+)$~',[MastodonAccountsController::class,'test']],
  ['POST','~^/mastodon/publish/([0-9]+)$~',[MastodonAccountsController::class,'publish']],
  ['POST','~^/editor/preview$~',[DashboardController::class,'preview']],
+ ['POST','~^/editor/media/upload$~',[DashboardController::class,'uploadMedia']],
+ ['POST','~^/editor/media/delete$~',[DashboardController::class,'deleteEditorMedia']],
  ['GET','~^/editor/([0-9]+)$~',[DashboardController::class,'edit']],['POST','~^/editor/([0-9]+)$~',[DashboardController::class,'edit']],
  ['GET','~^/editor$~',[DashboardController::class,'edit']],['POST','~^/editor$~',[DashboardController::class,'edit']],
+ ['POST','~^/delete-selected$~',[DashboardController::class,'deleteSelected']],
  ['POST','~^/delete/([0-9]+)$~',[DashboardController::class,'delete']],
  ['GET','~^/admin$~',[AdminController::class,'index']],['POST','~^/admin/settings$~',[AdminController::class,'save']],
  ['POST','~^/admin/smtp$~',[AdminController::class,'saveSmtp']],

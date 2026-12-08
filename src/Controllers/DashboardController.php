@@ -6,8 +6,10 @@ use Inklet\Core\Markdown;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\MastodonOutbox;
+use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
 use Inklet\Services\MediaUploads;
+use PDO;
 final class DashboardController {
     private function user(): array {
         if (empty($_SESSION['user_id'])) { header('Location: /login'); exit; }
@@ -17,16 +19,38 @@ final class DashboardController {
     public function index(): void {
         $u=$this->user();
         $pdo = Database::connection();
-        $count = $pdo->prepare('SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?');
-        $count->execute([$u['id']]);
+        $filter = $_GET['filter'] ?? 'all';
+        if (!is_string($filter) || !in_array($filter, ['all', 'draft', 'views', 'published'], true)) {
+            $filter = 'all';
+        }
+        $countSql = 'SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
+        $countParams = [(int)$u['id']];
+        if ($filter === 'draft' || $filter === 'published') {
+            $countSql .= ' AND p.status=?';
+            $countParams[] = $filter;
+        }
+        $count = $pdo->prepare($countSql);
+        $count->execute($countParams);
         $pages = max(1, (int)ceil((int)$count->fetchColumn() / 10));
         $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $page = min($pages, $requestedPage === false ? 1 : $requestedPage);
         $offset = ($page - 1) * 10;
+        $postSql = 'SELECT p.*,ps.scheduled_at,COALESCE(pvc.view_count,0) AS view_count FROM posts p
+                    LEFT JOIN post_schedules ps ON ps.post_id=p.id
+                    LEFT JOIN post_view_counts pvc ON pvc.post_id=p.id
+                    JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
+        $postParams = [(int)$u['id']];
+        if ($filter === 'draft' || $filter === 'published') {
+            $postSql .= ' AND p.status=?';
+            $postParams[] = $filter;
+        }
+        $postSql .= $filter === 'views'
+            ? ' ORDER BY COALESCE(pvc.view_count,0) DESC,p.updated_at DESC,p.id DESC'
+            : ' ORDER BY p.updated_at DESC,p.id DESC';
         $q=$pdo->prepare(
-            'SELECT p.* FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=? ORDER BY p.updated_at DESC,p.id DESC LIMIT 10 OFFSET ' . $offset
+            $postSql . ' LIMIT 10 OFFSET ' . $offset
         );
-        $q->execute([$u['id']]);
+        $q->execute($postParams);
         $posts = $q->fetchAll();
         $accountsQuery = Database::connection()->prepare(
             'SELECT id,account_handle,instance_url FROM mastodon_accounts WHERE user_id=? ORDER BY id'
@@ -54,6 +78,7 @@ final class DashboardController {
             'posts' => $posts,
             'page' => $page,
             'pages' => $pages,
+            'filter' => $filter,
             'mastodonAccounts' => $accounts,
             'mastodonOutbox' => $outbox,
             'blogUrl' => $blogSlug === false ? null : rtrim((string)\Inklet\Core\App::config('url'), '/')
@@ -62,11 +87,21 @@ final class DashboardController {
     }
     public function edit(string $id='0'): void {
         $u=$this->user(); $pdo=Database::connection();
+        $tokenInput = $_POST['editor_token'] ?? null;
+        $editorToken = is_string($tokenInput) && preg_match('/^[a-f0-9]{64}$/', $tokenInput) === 1
+            ? $tokenInput
+            : bin2hex(random_bytes(32));
+        $mediaIdsInput = $_POST['editor_media_ids'] ?? '';
+        $editorMediaIds = is_string($mediaIdsInput) ? $mediaIdsInput : '';
+        $mediaDataInput = $_POST['editor_media_data'] ?? '';
+        $editorMediaData = is_string($mediaDataInput) ? $mediaDataInput : '';
         $b=$pdo->prepare('SELECT * FROM blogs WHERE user_id=?');$b->execute([$u['id']]);$blog=$b->fetch();
         if (!$blog) { http_response_code(409); exit('No blog has been set up for this account.'); }
         $post=null;
         $postTags = [];
         $attachments = [];
+        $klipyAppKey = Klipy::clientKey();
+        $klipyEnabled = $klipyAppKey !== null;
         $automaticTitle = true;
         $availableTagsQuery = $pdo->prepare('SELECT name FROM tags WHERE blog_id=? ORDER BY name');
         $availableTagsQuery->execute([(int)$blog['id']]);
@@ -75,14 +110,14 @@ final class DashboardController {
         $blogMetadata->execute([(int)$blog['id']]);
         $blogSignature = $blogMetadata->fetchColumn();
         if((int)$id>0){
-            $q=$pdo->prepare('SELECT p.* FROM posts p WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Nicht gefunden');}
+            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Nicht gefunden');}
             $titleModeQuery = $pdo->prepare('SELECT 1 FROM post_automatic_titles WHERE post_id=?');
             $titleModeQuery->execute([(int)$post['id']]);
             $automaticTitle = $titleModeQuery->fetchColumn() !== false;
             $tagQuery=$pdo->prepare('SELECT t.name FROM tags t JOIN post_tags pt ON pt.tag_id=t.id WHERE pt.post_id=? ORDER BY t.name');
             $tagQuery->execute([$post['id']]);$postTags=array_column($tagQuery->fetchAll(),'name');
             $mediaQuery = $pdo->prepare(
-                'SELECT m.id,m.filename,m.mime_type,m.size_bytes FROM media_assets m
+                'SELECT m.id,m.filename,m.mime_type,m.size_bytes,m.width,m.height FROM media_assets m
                  JOIN post_media pm ON pm.media_id=m.id WHERE pm.post_id=? AND m.blog_id=? ORDER BY pm.position'
             );
             $mediaQuery->execute([(int)$post['id'], (int)$blog['id']]);
@@ -92,35 +127,62 @@ final class DashboardController {
             Security::verifyCsrf();
             $titleInput=$_POST['title']??'';$bodyInput=$_POST['body_markdown']??'';$excerptInput=$_POST['excerpt']??'';$tagInput=$_POST['tags']??'';
             $title=is_string($titleInput)?trim($titleInput):'';
-            $body=is_string($bodyInput)?$bodyInput:'';
+            $body=MediaUploads::removePendingMarkers(is_string($bodyInput)?$bodyInput:'');
             $automaticTitle = $title === '';
             if ($automaticTitle) {
                 $title = Markdown::title($body) ?: 'Ohne Titel';
             }
             $excerpt=is_string($excerptInput)?trim($excerptInput):'';
             $tags=is_string($tagInput)?array_values(array_unique(array_filter(array_map('trim',explode(',',$tagInput))))):[];
-            $status=($_POST['action']??$_POST['status']??'draft')==='published'?'published':'draft';
-            $removeMedia = is_array($_POST['remove_media'] ?? null)
-                ? array_values(array_filter(array_map('intval', $_POST['remove_media']), static fn(int $mediaId): bool => $mediaId > 0))
-                : [];
-            if (count($removeMedia) > 4 || count($attachments) - count($removeMedia) > 4) {
+            $action = $_POST['action'] ?? $_POST['status'] ?? 'draft';
+            $status = $action === 'published' ? 'published' : 'draft';
+            $scheduledAt = null;
+            $now = time();
+            if ($action === 'schedule') {
+                try {
+                    $scheduledAt = self::parseScheduledAt(
+                        $_POST['publish_at'] ?? null,
+                        $_POST['publish_timezone'] ?? null,
+                        $now
+                    );
+                } catch (\InvalidArgumentException $error) {
+                    $error = $error->getMessage();
+                    $post = array_merge($post ?? [], [
+                        'title' => $title,
+                        'excerpt' => $excerpt,
+                        'body_markdown' => $body,
+                        'status' => 'draft',
+                    ]);
+                    $postTags = $tags;
+                    View::render('editor', compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));
+                    return;
+                }
+            }
+            $firstPublication = $post === null || $post['published_at'] === null;
+            try {
+                $mediaIds = self::parseEditorMediaIds($editorMediaIds);
+            } catch (MediaUploadException $e) {
+                $error=$e->getMessage();
+                $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
+                $postTags = $tags;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));return;
+            }
+            if (count($attachments) + count($mediaIds) > 4) {
                 $error='Invalid media selection.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));return;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));return;
             }
             if(strlen($excerpt)>1000 || count($tags)>10 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
                 $error='Der Auszug darf höchstens 1.000 Zeichen und jeder Tag höchstens 100 Zeichen lang sein; maximal zehn Tags sind erlaubt.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));return;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));return;
             }
-            if(trim($body)===''){ $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));return;}
+            if(trim($body)===''){ $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));return;}
             $slug=$post
                 ? (string)$post['slug']
-                : unique_post_slug($title,$pdo,(int)$blog['id'],$post?(int)$post['id']:null);$now=time();
-            $newMediaFiles = [];
-            $removedMediaFiles = [];
+                : unique_post_slug($title,$pdo,(int)$blog['id'],$post?(int)$post['id']:null);
             try{
                 $pdo->beginTransaction();
                 if($post){
@@ -132,14 +194,16 @@ final class DashboardController {
                     $s->execute([$blog['id'],$title,$slug,$excerpt,$body,$status,$now,$now,$status==='published'?$now:null]);
                     $postId=(int)$pdo->lastInsertId();
                 }
+                $pdo->prepare('DELETE FROM post_schedules WHERE post_id=?')->execute([$postId]);
+                if ($scheduledAt !== null) {
+                    $pdo->prepare('INSERT INTO post_schedules(post_id,scheduled_at,created_at) VALUES(?,?,?)')
+                        ->execute([$postId, $scheduledAt, $now]);
+                }
                 $pdo->prepare('DELETE FROM post_automatic_titles WHERE post_id=?')->execute([$postId]);
                 if ($automaticTitle) {
                     $pdo->prepare('INSERT INTO post_automatic_titles(post_id) VALUES(?)')->execute([$postId]);
                 }
-                if ($removeMedia !== []) {
-                    $removedMediaFiles = $this->removePostMedia((int)$blog['id'], $postId, $removeMedia, $pdo);
-                }
-                $newMediaFiles = MediaUploads::storeForPost((int)$blog['id'], $postId, $pdo);
+                MediaUploads::attachPendingToPost((int)$blog['id'], $postId, $editorToken, $mediaIds, $pdo);
                 $removeTags=$pdo->prepare('DELETE FROM post_tags WHERE post_id=?');
                 $removeTags->execute([$postId]);
                 foreach($tags as $tagName){
@@ -158,13 +222,12 @@ final class DashboardController {
                     $link=$pdo->prepare('INSERT INTO post_tags(post_id,tag_id) VALUES(?,?)');
                     $link->execute([$postId,(int)$tagId]);
                 }
-                if ($status === 'published') {
+                if ($status === 'published' && $firstPublication) {
                     MastodonOutbox::queuePublishedPost($postId);
                 }
                 $pdo->commit();
             }catch(MediaUploadException $e){
                 if($pdo->inTransaction())$pdo->rollBack();
-                MediaUploads::removeStored($newMediaFiles);
                 $post = array_merge($post ?? [], [
                     'title' => $title,
                     'excerpt' => $excerpt,
@@ -173,18 +236,184 @@ final class DashboardController {
                 ]);
                 $postTags = $tags;
                 $error = $e->getMessage();
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags'));
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));
                 return;
             }catch(\Throwable $e){
                 if($pdo->inTransaction())$pdo->rollBack();
-                MediaUploads::removeStored($newMediaFiles);
                 throw $e;
             }
-            MediaUploads::removeStored($removedMediaFiles);
-            header('Location: /editor/'.$postId.'?saved=1');return;
+            header('Location: /editor/'.$postId.'?saved=1' . ($scheduledAt === null ? '' : '&scheduled=1'));return;
         }
-        View::render('editor',compact('post','blog','postTags','attachments','blogSignature','automaticTitle','availableTags'));
+        View::render('editor',compact('post','blog','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey'));
     }
+
+    public function uploadMedia(): void {
+        $user = $this->user();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            header('Allow: POST');
+            $this->jsonResponse(['error' => 'Method not allowed.'], 405);
+            return;
+        }
+        Security::verifyCsrf();
+        $token = $_POST['editor_token'] ?? null;
+        if (!is_string($token) || preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
+            $this->jsonResponse(['error' => 'The editor upload session is invalid. Reload the editor and try again.'], 400);
+            return;
+        }
+        $postId = filter_var($_POST['post_id'] ?? '0', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($postId === false) {
+            $this->jsonResponse(['error' => 'The post selection is invalid.'], 400);
+            return;
+        }
+        $pdo = Database::connection();
+        $blogQuery = $pdo->prepare('SELECT id FROM blogs WHERE user_id=?');
+        $blogQuery->execute([(int)$user['id']]);
+        $blogId = $blogQuery->fetchColumn();
+        if ($blogId === false) {
+            $this->jsonResponse(['error' => 'No blog has been set up for this account.'], 409);
+            return;
+        }
+        if ((int)$postId > 0) {
+            $ownedPost = $pdo->prepare('SELECT 1 FROM posts WHERE id=? AND blog_id=?');
+            $ownedPost->execute([(int)$postId, (int)$blogId]);
+            if ($ownedPost->fetchColumn() === false) {
+                $this->jsonResponse(['error' => 'The post could not be found.'], 404);
+                return;
+            }
+            $current = $pdo->prepare(
+                'SELECT COUNT(*) AS media_count,COALESCE(SUM(m.size_bytes),0) AS media_bytes
+                 FROM post_media pm JOIN media_assets m ON m.id=pm.media_id WHERE pm.post_id=?'
+            );
+            $current->execute([(int)$postId]);
+            $currentMedia = $current->fetch(PDO::FETCH_ASSOC);
+        } else {
+            $currentMedia = ['media_count' => 0, 'media_bytes' => 0];
+        }
+        $pending = $pdo->prepare(
+            'SELECT COUNT(*) AS media_count,COALESCE(SUM(m.size_bytes),0) AS media_bytes
+             FROM editor_media_uploads e JOIN media_assets m ON m.id=e.media_id
+             WHERE e.token=? AND m.blog_id=?'
+        );
+        $pending->execute([$token, (int)$blogId]);
+        $pendingMedia = $pending->fetch(PDO::FETCH_ASSOC);
+        if ((int)$currentMedia['media_count'] + (int)$pendingMedia['media_count'] >= 4) {
+            $this->jsonResponse(['error' => 'A maximum of four media attachments is permitted per post.'], 422);
+            return;
+        }
+        $file = $_FILES['attachment'] ?? null;
+        if (!is_array($file)) {
+            $this->jsonResponse(['error' => 'Choose a media file to upload.'], 422);
+            return;
+        }
+        try {
+            $media = MediaUploads::storeEditorUpload(
+                (int)$blogId,
+                $token,
+                $file,
+                (int)$currentMedia['media_bytes'] + (int)$pendingMedia['media_bytes'],
+                $pdo
+            );
+        } catch (MediaUploadException $error) {
+            $this->jsonResponse(['error' => $error->getMessage()], 422);
+            return;
+        }
+        $name = is_string($file['name'] ?? null) ? basename(str_replace('\\', '/', $file['name'])) : $media['filename'];
+        $name = preg_replace('/[\x00-\x1f\x7f]/', '', $name);
+        $media['name'] = is_string($name) ? mb_substr($name, 0, 255) : $media['filename'];
+        $this->jsonResponse(['media' => $media]);
+    }
+
+    public function deleteEditorMedia(): void {
+        $user = $this->user();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            header('Allow: POST');
+            $this->jsonResponse(['error' => 'Method not allowed.'], 405);
+            return;
+        }
+        Security::verifyCsrf();
+        $mediaId = filter_var($_POST['media_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $postId = filter_var($_POST['post_id'] ?? '0', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $token = $_POST['editor_token'] ?? '';
+        if ($mediaId === false || $postId === false || !is_string($token)) {
+            $this->jsonResponse(['error' => 'The media selection is invalid.'], 400);
+            return;
+        }
+        $pdo = Database::connection();
+        $blogQuery = $pdo->prepare('SELECT id FROM blogs WHERE user_id=?');
+        $blogQuery->execute([(int)$user['id']]);
+        $blogId = $blogQuery->fetchColumn();
+        if ($blogId === false) {
+            $this->jsonResponse(['error' => 'No blog has been set up for this account.'], 409);
+            return;
+        }
+        $filename = null;
+        $deleteAsset = false;
+        $lastSaved = null;
+        $pdo->beginTransaction();
+        try {
+            if ((int)$postId > 0) {
+                $attached = $pdo->prepare(
+                    'SELECT m.filename,p.body_markdown FROM media_assets m
+                     JOIN post_media pm ON pm.media_id=m.id
+                     JOIN posts p ON p.id=pm.post_id
+                     WHERE m.id=? AND m.blog_id=? AND p.id=?'
+                );
+                $attached->execute([(int)$mediaId, (int)$blogId, (int)$postId]);
+                $row = $attached->fetch(PDO::FETCH_ASSOC);
+                if ($row) {
+                    $filename = (string)$row['filename'];
+                    $deleteLink = $pdo->prepare('DELETE FROM post_media WHERE post_id=? AND media_id=?');
+                    $deleteLink->execute([(int)$postId, (int)$mediaId]);
+                    $body = MediaUploads::removeFromMarkdown((string)$row['body_markdown'], $filename);
+                    $lastSaved = time();
+                    $update = $pdo->prepare('UPDATE posts SET body_markdown=?,updated_at=? WHERE id=? AND blog_id=?');
+                    $update->execute([$body, $lastSaved, (int)$postId, (int)$blogId]);
+                    $remaining = $pdo->prepare('SELECT COUNT(*) FROM post_media WHERE media_id=?');
+                    $remaining->execute([(int)$mediaId]);
+                    $deleteAsset = (int)$remaining->fetchColumn() === 0;
+                    if ($deleteAsset) {
+                        $pdo->prepare('DELETE FROM media_assets WHERE id=? AND blog_id=?')
+                            ->execute([(int)$mediaId, (int)$blogId]);
+                    }
+                }
+            }
+            if ($filename === null && preg_match('/^[a-f0-9]{64}$/', $token) === 1) {
+                $pending = $pdo->prepare(
+                    'SELECT m.filename FROM media_assets m
+                     JOIN editor_media_uploads e ON e.media_id=m.id
+                     WHERE m.id=? AND m.blog_id=? AND e.token=?'
+                );
+                $pending->execute([(int)$mediaId, (int)$blogId, $token]);
+                $pendingFilename = $pending->fetchColumn();
+                if ($pendingFilename !== false) {
+                    $filename = (string)$pendingFilename;
+                    $deleteAsset = true;
+                    $pdo->prepare('DELETE FROM media_assets WHERE id=? AND blog_id=?')
+                        ->execute([(int)$mediaId, (int)$blogId]);
+                }
+            }
+            if ($filename === null) {
+                $pdo->rollBack();
+                $this->jsonResponse(['error' => 'The media could not be found for this editor.'], 404);
+                return;
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        if ($deleteAsset) {
+            MediaUploads::removeStored([$filename]);
+        }
+        $this->jsonResponse([
+            'deleted' => true,
+            'media_id' => (int)$mediaId,
+            'last_saved' => $lastSaved === null ? null : date('d.m.Y H:i', $lastSaved),
+        ]);
+    }
+
     public function delete(string $id): void {
         $u=$this->user();Security::verifyCsrf();
         $media = Database::connection()->prepare(
@@ -199,22 +428,155 @@ final class DashboardController {
         header('Location: /dashboard');
     }
 
-    private function removePostMedia(int $blogId, int $postId, array $mediaIds, \PDO $pdo): array {
-        $filenames = [];
-        $find = $pdo->prepare(
-            'SELECT m.filename FROM media_assets m JOIN post_media pm ON pm.media_id=m.id
-             WHERE m.id=? AND m.blog_id=? AND pm.post_id=?'
-        );
-        $delete = $pdo->prepare('DELETE FROM media_assets WHERE id=? AND blog_id=?');
-        foreach (array_unique($mediaIds) as $mediaId) {
-            $find->execute([$mediaId, $blogId, $postId]);
-            $filename = $find->fetchColumn();
-            if ($filename !== false) {
-                $filenames[] = (string)$filename;
-                $delete->execute([$mediaId, $blogId]);
-            }
+    public function deleteSelected(): void {
+        $user = $this->user();
+        Security::verifyCsrf();
+        $rawIds = $_POST['post_ids'] ?? null;
+        if (!is_array($rawIds) || $rawIds === [] || count($rawIds) > 100) {
+            header('Location: ' . $this->dashboardLocation('no_posts_selected'));
+            return;
         }
-        return $filenames;
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            if (!is_string($rawId) && !is_int($rawId)) {
+                header('Location: ' . $this->dashboardLocation('invalid_post_selection'));
+                return;
+            }
+            $id = filter_var($rawId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false) {
+                header('Location: ' . $this->dashboardLocation('invalid_post_selection'));
+                return;
+            }
+            $ids[(int)$id] = (int)$id;
+        }
+        $ids = array_values($ids);
+
+        $pdo = Database::connection();
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $parameters = array_merge([(int)$user['id']], $ids);
+        $pdo->beginTransaction();
+        try {
+            $owned = $pdo->prepare(
+                'SELECT p.id FROM posts p JOIN blogs b ON b.id=p.blog_id
+                 WHERE b.user_id=? AND p.id IN (' . $placeholders . ')'
+            );
+            $owned->execute($parameters);
+            if (count($owned->fetchAll(PDO::FETCH_COLUMN)) !== count($ids)) {
+                $pdo->rollBack();
+                header('Location: ' . $this->dashboardLocation('invalid_post_selection'));
+                return;
+            }
+
+            $media = $pdo->prepare(
+                'SELECT DISTINCT m.id FROM media_assets m
+                 JOIN post_media pm ON pm.media_id=m.id
+                 JOIN posts p ON p.id=pm.post_id
+                 JOIN blogs b ON b.id=p.blog_id
+                 WHERE b.user_id=? AND p.id IN (' . $placeholders . ')'
+            );
+            $media->execute($parameters);
+            $mediaIds = array_map('intval', $media->fetchAll(PDO::FETCH_COLUMN));
+
+            $delete = $pdo->prepare(
+                'DELETE FROM posts WHERE id IN (' . $placeholders . ')
+                 AND blog_id IN (SELECT id FROM blogs WHERE user_id=?)'
+            );
+            $delete->execute(array_merge($ids, [(int)$user['id']]));
+            if ($delete->rowCount() !== count($ids)) {
+                throw new \RuntimeException('Not all selected posts could be deleted.');
+            }
+
+            $filenames = [];
+            if ($mediaIds !== []) {
+                $mediaPlaceholders = implode(',', array_fill(0, count($mediaIds), '?'));
+                $unusedMedia = $pdo->prepare(
+                    'SELECT id,filename FROM media_assets WHERE id IN (' . $mediaPlaceholders . ')
+                     AND NOT EXISTS (SELECT 1 FROM post_media WHERE post_media.media_id=media_assets.id)'
+                );
+                $unusedMedia->execute($mediaIds);
+                $unusedMediaRows = $unusedMedia->fetchAll();
+                $unusedIds = array_map('intval', array_column($unusedMediaRows, 'id'));
+                $filenames = array_column($unusedMediaRows, 'filename');
+                if ($unusedIds !== []) {
+                    $unusedPlaceholders = implode(',', array_fill(0, count($unusedIds), '?'));
+                    $pdo->prepare('DELETE FROM media_assets WHERE id IN (' . $unusedPlaceholders . ')')
+                        ->execute($unusedIds);
+                }
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        MediaUploads::removeStored($filenames);
+        header('Location: ' . $this->dashboardLocation());
+    }
+
+    private function dashboardLocation(?string $error = null): string {
+        $query = [];
+        $filter = $_POST['return_filter'] ?? 'all';
+        if (is_string($filter) && in_array($filter, ['draft', 'views', 'published'], true)) {
+            $query['filter'] = $filter;
+        }
+        $page = filter_var($_POST['return_page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($page !== false && $page > 1) {
+            $query['page'] = $page;
+        }
+        if ($error !== null) {
+            $query['error'] = $error;
+        }
+        return '/dashboard' . ($query === [] ? '' : '?' . http_build_query($query));
+    }
+
+    private static function parseEditorMediaIds(string $value): array {
+        if ($value === '') {
+            return [];
+        }
+        $parts = explode(',', $value);
+        if (count($parts) > 4) {
+            throw new MediaUploadException('A maximum of four media attachments is permitted per post.');
+        }
+        $ids = [];
+        foreach ($parts as $part) {
+            $id = filter_var($part, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false || isset($ids[(int)$id])) {
+                throw new MediaUploadException('The selected media could not be verified. Please upload it again.');
+            }
+            $ids[(int)$id] = (int)$id;
+        }
+        return array_values($ids);
+    }
+
+    private static function parseScheduledAt(mixed $localDateTime, mixed $timeZone, int $now): int {
+        if (!is_string($localDateTime) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $localDateTime) !== 1
+            || !is_string($timeZone)
+            || ($timeZone !== 'UTC' && !in_array($timeZone, \DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC), true))) {
+            throw new \InvalidArgumentException('Choose a valid future date and time.');
+        }
+        $dateTime = \DateTimeImmutable::createFromFormat(
+            '!Y-m-d\TH:i',
+            $localDateTime,
+            new \DateTimeZone($timeZone)
+        );
+        $errors = \DateTimeImmutable::getLastErrors();
+        if (!$dateTime || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $dateTime->format('Y-m-d\TH:i') !== $localDateTime) {
+            throw new \InvalidArgumentException('Choose a valid future date and time.');
+        }
+        $timestamp = $dateTime->getTimestamp();
+        if ($timestamp <= $now) {
+            throw new \InvalidArgumentException('The scheduled time must be in the future.');
+        }
+        return $timestamp;
+    }
+
+    private function jsonResponse(array $data, int $status = 200): void {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode($data, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 
     public function preview(): void {
@@ -235,4 +597,5 @@ final class DashboardController {
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['html' => Markdown::render($source)], JSON_HEX_TAG | JSON_THROW_ON_ERROR);
     }
+
 }

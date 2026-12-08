@@ -4,8 +4,11 @@ declare(strict_types=1);
 <h1>Setting up Inklet</h1>
 <p>Create the first administrator account and your blog. This setup is only possible once.</p>
 <?php if(!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($setupTokenConfigured)): ?>
 <form method="post" action="/setup">
 <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+<label for="setup_token">One-time setup token</label>
+<input id="setup_token" type="password" name="setup_token" required minlength="64" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off">
 <label for="blog_name">Blogname</label>
 <input id="blog_name" name="blog_name" required maxlength="120" autocomplete="organization">
 <label for="username">Username</label>
@@ -18,3 +21,4 @@ declare(strict_types=1);
 <input id="password_confirmation" type="password" name="password_confirmation" required minlength="12" autocomplete="new-password">
 <button>Create administrator account</button>
 </form>
+<?php endif; ?>

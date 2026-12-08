@@ -30,14 +30,17 @@ echo "Code is displayed as code";
     <h2>Images</h2>
     <p>Markdown images can point to external HTTPS images or to images under "Settings → Blog Design":</p>
     <pre><code>![Description](https://example.org/image.jpg)
-![Uploaded image](/media/FILENAME)</code></pre>
-    <p>Alternatively, a restricted HTML image is possible. Only source, alternative text, and title are allowed; Event and style attributes are removed:</p>
+![Uploaded image](/media/FILENAME)
+![Sized image](/media/FILENAME =640x360)
+![Percentage width](/media/FILENAME =50%)</code></pre>
+    <p>Images support optional dimensions in the image destination, including external HTTPS images: <code>=640x360</code> sets width and height in pixels, <code>=640</code> sets width, <code>=x360</code> sets height, and <code>=50%</code> sets width as a percentage. Pixel dimensions are limited to 5,000 and percentages to 1–100%. For example: <code>![External](https://example.org/image.jpg =25)</code>.</p>
+    <p>Alternatively, a restricted HTML image is possible. Only source, alternative text, title, and validated dimensions are allowed; Event and style attributes are removed:</p>
     <pre><code>&lt;img src="https://example.org/image.jpg" alt="Description"&gt;</code></pre>
     <p>Uploaded images are publicly displayed. Insecure sources such as <code>javascript:</code> and non-HTTPS external images are blocked.</p>
     <h2>Inline formatting</h2>
     <pre><code>H&lt;sub&gt;2&lt;/sub&gt;O, x&lt;sup&gt;2&lt;/sup&gt; and &lt;ins&gt;underlined text&lt;/ins&gt;</code></pre>
     <p>Only supported for this purpose <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code> and <code>&lt;ins&gt;</code> without HTML attributes.</p>
-    <p>In the editor, you can also attach up to four media directly to a post. Mastodon receives these attachments upon publishing; OGG audio is embedded as an audio file.</p>
+    <p>Use the paperclip menu in the editor to upload up to four media files (10 MB each, 25 MB total). The Docker image includes GD with WebP support, so JPEG and PNG images are converted when WebP is smaller. GIF animations are converted to animated WebP when Imagick supports WebP. Otherwise, or when conversion would increase the file size, the original is kept and the editor reports that. A subtle progress bar shows transfer and conversion activity. Uploads are available immediately, inserted at the current cursor position, and shown with a working media link. Use the trash icon to delete an attachment immediately. Images appear inline and OGG audio is embedded as an audio player. Mastodon receives these attachments upon publishing.</p>
     <h2>Publish article</h2>
     <ol>
         <li>Start writing. The first Markdown heading from <code>#</code> to <code>####</code> becomes the title. Without one, the title is “Ohne Titel”. You can set a separate title in the post options.</li>

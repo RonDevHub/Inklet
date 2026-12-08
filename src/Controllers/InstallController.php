@@ -8,6 +8,11 @@ use Inklet\Core\View;
 use PDOException;
 
 final class InstallController {
+    private function configuredSetupToken(): ?string {
+        $token = \Inklet\Core\env('SETUP_TOKEN', '');
+        return is_string($token) && preg_match('/^[a-f0-9]{64}$/D', $token) === 1 ? $token : null;
+    }
+
     public function setupRequired(): bool {
         $pdo = Database::connection();
         $state = $pdo->query('SELECT completed_at FROM installation_state WHERE id = 1')->fetchColumn();
@@ -32,12 +37,27 @@ final class InstallController {
             header('Location: /login');
             return;
         }
+        $setupToken = $this->configuredSetupToken();
+        if ($setupToken === null) {
+            $error = 'Initial setup is locked. Configure SETUP_TOKEN as 64 lowercase hexadecimal characters on the server.';
+            View::render('install', compact('error') + ['setup' => true, 'setupTokenConfigured' => false]);
+            return;
+        }
+        $setupViewData = ['setup' => true, 'setupTokenConfigured' => true];
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            View::render('install', ['setup' => true]);
+            View::render('install', $setupViewData);
             return;
         }
 
         Security::verifyCsrf();
+        $providedSetupToken = $_POST['setup_token'] ?? null;
+        if (!is_string($providedSetupToken)
+            || preg_match('/^[a-f0-9]{64}$/D', $providedSetupToken) !== 1
+            || !hash_equals($setupToken, $providedSetupToken)) {
+            $error = 'The setup token is invalid. Check SETUP_TOKEN in the server configuration.';
+            View::render('install', compact('error') + $setupViewData);
+            return;
+        }
         $emailInput = $_POST['email'] ?? '';
         $blogInput = $_POST['blog_name'] ?? '';
         $usernameInput = $_POST['username'] ?? '';
@@ -56,7 +76,7 @@ final class InstallController {
             || strlen($password) < 12
             || !hash_equals($password, $confirmation)) {
             $error = 'Please check the blog name, email, username (3-30 characters: a-z, 0-9, dot, hyphen, underscore), and ensure both passwords match (at least 12 characters).';
-            View::render('install', compact('error') + ['setup' => true]);
+            View::render('install', compact('error') + $setupViewData);
             return;
         }
 
@@ -82,7 +102,7 @@ final class InstallController {
             if ((int)$existing->fetchColumn() > 0) {
                 $pdo->rollBack();
                 $error = 'This email address is already in use.';
-                View::render('install', compact('error') + ['setup' => true]);
+                View::render('install', compact('error') + $setupViewData);
                 return;
             }
             $existingUsername = $pdo->prepare('SELECT COUNT(*) FROM user_profiles WHERE username = ?');
@@ -90,7 +110,7 @@ final class InstallController {
             if ((int)$existingUsername->fetchColumn() > 0) {
                 $pdo->rollBack();
                 $error = 'This username is already taken.';
-                View::render('install', compact('error') + ['setup' => true]);
+                View::render('install', compact('error') + $setupViewData);
                 return;
             }
 
@@ -122,7 +142,7 @@ final class InstallController {
             }
             error_log('Initial administrator setup failed due to a database error.');
             $error = 'The setup could not be completed. Please check the database and try again.';
-            View::render('install', compact('error') + ['setup' => true]);
+            View::render('install', compact('error') + $setupViewData);
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

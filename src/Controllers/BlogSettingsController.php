@@ -25,6 +25,9 @@ final class BlogSettingsController {
         $metadataQuery = $pdo->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
         $metadataQuery->execute([(int)$blog['id']]);
         $blogSignature = (string)($metadataQuery->fetchColumn() ?: '');
+        $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
+        $viewSettingQuery->execute([(int)$blog['id']]);
+        $showViewCount = (bool)$viewSettingQuery->fetchColumn();
 
         $error = null;
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -32,10 +35,11 @@ final class BlogSettingsController {
             $title = trim($this->postString('title'));
             $description = trim($this->postString('description'));
             $signature = trim($this->postString('signature'));
+            $showViewCount = $this->postString('show_view_count') === '1';
             $theme = $this->postString('theme', 'paper');
-            $accent = isset($_POST['clear_accent_color']) ? null : $this->colorValue('accent_color');
-            $background = isset($_POST['clear_background_color']) ? null : $this->colorValue('background_color');
-            $text = isset($_POST['clear_text_color']) ? null : $this->colorValue('text_color');
+            $accent = $this->optionalColor('accent_color');
+            $background = $this->optionalColor('background_color');
+            $text = $this->optionalColor('text_color');
             if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000 || mb_strlen($signature) > 2000
                 || !in_array($theme, self::THEMES, true)
                 || $accent === false || $background === false || $text === false) {
@@ -61,6 +65,12 @@ final class BlogSettingsController {
                     : 'INSERT INTO blog_metadata(blog_id,signature) VALUES(?,?)
                        ON DUPLICATE KEY UPDATE signature=VALUES(signature)';
                 $pdo->prepare($signatureSql)->execute([(int)$blog['id'], $signature]);
+                $viewSettingSql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+                    ? 'INSERT INTO blog_view_settings(blog_id,show_view_count) VALUES(?,?)
+                       ON CONFLICT(blog_id) DO UPDATE SET show_view_count=excluded.show_view_count'
+                    : 'INSERT INTO blog_view_settings(blog_id,show_view_count) VALUES(?,?)
+                       ON DUPLICATE KEY UPDATE show_view_count=VALUES(show_view_count)';
+                $pdo->prepare($viewSettingSql)->execute([(int)$blog['id'], $showViewCount ? 1 : 0]);
                 $blogSignature = $signature;
                 $blog = array_merge($blog, [
                     'title' => $title,
@@ -92,6 +102,7 @@ final class BlogSettingsController {
         View::render('blog_settings', [
             'blog' => $blog,
             'blogSignature' => $blogSignature,
+            'showViewCount' => $showViewCount,
             'images' => $images,
             'error' => $error,
             'saved' => ($_GET['saved'] ?? '') === '1',
@@ -176,6 +187,17 @@ final class BlogSettingsController {
             return null;
         }
         return preg_match('/^#[0-9a-fA-F]{6}$/', $value) === 1 ? strtolower($value) : false;
+    }
+
+    private function optionalColor(string $key): string|false|null {
+        if (isset($_POST['clear_' . $key])) {
+            return null;
+        }
+        $customKey = $key . '_custom';
+        if (array_key_exists($customKey, $_POST) && $this->postString($customKey) !== '1') {
+            return null;
+        }
+        return $this->colorValue($key);
     }
 
     private function postString(string $key, string $default = ''): string {

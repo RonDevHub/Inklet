@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Inklet\Http;
 use Inklet\Controllers\InstallController;
+use Inklet\Services\UnderAttack;
 final class Router {
     public function dispatch(): void {
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -11,6 +12,15 @@ final class Router {
         if ($installer->setupRequired() || $path === '/setup') {
             $installer->setup();
             return;
+        }
+        $underAttackActive = UnderAttack::isActive();
+        if ($underAttackActive && !UnderAttack::isExemptPath($path)) {
+            header('Cache-Control: private, no-store');
+            if (!UnderAttack::isVerified()) {
+                UnderAttack::rememberReturnTo((string)($_SERVER['REQUEST_URI'] ?? $path));
+                header('Location: /under-attack', true, 303);
+                return;
+            }
         }
         $routes = require dirname(__DIR__, 2) . '/routes.php';
         foreach ($routes as [$verb, $pattern, $handler]) {

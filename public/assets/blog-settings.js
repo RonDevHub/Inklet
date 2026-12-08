@@ -33,13 +33,25 @@ document.addEventListener('DOMContentLoaded', () => {
             if (input && (input.dataset.hasCustom !== '1' || reset?.checked)) input.value = value;
         });
     };
+    updateDefaults();
     theme.addEventListener('change', updateDefaults);
     document.querySelectorAll('[data-reset-color]').forEach((reset) => {
-        reset.addEventListener('change', updateDefaults);
+        reset.addEventListener('change', () => {
+            const input = document.querySelector(`[data-color="${reset.dataset.resetColor}"]`);
+            const customState = input ? document.querySelector(`[name="${input.name}_custom"]`) : null;
+            if (reset.checked && customState) {
+                customState.value = '0';
+            }
+            updateDefaults();
+        });
     });
     document.querySelectorAll('[data-color]').forEach((input) => {
         input.addEventListener('input', () => {
             input.dataset.hasCustom = '1';
+            const customState = document.querySelector(`[name="${input.name}_custom"]`);
+            if (customState) {
+                customState.value = '1';
+            }
             const reset = document.querySelector(`[data-reset-color="${input.dataset.color}"]`);
             if (reset) reset.checked = false;
         });
