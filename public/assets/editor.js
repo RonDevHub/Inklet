@@ -611,7 +611,7 @@
             const selectedType = button.dataset.gifType;
             if (!['gifs', 'stickers'].includes(selectedType) || selectedType === mediaType) return;
             mediaType = selectedType;
-            gifSearch.placeholder = mediaType === 'stickers' ? 'Search stickers' : 'Search GIFs';
+            gifSearch.placeholder = 'Search KLIPY';
             gifTypeButtons.forEach((tab) => tab.setAttribute('aria-pressed', String(tab === button)));
             gifResults.replaceChildren();
             gifMore.hidden = true;
