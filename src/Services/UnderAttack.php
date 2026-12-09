@@ -10,6 +10,10 @@ final class UnderAttack {
     public const COOKIE_NAME = 'inklet_under_attack';
     public const COOKIE_HOURS = [1, 6, 12, 24, 48, 72, 168];
 
+    public static function cookieName(): string {
+        return \Inklet\Core\Env::cookieName('under_attack');
+    }
+
     public static function configuration(): array {
         $query = Database::connection()->query(
             'SELECT enabled,cookie_hours FROM under_attack_configuration WHERE id=1'
@@ -22,7 +26,7 @@ final class UnderAttack {
     }
 
     public static function isVerified(): bool {
-        $value = $_COOKIE[self::COOKIE_NAME] ?? '';
+        $value = $_COOKIE[self::cookieName()] ?? '';
         if (!is_string($value) || preg_match('/^(\d+)\.([a-f0-9]{64})$/D', $value, $parts) !== 1) {
             return false;
         }
@@ -60,7 +64,7 @@ final class UnderAttack {
         $expiresAt = time() + ($hours * 3600);
         $signature = hash_hmac('sha256', 'inklet-under-attack:' . $expiresAt, (string)App::config('key'));
         $secure = \Inklet\Core\Env::secureCookies();
-        if (!setcookie(self::COOKIE_NAME, $expiresAt . '.' . $signature, [
+        if (!setcookie(self::cookieName(), $expiresAt . '.' . $signature, [
             'expires' => $expiresAt,
             'path' => '/',
             'secure' => $secure,
