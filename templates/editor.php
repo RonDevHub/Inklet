@@ -82,11 +82,11 @@ declare(strict_types=1);
                         <button class="editor-gif-tab" id="editor-gif-tab-stickers" type="button" data-gif-type="stickers" aria-pressed="false">Stickers</button>
                     </div>
                     <label for="editor-gif-search">Search GIFs or stickers</label>
-                    <input id="editor-gif-search" type="search" maxlength="100" autocomplete="off" placeholder="Search GIFs">
+                    <input id="editor-gif-search" type="search" maxlength="100" autocomplete="off" placeholder="Search KLIPY">
                     <p id="editor-gif-status" role="status" aria-live="polite">Trending GIFs from KLIPY.</p>
                     <div class="editor-gif-results" id="editor-gif-results"></div>
                     <button class="editor-gif-more" id="editor-gif-more" type="button" hidden>Load more</button>
-                    <p class="editor-gif-credit"><a href="https://klipy.com/" target="_blank" rel="noopener noreferrer">GIFs and stickers provided by KLIPY</a></p>
+                    <p class="editor-gif-credit"><a href="https://klipy.com/" target="_blank" rel="noopener noreferrer">Powered by KLIPY</a></p>
                 </div>
             </details>
             <?php endif; ?>

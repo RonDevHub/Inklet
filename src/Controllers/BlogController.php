@@ -240,12 +240,13 @@ final class BlogController {
         $attachmentQuery->execute([(int)$post['id']]);
         $signatureQuery = Database::connection()->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
         $signatureQuery->execute([(int)$post['blog_id']]);
+        $signature = (string)($signatureQuery->fetchColumn() ?: '');
         View::render('post', [
             'post' => $post,
             'blog' => $blog,
             'images' => $images,
             'attachments' => $attachmentQuery->fetchAll(),
-            'blogSignature' => (string)($signatureQuery->fetchColumn() ?: ''),
+            'blogSignatureHtml' => $signature === '' ? '' : Markdown::render($signature, true),
             'html' => Markdown::render(Markdown::postBody($post)),
             'tags' => $tagQuery->fetchAll(),
             'viewCount' => $viewCount,

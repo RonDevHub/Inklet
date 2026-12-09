@@ -3,14 +3,14 @@ declare(strict_types=1);
 ?>
 <article>
     <h1>Writing Instructions</h1>
-    <p>Posts are written directly in the editor using Markdown. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
+    <p>Posts and blog signatures are written using Markdown. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
     <h2>Headings and Text</h2>
     <pre><code># Headings 1
 ## Headings 2
 
 A normal paragraph. Leave a blank line for a new paragraph.
 
-*kursiv* und **bold** und ~~crossed out~~</code></pre>
+*kursiv* und **bold** und ++underlined++ und ~~crossed out~~</code></pre>
     <h2>Lists and Quotes</h2>
     <pre><code>- First point
 - Second point
@@ -38,8 +38,13 @@ echo "Code is displayed as code";
     <pre><code>&lt;img src="https://example.org/image.jpg" alt="Description"&gt;</code></pre>
     <p>Uploaded images are publicly displayed. Insecure sources such as <code>javascript:</code> and non-HTTPS external images are blocked.</p>
     <h2>Inline formatting</h2>
-    <pre><code>H&lt;sub&gt;2&lt;/sub&gt;O, x&lt;sup&gt;2&lt;/sup&gt; and &lt;ins&gt;underlined text&lt;/ins&gt;</code></pre>
-    <p>Only supported for this purpose <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code> and <code>&lt;ins&gt;</code> without HTML attributes.</p>
+    <pre><code>H&lt;sub&gt;2&lt;/sub&gt;O, x&lt;sup&gt;2&lt;/sup&gt; and &lt;ins&gt;underlined text&lt;/ins&gt;
+
+![Sized image](/media/FILENAME =10%)
+![Public static image](/image/image.png =10%)
+[A link](https://example.org)</code></pre>
+    <p>Blog signatures under posts support the same formatting, links, images, and line breaks. Only supported for this purpose <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code> and <code>&lt;ins&gt;</code> without HTML attributes.</p>
+    <p>For public static images, use an image file under <code>public/image/</code> and refer to it with a root-relative path such as <code>/image/image.png</code>. Uploaded images continue to use their <code>/media/</code> paths.</p>
     <p>Use the paperclip menu in the editor to upload up to four media files (10 MB each, 25 MB total). The Docker image includes GD with WebP support, so JPEG and PNG images are converted when WebP is smaller. GIF animations are converted to animated WebP when Imagick supports WebP. Otherwise, or when conversion would increase the file size, the original is kept and the editor reports that. A subtle progress bar shows transfer and conversion activity. Uploads are available immediately, inserted at the current cursor position, and shown with a working media link. Use the trash icon to delete an attachment immediately. Images appear inline and OGG audio is embedded as an audio player. Mastodon receives these attachments upon publishing.</p>
     <h2>Publish article</h2>
     <ol>
