@@ -13,6 +13,17 @@ final class Env {
         }
     }
 
+    public static function cookieName(string $purpose): string {
+        $prefix = env('INKLET_COOKIE_PREFIX', 'inklet') ?? 'inklet';
+        if (preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,47}$/D', $prefix) !== 1) {
+            throw new \InvalidArgumentException('INKLET_COOKIE_PREFIX must start with a letter and contain only letters, numbers, underscores, or hyphens (maximum 48 characters).');
+        }
+        if (preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $purpose) !== 1) {
+            throw new \InvalidArgumentException('Invalid cookie purpose.');
+        }
+        return $prefix . '_' . $purpose;
+    }
+
     public static function secureCookies(): bool {
         $configured = strtolower(trim(env('SESSION_SECURE_COOKIE', 'auto') ?? 'auto'));
         $secure = filter_var($configured, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
