@@ -444,7 +444,7 @@ final class AuthController {
         $_SESSION['user_id'] = $userId;
         if ($rememberMe) {
             RememberMe::issue($userId);
-        } elseif (array_key_exists(RememberMe::COOKIE_NAME, $_COOKIE)) {
+        } elseif (array_key_exists(RememberMe::cookieName(), $_COOKIE)) {
             RememberMe::revokeCurrent();
         }
         $pdo->prepare('UPDATE users SET last_login_at=? WHERE id=?')->execute([time(), $userId]);
