@@ -1,0 +1,1488 @@
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+require dirname(__DIR__) . '/src/Support/helpers.php';
+ob_start();
+
+use Inklet\Core\Markdown;
+use Inklet\Core\ContentSecurityPolicy;
+use Inklet\Core\Security;
+use Inklet\Core\Database;
+use Inklet\Core\App;
+use Inklet\Core\Env;
+use Inklet\Core\Migrator;
+use Inklet\Controllers\BlogSettingsController;
+use Inklet\Controllers\AdminController;
+use Inklet\Controllers\BlogController;
+use Inklet\Controllers\DashboardController;
+use Inklet\Controllers\AuthController;
+use Inklet\Controllers\InstallController;
+use Inklet\Controllers\MaintenanceController;
+use Inklet\Services\Mastodon;
+use Inklet\Services\MastodonOutbox;
+use Inklet\Services\Klipy;
+use Inklet\Services\PostScheduler;
+use Inklet\Services\MediaUploadException;
+use Inklet\Services\MediaUploads;
+use Inklet\Services\Captcha;
+use Inklet\Services\UnderAttack;
+use Inklet\Services\PostTransfer;
+use Inklet\Services\RememberMe;
+use Inklet\Services\Totp;
+use Inklet\Services\Maintenance;
+
+function check(bool $condition, string $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+    echo "PASS: " . $message . PHP_EOL;
+}
+
+$GLOBALS['config'] = ['key' => bin2hex(random_bytes(32))];
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->exec('PRAGMA foreign_keys=ON');
+$migrations = glob(dirname(__DIR__) . '/database/migrations/*.sqlite.sql') ?: [];
+sort($migrations, SORT_STRING);
+$databaseConnection = new ReflectionProperty(Database::class, 'pdo');
+$databaseConnection->setValue(null, $pdo);
+$appliedMigrations = Migrator::run(dirname(__DIR__));
+$reappliedMigrations = Migrator::run(dirname(__DIR__));
+App::boot(dirname(__DIR__));
+check(count($appliedMigrations) === count($migrations) && $reappliedMigrations === []
+    && $pdo->query('PRAGMA foreign_key_check')->fetchAll() === [],
+    'SQLite migration runner applies every migration once with valid foreign keys');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='mastodon_account_outbox'")->fetchColumn() === 1, 'Migrations create the multi-account outbox storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='remember_tokens'")->fetchColumn() === 1, 'Migrations create persistent remember-me token storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='captcha_provider_settings'")->fetchColumn() === 1, 'Migrations create self-hosted Cap endpoint storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='under_attack_configuration'")->fetchColumn() === 1, 'Migrations create Under Attack configuration storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_schedules'")->fetchColumn() === 1, 'Migrations create scheduled post storage');
+
+$encrypted = Security::encrypt('test secret');
+check(Security::decrypt($encrypted) === 'test secret', 'Encrypted values round-trip');
+$rfcSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+check(Totp::verify($rfcSecret, '287082', 59, 0), 'TOTP matches the RFC 6238 SHA-1 test vector');
+check(!Totp::verify($rfcSecret, '287083', 59, 0), 'TOTP rejects an incorrect code');
+$recoveryCode = Totp::recoveryCodes(1)[0];
+check(
+    Totp::hashRecoveryCode($recoveryCode, 'test-key') === Totp::hashRecoveryCode(str_replace('-', '', $recoveryCode), 'test-key'),
+    'Recovery-code hashing normalizes display separators'
+);
+check(
+    str_starts_with(Totp::provisioningUri($rfcSecret, 'test@example.org', 'Inklet'), 'otpauth://totp/'),
+    'TOTP provisioning URI uses the authenticator standard'
+);
+$allowedScriptOrigins = ContentSecurityPolicy::parseAllowedOrigins(
+    ' https://pixel.s3cr.net/, https://Analytics.example.org:8443, https://pixel.s3cr.net '
+);
+check($allowedScriptOrigins === ['https://pixel.s3cr.net', 'https://analytics.example.org:8443'],
+    'CSP admin origins are normalized and deduplicated');
+try {
+    ContentSecurityPolicy::parseAllowedOrigins('https://pixel.s3cr.net/metrics, javascript:alert(1)');
+    check(false, 'CSP admin origins reject paths and non-HTTPS sources');
+} catch (InvalidArgumentException) {
+    check(true, 'CSP admin origins reject paths and non-HTTPS sources');
+}
+$originalCookieEnv = [];
+foreach (['SESSION_SECURE_COOKIE', 'APP_URL'] as $key) {
+    $originalCookieEnv[$key] = [array_key_exists($key, $_ENV), $_ENV[$key] ?? null];
+}
+$originalHttpsServerValue = [array_key_exists('HTTPS', $_SERVER), $_SERVER['HTTPS'] ?? null];
+$_ENV['SESSION_SECURE_COOKIE'] = 'auto';
+$_ENV['APP_URL'] = 'http://localhost:8080';
+unset($_SERVER['HTTPS']);
+check(!Env::secureCookies(), 'Automatic secure cookies preserve local HTTP development');
+$_ENV['APP_URL'] = 'https://blog.example.org';
+check(Env::secureCookies(), 'Automatic secure cookies are enabled for HTTPS origins');
+$_ENV['APP_URL'] = 'http://blog.example.org';
+check(Env::secureCookies(), 'Automatic secure cookies are enabled for non-local production hosts');
+$_ENV['SESSION_SECURE_COOKIE'] = 'false';
+check(!Env::secureCookies(), 'Secure cookie behavior can be explicitly disabled for local development');
+$_ENV['SESSION_SECURE_COOKIE'] = 'true';
+check(Env::secureCookies(), 'Secure cookie behavior can be explicitly enabled');
+foreach ($originalCookieEnv as $key => [$wasSet, $value]) {
+    if ($wasSet) {
+        $_ENV[$key] = $value;
+    } else {
+        unset($_ENV[$key]);
+    }
+}
+if ($originalHttpsServerValue[0]) {
+    $_SERVER['HTTPS'] = $originalHttpsServerValue[1];
+} else {
+    unset($_SERVER['HTTPS']);
+}
+$GLOBALS['config']['key'] = 'replace-with-short-key';
+try {
+    Security::encrypt('should fail');
+    check(false, 'Invalid APP_KEY is rejected');
+} catch (RuntimeException) {
+    check(true, 'Invalid APP_KEY is rejected');
+}
+$GLOBALS['config']['key'] = bin2hex(random_bytes(32));
+
+$_SESSION = [];
+$csrf = Security::csrf();
+$_POST = ['_csrf' => $csrf];
+Security::verifyCsrf();
+check(true, 'CSRF token is accepted for its session');
+
+$rendered = Markdown::render('<script>alert(1)</script>' . "\n\n" . '[unsafe](javascript:alert(1))');
+check(!str_contains($rendered, '<script>') && !preg_match('/href=["\']javascript:/i', $rendered), 'Markdown output blocks executable markup and URLs');
+check(str_contains(Markdown::render('Grüße aus Köln'), 'Grüße aus Köln'), 'Markdown sanitizer preserves UTF-8 text');
+check(Markdown::title("# Ein **Titel**\n\nText") === 'Ein Titel', 'Editor title comes from the first Markdown heading');
+check(Markdown::title("Text ohne Überschrift") === '', 'An ordinary first line does not become a title');
+[$before, $after, $hasMore] = Markdown::splitMore("Anfang\n\n<!--more-->\n\nEnde");
+check($hasMore && str_contains($before, 'Anfang') && str_contains($after, 'Ende'), 'More marker splits the overview from the rest');
+[, , $hasMore] = Markdown::splitMore("```html\n<!--more-->\n```\n    <!--more-->");
+check(!$hasMore, 'More markers in code blocks are not treated as separators');
+$overviewPost = ['title' => 'Titel', 'body_markdown' => "# Titel\n\nAnfang\n\n<!--more-->\n\nEnde", 'excerpt' => 'Alt'];
+[$overview, $hasMore] = Markdown::overview($overviewPost);
+check($hasMore && str_contains($overview, 'Anfang') && !str_contains($overview, 'Ende') && !str_contains($overview, 'Alt'), 'Marker takes precedence over an existing excerpt');
+$overviewPost['body_markdown'] = 'Vollständiger Text';
+[$overview, $hasMore] = Markdown::overview($overviewPost);
+check($hasMore && str_contains($overview, 'Alt'), 'Existing excerpts remain visible without a marker');
+$overviewPost['excerpt'] = '';
+[$overview, $hasMore] = Markdown::overview($overviewPost);
+check(!$hasMore && str_contains($overview, 'Vollständiger Text'), 'Unmarked posts without excerpts appear in full');
+$extendedMarkdown = Markdown::render(
+    '![Markdown image](https://example.org/image.png)' . "\n\n"
+    . '<img src="https://example.org/inline.png" onerror="alert(1)"> <sub>sub</sub> <sup>sup</sup> <ins>underlined</ins>'
+);
+check(
+    str_contains($extendedMarkdown, '<img src="https://example.org/image.png"')
+        && str_contains($extendedMarkdown, '<img src="https://example.org/inline.png"')
+        && str_contains($extendedMarkdown, '<sub>sub</sub>')
+        && str_contains($extendedMarkdown, '<sup>sup</sup>')
+        && str_contains($extendedMarkdown, '<ins>underlined</ins>'),
+    'Markdown supports HTTPS images and the requested inline HTML tags'
+);
+check(
+    !str_contains($extendedMarkdown, 'onerror')
+        && !str_contains(Markdown::render('<img src="javascript:alert(1)"><script>alert(1)</script>'), '<script>'),
+    'Markdown strips dangerous image attributes, URLs, and executable tags'
+);
+$safeAudioUrl = '/media/' . str_repeat('a', 64) . '.ogg';
+$safeAudio = Markdown::render('<audio controls src="' . $safeAudioUrl . '" onerror="alert(1)"></audio>');
+$unsafeAudio = Markdown::render('<audio controls src="https://example.org/audio.ogg"></audio>');
+check(
+    str_contains($safeAudio, '<audio')
+        && str_contains($safeAudio, $safeAudioUrl)
+        && !str_contains($safeAudio, 'onerror')
+        && !str_contains($unsafeAudio, '<audio'),
+    'Markdown supports local OGG audio while rejecting unsafe audio sources and attributes'
+);
+$imageFilename = str_repeat('b', 64) . '.png';
+$sizedImage = Markdown::render(
+    '![Wide image](/media/' . $imageFilename . ' =640x360)' . "\n\n"
+    . '![Height only](/media/' . $imageFilename . ' =x300)' . "\n\n"
+    . '![Percentage](/media/' . $imageFilename . ' =50%)' . "\n\n"
+    . '![External](https://example.org/image.png =25)'
+);
+check(
+    str_contains($sizedImage, 'width="640"')
+        && str_contains($sizedImage, 'height="360"')
+        && str_contains($sizedImage, 'height="300"')
+        && str_contains($sizedImage, 'width="50%"')
+        && str_contains($sizedImage, '<img src="https://example.org/image.png"')
+        && str_contains($sizedImage, 'width="25"')
+        && !str_contains(Markdown::render('![Invalid](/media/' . $imageFilename . ' =6000x9000)'), 'width="6000"')
+        && !str_contains(Markdown::render("```\n![Code](/media/" . $imageFilename . " =640x360)\n```"), '<img'),
+    'Markdown supports validated image dimensions for local and external images without interpreting image syntax in code blocks'
+);
+check(
+    !str_contains(MediaUploads::removePendingMarkers('Start <!--inklet-media-pending:test--> middle <!--inklet-media-upload:0--> end'), 'inklet-media-'),
+    'Incomplete media uploads do not leave pending markers in saved posts'
+);
+$audioFilename = str_repeat('c', 64) . '.ogg';
+$cleanMediaBody = MediaUploads::removeFromMarkdown(
+    '![Image](/media/' . $imageFilename . ' =640x360) <audio controls src="/media/' . $audioFilename . '"></audio>',
+    $imageFilename
+);
+check(
+    !str_contains($cleanMediaBody, $imageFilename)
+        && str_contains($cleanMediaBody, $audioFilename)
+        && !str_contains(MediaUploads::removeFromMarkdown($cleanMediaBody, $audioFilename), $audioFilename),
+    'Deleting media removes only its references from Markdown and audio embeds'
+);
+$inlineDescription = Markdown::renderInlineFormatting(
+    '**bold** *italic* ++underlined++ ~~struck~~ # No heading <script>alert(1)</script> [link](https://example.org)'
+);
+check(str_contains($inlineDescription, '<strong>bold</strong>')
+    && str_contains($inlineDescription, '<em>italic</em>')
+    && str_contains($inlineDescription, '<ins>underlined</ins>')
+    && (str_contains($inlineDescription, '<del>struck</del>') || str_contains($inlineDescription, '<s>struck</s>'))
+    && !preg_match('/<h[1-6]\\b/', $inlineDescription)
+    && !str_contains($inlineDescription, '<script>')
+    && !str_contains($inlineDescription, '<a href='),
+    'Blog descriptions render only safe inline formatting without headings or Markdown links');
+
+$pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('test@example.org','hash','active',0,1)");
+$rememberSelector = str_repeat('a', 32);
+$rememberValidator = str_repeat('b', 64);
+$pdo->prepare(
+    'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
+)->execute([1, $rememberSelector, hash('sha256', $rememberValidator), time() + 86400, time()]);
+$_SESSION = [];
+$_COOKIE[RememberMe::COOKIE_NAME] = $rememberSelector . '.' . $rememberValidator;
+RememberMe::restore();
+check(($_SESSION['user_id'] ?? null) === 1, 'A valid remember-me token restores an active user session');
+RememberMe::revokeCurrent();
+check((int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $rememberSelector . "'")->fetchColumn() === 0
+    && !isset($_COOKIE[RememberMe::COOKIE_NAME]),
+    'Logging out revokes the current remember-me token');
+$badRememberSelector = str_repeat('c', 32);
+$pdo->prepare(
+    'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
+)->execute([1, $badRememberSelector, hash('sha256', $rememberValidator), time() + 86400, time()]);
+unset($_SESSION['user_id']);
+$_COOKIE[RememberMe::COOKIE_NAME] = $badRememberSelector . '.' . str_repeat('d', 64);
+RememberMe::restore();
+check(!isset($_SESSION['user_id'])
+    && (int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $badRememberSelector . "'")->fetchColumn() === 0,
+    'An invalid remember-me token is rejected and revoked');
+$_SESSION = ['_2fa_user_id' => 1];
+$twoFactorSelector = str_repeat('e', 32);
+$pdo->prepare(
+    'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
+)->execute([1, $twoFactorSelector, hash('sha256', $rememberValidator), time() + 86400, time()]);
+$_COOKIE[RememberMe::COOKIE_NAME] = $twoFactorSelector . '.' . $rememberValidator;
+RememberMe::restore();
+check(!isset($_SESSION['user_id']) && $_SESSION['_2fa_user_id'] === 1,
+    'Remember-me restoration does not bypass an active two-factor challenge');
+$_SESSION = [];
+unset($_COOKIE[RememberMe::COOKIE_NAME]);
+RememberMe::issue(1);
+$issuedRememberToken = $pdo->query(
+    'SELECT selector,token_hash,expires_at FROM remember_tokens
+     WHERE user_id=1 AND selector NOT IN (?, ?, ?) LIMIT 1'
+);
+$issuedRememberToken->execute([$rememberSelector, $badRememberSelector, $twoFactorSelector]);
+$issuedRememberToken = $issuedRememberToken->fetch();
+check(is_array($issuedRememberToken)
+    && preg_match('/^[a-f0-9]{32}$/', (string)$issuedRememberToken['selector']) === 1
+    && preg_match('/^[a-f0-9]{64}$/', (string)$issuedRememberToken['token_hash']) === 1
+    && (int)$issuedRememberToken['expires_at'] > time() + 29 * 86400,
+    'Remember-me login issues a hashed token with a 30-day expiry');
+$pdo->prepare('DELETE FROM remember_tokens WHERE selector=?')->execute([$issuedRememberToken['selector']]);
+$_SESSION = [];
+$pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Test','test',1)");
+$pdo->exec("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,'A title','a-title','Body','draft',1,1)");
+$pendingFilename = str_repeat('d', 64) . '.png';
+$pdo->prepare(
+    'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
+)->execute([1, $pendingFilename, 'image/png', 100, 1, 1, time()]);
+$pendingMediaId = (int)$pdo->lastInsertId();
+$pendingMediaToken = str_repeat('e', 64);
+$pdo->prepare('INSERT INTO editor_media_uploads(media_id,token,created_at) VALUES(?,?,?)')
+    ->execute([$pendingMediaId, $pendingMediaToken, time()]);
+MediaUploads::attachPendingToPost(1, 1, $pendingMediaToken, [$pendingMediaId], $pdo);
+check(
+    (int)$pdo->query('SELECT COUNT(*) FROM post_media WHERE post_id=1 AND media_id=' . $pendingMediaId)->fetchColumn() === 1
+        && (int)$pdo->query('SELECT COUNT(*) FROM editor_media_uploads WHERE media_id=' . $pendingMediaId)->fetchColumn() === 0,
+    'Verified editor uploads are attached to a post when it is saved'
+);
+$pdo->prepare('DELETE FROM post_media WHERE post_id=? AND media_id=?')->execute([1, $pendingMediaId]);
+$pdo->prepare('DELETE FROM media_assets WHERE id=?')->execute([$pendingMediaId]);
+$unverifiedFilename = str_repeat('f', 64) . '.png';
+$pdo->prepare(
+    'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
+)->execute([1, $unverifiedFilename, 'image/png', 100, 1, 1, time()]);
+$unverifiedId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO editor_media_uploads(media_id,token,created_at) VALUES(?,?,?)')
+    ->execute([$unverifiedId, str_repeat('1', 64), time()]);
+$unverifiedRejected = false;
+try {
+    MediaUploads::attachPendingToPost(1, 1, str_repeat('2', 64), [$unverifiedId], $pdo);
+} catch (MediaUploadException) {
+    $unverifiedRejected = true;
+}
+check(
+    $unverifiedRejected
+        && (int)$pdo->query('SELECT COUNT(*) FROM post_media WHERE media_id=' . $unverifiedId)->fetchColumn() === 0,
+    'Only uploads from the current editor token can be attached to a post'
+);
+$pdo->prepare('DELETE FROM media_assets WHERE id=?')->execute([$unverifiedId]);
+check(unique_post_slug('A title', $pdo, 1) === 'a-title-2', 'Post slugs avoid collisions within a blog');
+check(valid_username('ronny.dev') && !valid_username('bad name'), 'Usernames follow the allowed format');
+$pdo->exec("INSERT INTO user_profiles(user_id,username) VALUES(1,'ronny')");
+check(unique_username('ronny', $pdo) === 'ronny-2', 'Generated usernames avoid collisions');
+
+check(App::validPublicUrl('https://blog.example.org') && !App::validPublicUrl('http://blog.example.org')
+    && !App::validPublicUrl('https://blog.example.org/path') && App::validPublicUrl('http://localhost:8080'),
+    'Public URL allows HTTPS origins and local HTTP, but rejects external HTTP and paths');
+set_setting('public_url', 'https://blog.example.org');
+$GLOBALS['config']['url'] = 'http://localhost:8080';
+check(App::config('url') === 'https://blog.example.org', 'Administrator public URL overrides APP_URL consistently');
+set_setting('public_url', '');
+set_setting('klipy_api_key_encrypted', '');
+check(!Klipy::isConfigured(), 'GIF search stays disabled without a KLIPY API key');
+$encryptedKlipyKey = Security::encrypt('klipy-test-api-key');
+set_setting('klipy_api_key_encrypted', $encryptedKlipyKey);
+check(Klipy::isConfigured()
+    && setting('klipy_api_key_encrypted') !== 'klipy-test-api-key'
+    && Security::decrypt(setting('klipy_api_key_encrypted')) === 'klipy-test-api-key'
+    && Klipy::clientKey() === 'klipy-test-api-key',
+    'Configured KLIPY API keys are encrypted at rest and exposed to the editor client');
+set_setting('klipy_api_key_encrypted', '');
+$originalSetupToken = [array_key_exists('SETUP_TOKEN', $_ENV), $_ENV['SETUP_TOKEN'] ?? null];
+$originalRequestMethod = [array_key_exists('REQUEST_METHOD', $_SERVER), $_SERVER['REQUEST_METHOD'] ?? null];
+$originalPost = $_POST;
+$originalSession = $_SESSION;
+unset($_ENV['SETUP_TOKEN']);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SESSION = [];
+ob_start();
+(new InstallController())->setup();
+$lockedSetupHtml = (string)ob_get_clean();
+check(str_contains($lockedSetupHtml, 'Initial setup is locked')
+    && !str_contains($lockedSetupHtml, 'name="setup_token"'),
+    'Initial administrator setup stays locked when no setup token is configured');
+$_ENV['SETUP_TOKEN'] = str_repeat('a', 64);
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_SESSION = [];
+$setupCsrf = Security::csrf();
+$_POST = [
+    '_csrf' => $setupCsrf,
+    'setup_token' => str_repeat('b', 64),
+    'blog_name' => 'Unclaimed blog',
+    'username' => 'unclaimed',
+    'email' => 'unclaimed@example.org',
+    'password' => 'a-strong-enough-password',
+    'password_confirmation' => 'a-strong-enough-password',
+];
+ob_start();
+(new InstallController())->setup();
+$invalidSetupHtml = (string)ob_get_clean();
+check(str_contains($invalidSetupHtml, 'The setup token is invalid')
+    && (int)$pdo->query('SELECT COUNT(*) FROM users WHERE is_admin=1')->fetchColumn() === 0,
+    'Initial administrator setup rejects an invalid one-time token');
+if ($originalSetupToken[0]) {
+    $_ENV['SETUP_TOKEN'] = $originalSetupToken[1];
+} else {
+    unset($_ENV['SETUP_TOKEN']);
+}
+if ($originalRequestMethod[0]) {
+    $_SERVER['REQUEST_METHOD'] = $originalRequestMethod[1];
+} else {
+    unset($_SERVER['REQUEST_METHOD']);
+}
+$_POST = $originalPost;
+$_SESSION = $originalSession;
+$_GET = [];
+set_setting('mode', 'single');
+$pdo->beginTransaction();
+$pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('other@example.org','hash','active',0,2)");
+$pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(2,'Other blog','other',2)");
+$pdo->exec(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,'Root link test','root-link-test','Body','published',2,2,2)"
+);
+$pdo->exec(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(2,'Other account post','other-account-post','Body','published',2,2,2)"
+);
+set_setting('mode', 'single');
+ob_start();
+(new BlogController())->home();
+$singleUserHome = (string)ob_get_clean();
+check(str_contains($singleUserHome, '<h1>Test</h1>')
+    && str_contains($singleUserHome, 'rel="canonical" href="http://localhost:8080/"')
+    && str_contains($singleUserHome, 'property="og:site_name"')
+    && str_contains($singleUserHome, 'property="og:image" content="http://localhost:8080/assets/default-og.png"')
+    && str_contains($singleUserHome, '"@type":"Blog"')
+    && str_contains($singleUserHome, 'name="robots" content="index,follow"')
+    && str_contains($singleUserHome, 'rel="manifest" href="/manifest.webmanifest?blog=test"')
+    && str_contains($singleUserHome, 'rel="apple-touch-icon" sizes="180x180" href="/assets/app-icon-180.png"')
+    && str_contains($singleUserHome, 'href="/blog/test/root-link-test"')
+    && !str_contains($singleUserHome, 'Other account post'),
+    'Single-user homepage serves the first account blog with public SEO and app metadata');
+$_GET = ['blog' => 'other'];
+ob_start();
+(new BlogController())->manifest();
+$otherBlogManifest = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+check($otherBlogManifest['name'] === 'Other blog'
+    && $otherBlogManifest['start_url'] === '/blog/other'
+    && $otherBlogManifest['display'] === 'standalone'
+    && $otherBlogManifest['icons'][0]['sizes'] === '192x192'
+    && $otherBlogManifest['icons'][1]['sizes'] === '512x512',
+    'Blog-specific web app manifest uses the blog identity and installable icon sizes');
+$_GET = [];
+ob_start();
+(new BlogController())->sitemap();
+$sitemapXml = (string)ob_get_clean();
+ob_start();
+(new BlogController())->robots();
+$robotsTxt = (string)ob_get_clean();
+check(str_contains($sitemapXml, '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')
+    && str_contains($sitemapXml, '<loc>http://localhost:8080/</loc>')
+    && str_contains($sitemapXml, '/blog/test/root-link-test')
+    && str_contains($robotsTxt, 'Sitemap: http://localhost:8080/sitemap.xml'),
+    'Sitemap and robots endpoints expose public blog pages to search engines');
+set_setting('mode', 'multi');
+ob_start();
+(new BlogController())->home();
+$multiUserHome = (string)ob_get_clean();
+check(str_contains($multiUserHome, '<h1>Thoughts. In peace.</h1>')
+    && str_contains($multiUserHome, 'Other account post')
+    && str_contains($multiUserHome, 'href="/blog/other"'),
+    'Multi-user homepage retains the cross-blog post feed and blog paths');
+set_setting('mode', 'single');
+$pdo->rollBack();
+set_setting('mode', 'single');
+$_SESSION = ['user_id' => 1];
+$_SESSION = [];
+$pdo->exec(
+    "INSERT INTO captcha_configuration(id,provider,site_key,secret_encrypted,login_enabled,registration_enabled)
+     VALUES(1,'self_hosted','','',1,1)"
+);
+$challenge = Captcha::challenge('login');
+check(is_array($challenge), 'Self-hosted CAPTCHA generates a login challenge');
+preg_match('/^(\d+) \+ (\d+) = \?$/', (string)$challenge['question'], $operands);
+$_POST = [
+    'captcha_nonce' => $challenge['nonce'],
+    'captcha_answer' => (string)((int)$operands[1] + (int)$operands[2]),
+];
+check(Captcha::verify('login'), 'Self-hosted CAPTCHA accepts a correct answer');
+check(!Captcha::verify('login'), 'Self-hosted CAPTCHA challenge cannot be replayed');
+$capConfiguration = $pdo->prepare(
+    "UPDATE captcha_configuration SET provider='cap',site_key='public-site-key',
+     secret_encrypted=?,login_enabled=1,registration_enabled=1 WHERE id=1"
+);
+$capConfiguration->execute([Security::encrypt('cap-secret')]);
+$pdo->prepare(
+    "INSERT INTO captcha_provider_settings(id,cap_endpoint) VALUES(1,'https://cap.example.test')
+     ON CONFLICT(id) DO UPDATE SET cap_endpoint=excluded.cap_endpoint"
+)->execute();
+check(
+    Captcha::capWidgetEndpoint() === 'https://cap.example.test/public-site-key/'
+        && Captcha::capAssetsBase() === 'https://cap.example.test/assets'
+        && Captcha::capWidgetScriptUrl() === 'https://cap.example.test/assets/widget.js'
+        && in_array('https://cap.example.test', Captcha::contentSecurityPolicy()['script'], true)
+        && in_array("'wasm-unsafe-eval'", Captcha::contentSecurityPolicy()['script'], true)
+        && in_array('https://cap.example.test', Captcha::contentSecurityPolicy()['connect'], true),
+    'Self-hosted Cap generates the widget endpoint and corresponding content security policy'
+);
+check(!Captcha::hasRequiredConfiguration(['provider' => 'none']), 'Under Attack cannot use the no-CAPTCHA provider');
+$pdo->exec(
+    "UPDATE captcha_configuration SET provider='self_hosted',site_key='',secret_encrypted='',
+     login_enabled=1,registration_enabled=1 WHERE id=1"
+);
+$pdo->exec("UPDATE captcha_provider_settings SET cap_endpoint='' WHERE id=1");
+check((int)UnderAttack::configuration()['cookie_hours'] === 24, 'Under Attack verification defaults to a 24-hour cookie');
+check(in_array(24, UnderAttack::COOKIE_HOURS, true), 'Under Attack offers the default cookie duration as a selectable option');
+$pdo->exec('UPDATE under_attack_configuration SET enabled=1 WHERE id=1');
+check(
+    UnderAttack::isActive()
+        && !UnderAttack::isVerified()
+        && !UnderAttack::isExemptPath('/blog/example')
+        && UnderAttack::isExemptPath('/feed.xml')
+        && UnderAttack::isExemptPath('/atom.xml')
+        && UnderAttack::isExemptPath('/manifest.webmanifest')
+        && UnderAttack::isExemptPath('/blog/example/feed.xml')
+        && UnderAttack::isExemptPath('/cron/' . str_repeat('a', 64))
+        && UnderAttack::isExemptPath('/assets/cap-widget-init.js')
+        && !UnderAttack::isExemptPath('/login'),
+    'Under Attack challenges dynamic pages but exempts feeds, app manifests, cron, and static assets'
+);
+$cookieExpiry = time() + 3600;
+$_COOKIE[UnderAttack::COOKIE_NAME] = $cookieExpiry . '.'
+    . hash_hmac('sha256', 'inklet-under-attack:' . $cookieExpiry, (string)App::config('key'));
+check(UnderAttack::isVerified(), 'Valid Under Attack cookie bypasses repeat challenges');
+$_COOKIE[UnderAttack::COOKIE_NAME] .= 'invalid';
+check(!UnderAttack::isVerified(), 'Invalid Under Attack cookies are rejected');
+$_COOKIE = [];
+$pdo->exec('UPDATE under_attack_configuration SET enabled=0 WHERE id=1');
+$_SESSION = ['user_id' => 1];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'title' => 'Designed blog',
+    'description' => 'A customized blog',
+    'show_view_count' => '1',
+    'theme' => 'forest',
+    'accent_color' => '#315b3c',
+    'accent_color_custom' => '0',
+    'background_color' => '#f0f3ec',
+    'background_color_custom' => '0',
+    'text_color' => '#202820',
+    'text_color_custom' => '0',
+];
+$_FILES = [];
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+check(
+    $pdo->query('SELECT theme FROM blogs WHERE id=1')->fetchColumn() === 'forest',
+    'Blog design settings persist a valid theme'
+);
+check(
+    $pdo->query('SELECT accent_color FROM blogs WHERE id=1')->fetchColumn() === null
+        && $pdo->query('SELECT background_color FROM blogs WHERE id=1')->fetchColumn() === null
+        && $pdo->query('SELECT text_color FROM blogs WHERE id=1')->fetchColumn() === null,
+    'Theme palette values are not persisted as custom color overrides'
+);
+check(
+    (int)$pdo->query('SELECT show_view_count FROM blog_view_settings WHERE blog_id=1')->fetchColumn() === 1,
+    'Blog design settings persist public post view counts'
+);
+unset($_POST['show_view_count']);
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+check(
+    (int)$pdo->query('SELECT show_view_count FROM blog_view_settings WHERE blog_id=1')->fetchColumn() === 0,
+    'Unchecking public post view counts disables the public display'
+);
+$_POST['show_view_count'] = '1';
+$_POST['theme'] = 'invalid';
+ob_start();
+(new BlogSettingsController())->settings();
+$invalidDesign = ob_get_clean();
+check(
+    $pdo->query('SELECT theme FROM blogs WHERE id=1')->fetchColumn() === 'forest'
+        && str_contains($invalidDesign, 'Please check the blog title'),
+    'Blog design rejects unsupported theme values'
+);
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'title' => 'Designed blog',
+    'description' => 'A customized blog',
+    'signature' => '',
+    'show_view_count' => '1',
+    'theme' => 'forest',
+    'accent_color' => '#123456',
+    'accent_color_custom' => '1',
+    'background_color' => '#f0f3ec',
+    'background_color_custom' => '0',
+    'text_color' => '#202820',
+    'text_color_custom' => '0',
+];
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+$_POST['theme'] = 'rose';
+$_POST['background_color'] = '#fff5f7';
+$_POST['text_color'] = '#30232a';
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+check($pdo->query('SELECT theme FROM blogs WHERE id=1')->fetchColumn() === 'rose'
+    && $pdo->query('SELECT accent_color FROM blogs WHERE id=1')->fetchColumn() === '#123456'
+    && $pdo->query('SELECT background_color FROM blogs WHERE id=1')->fetchColumn() === null
+    && $pdo->query('SELECT text_color FROM blogs WHERE id=1')->fetchColumn() === null,
+    'Theme changes preserve explicit custom colors but leave other colors on the theme palette');
+$pdo->exec(
+    "UPDATE blogs SET theme='rose',accent_color='#315b3c',background_color='#f0f3ec',text_color='#202820' WHERE id=1"
+);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+ob_start();
+(new BlogSettingsController())->settings();
+$legacyColorSettings = (string)ob_get_clean();
+check(substr_count($legacyColorSettings, 'custom" value="0"') >= 3,
+    'Previously stored theme palette colors are not mistaken for custom overrides');
+$pdo->exec("UPDATE blogs SET theme='forest',accent_color=NULL,background_color=NULL,text_color=NULL WHERE id=1");
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['_csrf' => Security::csrf(), 'body_markdown' => '# Preview' . "\n\n" . '<script>alert(1)</script>'];
+ob_start();
+(new DashboardController())->preview();
+$previewResponse = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+check(
+    str_contains($previewResponse['html'], '<h1>Preview</h1>')
+        && !str_contains($previewResponse['html'], '<script>'),
+    'Live editor preview renders Markdown without executable markup'
+);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+try {
+    ob_start();
+    (new DashboardController())->edit('1');
+    $editorHtml = (string)ob_get_clean();
+} finally {
+    restore_error_handler();
+}
+$hashtagMenuPosition = strpos($editorHtml, 'class="editor-hashtag-options"');
+$mediaMenuPosition = strpos($editorHtml, 'class="editor-media-options"');
+$burgerMenuPosition = strpos($editorHtml, 'class="editor-options"');
+$tagInputPosition = strpos($editorHtml, 'name="tags"');
+$attachmentInputPosition = strpos($editorHtml, 'id="editor-attachments"');
+$saveDraftPosition = strpos($editorHtml, 'id="editor-save-draft"');
+$saveDraftClosePosition = $saveDraftPosition === false ? false : strpos($editorHtml, '</button>', $saveDraftPosition);
+$lastSavedPosition = strpos($editorHtml, 'id="editor-last-saved"');
+$publishPosition = strpos($editorHtml, 'id="editor-publish"');
+$publishMenuPosition = strpos($editorHtml, 'id="editor-publish-menu"');
+$scheduleInputPosition = strpos($editorHtml, 'id="editor-publish-at"');
+$dashboardIconPosition = strpos($editorHtml, 'class="editor-icon editor-dashboard-icon"');
+check(
+    substr_count($editorHtml, 'id="editor-mode-toggle"') === 1
+        && substr_count($editorHtml, 'id="editor-theme-toggle"') === 1
+        && substr_count($editorHtml, 'id="editor-save-draft"') === 1
+        && substr_count($editorHtml, 'id="editor-publish"') === 1
+        && $hashtagMenuPosition !== false
+        && $mediaMenuPosition !== false
+        && $burgerMenuPosition !== false
+        && $tagInputPosition !== false
+        && $attachmentInputPosition !== false
+        && $saveDraftPosition !== false
+        && $saveDraftClosePosition !== false
+        && $lastSavedPosition !== false
+        && $publishPosition !== false
+        && $publishMenuPosition !== false
+        && $scheduleInputPosition !== false
+        && $dashboardIconPosition !== false
+        && $hashtagMenuPosition < $burgerMenuPosition
+        && $mediaMenuPosition < $burgerMenuPosition
+        && $tagInputPosition < $burgerMenuPosition
+        && $attachmentInputPosition < $burgerMenuPosition
+        && $saveDraftPosition > $burgerMenuPosition
+        && $lastSavedPosition > $saveDraftPosition
+        && $lastSavedPosition < $saveDraftClosePosition
+        && $publishPosition > $saveDraftPosition
+        && $publishMenuPosition > $publishPosition
+        && $scheduleInputPosition > $publishMenuPosition
+        && $dashboardIconPosition > $publishPosition
+        && !str_contains(substr($editorHtml, $burgerMenuPosition), 'name="tags"')
+        && !str_contains(substr($editorHtml, $burgerMenuPosition), 'name="attachments[]"')
+        && !str_contains(substr($editorHtml, $burgerMenuPosition), 'name="remove_media[]"')
+        && preg_match('/Last saved: \d{2}\.\d{2}\.\d{4} \d{2}:\d{2}/', $editorHtml) === 1
+        && str_contains($editorHtml, 'aria-label="Save as draft"')
+        && str_contains($editorHtml, 'aria-label="Publish options"')
+        && str_contains($editorHtml, 'type="datetime-local"')
+        && str_contains($editorHtml, 'pre{background:#242827;color:#f1f1f1}')
+        && str_contains($editorHtml, 'position:fixed;top:50%;right:auto;left:50%')
+        && str_contains($editorHtml, 'name="action" value="published"')
+        && str_contains($editorHtml, 'name="action" value="schedule"')
+        && str_contains($editorHtml, 'aria-label="Back to dashboard"')
+        && str_contains($editorHtml, 'aria-pressed="false" aria-controls="preview-panel"')
+        && str_contains($editorHtml, 'name="title" value="A title"')
+        && str_contains($editorHtml, 'name="body_markdown"')
+        && str_contains($editorHtml, 'aria-label="Post in Markdown" required autofocus'),
+    'Existing-post editor renders preview toggle without layout warnings'
+);
+
+$GLOBALS['config']['url'] = 'https://inklet.example';
+$globalLogo = str_repeat('c', 64) . '.png';
+$globalOgImage = str_repeat('d', 64) . '.png';
+$blogFavicon = str_repeat('e', 64) . '.png';
+$blogOgImage = str_repeat('f', 64) . '.png';
+$pdo->prepare(
+    'INSERT INTO site_assets(kind,filename,mime_type,size_bytes,width,height,updated_at) VALUES(?,?,?,?,?,?,?)'
+)->execute(['logo', $globalLogo, 'image/png', 100, 100, 100, time()]);
+$pdo->prepare(
+    'INSERT INTO site_assets(kind,filename,mime_type,size_bytes,width,height,updated_at) VALUES(?,?,?,?,?,?,?)'
+)->execute(['og_image', $globalOgImage, 'image/png', 100, 100, 100, time()]);
+$pdo->prepare(
+    'INSERT INTO upload_metadata(blog_id,kind,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?,?)'
+)->execute([1, 'favicon', $blogFavicon, 'image/png', 100, 100, 100, time()]);
+$pdo->prepare(
+    'INSERT INTO upload_metadata(blog_id,kind,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?,?)'
+)->execute([1, 'og_image', $blogOgImage, 'image/png', 100, 100, 100, time()]);
+$pdo->exec('UPDATE users SET is_admin=1 WHERE id=1');
+$_SESSION = ['user_id' => 1];
+ob_start();
+(new AdminController())->index();
+$adminHtml = (string)ob_get_clean();
+check(
+    str_contains($adminHtml, 'src="/media/' . $globalLogo . '"')
+        && str_contains($adminHtml, 'href="/assets/favicon.svg"'),
+    'Administrator global logo and default favicon render'
+);
+
+set_setting('mode', 'single');
+set_setting('registration_enabled', '1');
+$_SESSION = [];
+$_SERVER['REQUEST_METHOD'] = 'GET';
+http_response_code(200);
+ob_start();
+(new AuthController())->register();
+$disabledRegistration = (string)ob_get_clean();
+check(http_response_code() === 403 && !str_contains($disabledRegistration, '<form'),
+    'Single-user mode blocks the registration page even with the registration flag enabled');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+http_response_code(200);
+ob_start();
+(new AuthController())->register();
+ob_end_clean();
+check(http_response_code() === 403, 'Disabled registration rejects POST before validating form or CAPTCHA');
+set_setting('mode', 'multi');
+set_setting('registration_enabled', '0');
+$_SERVER['REQUEST_METHOD'] = 'GET';
+http_response_code(200);
+ob_start();
+(new AuthController())->register();
+ob_end_clean();
+check(http_response_code() === 403, 'Multi-user mode also requires registration to be enabled');
+set_setting('registration_enabled', '1');
+http_response_code(200);
+ob_start();
+(new AuthController())->register();
+$enabledRegistration = (string)ob_get_clean();
+check(http_response_code() === 200 && str_contains($enabledRegistration, 'href="/register"')
+    && str_contains($enabledRegistration, '<form'), 'Enabled multi-user registration is accessible and linked');
+set_setting('mode', 'single');
+ob_start();
+\Inklet\Core\View::render('login', ['captcha' => []]);
+$loginHtml = (string)ob_get_clean();
+check(!str_contains($loginHtml, 'href="/register"'), 'Registration link is hidden when registration is disabled');
+set_setting('registration_enabled', '0');
+$_SESSION = ['user_id' => 1];
+for ($i = 1; $i <= 21; $i++) {
+    $pdo->prepare("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,?,?,?,'draft',?,?)")
+        ->execute(['Pagination ' . $i, 'pagination-' . $i, 'Body', $i + 10, $i + 10]);
+}
+$_GET = ['page' => '2'];
+ob_start();
+(new DashboardController())->index();
+$secondPage = (string)ob_get_clean();
+check(str_contains($secondPage, 'Seite 2 von 3') && str_contains($secondPage, 'Pagination 11')
+    && !str_contains($secondPage, '<strong>Pagination 21</strong>')
+    && str_contains($secondPage, 'href="/dashboard?page=3"')
+    && str_contains($secondPage, '<div class="dashboard-post-controls">')
+    && str_contains($secondPage, 'id="bulk-delete-form"')
+    && str_contains($secondPage, 'class="dashboard-bulk-delete" hidden')
+    && str_contains($secondPage, 'aria-label="Delete selected posts"')
+    && str_contains($secondPage, 'form="bulk-delete-form"')
+    && str_contains($secondPage, 'viewBox="0 0 640 640"'),
+    'Dashboard paginates posts and renders aligned filters with the bulk-delete icon');
+$_GET = ['page' => '999'];
+ob_start();
+(new DashboardController())->index();
+$lastPage = (string)ob_get_clean();
+check(str_contains($lastPage, 'Seite 3 von 3')
+    && str_contains($lastPage, '<strong class="post-card__title">Pagination 1</strong>')
+    && !str_contains($lastPage, 'href="/dashboard?page=4"'), 'Out-of-range dashboard page is clamped to the last page');
+$_GET = ['page' => '-1'];
+ob_start();
+(new DashboardController())->index();
+$firstPage = (string)ob_get_clean();
+check(str_contains($firstPage, 'Seite 1 von 3')
+    && str_contains($firstPage, '<strong class="post-card__title">Pagination 21</strong>'),
+    'Invalid dashboard page falls back to the first page');
+$pdo->prepare(
+    'INSERT INTO post_view_counts(post_id,view_count) SELECT id,? FROM posts WHERE slug=?'
+)->execute([100, 'pagination-1']);
+$pdo->prepare(
+    'INSERT INTO post_view_counts(post_id,view_count) SELECT id,? FROM posts WHERE slug=?'
+)->execute([50, 'pagination-2']);
+$_GET = ['filter' => 'draft'];
+ob_start();
+(new DashboardController())->index();
+$draftPosts = (string)ob_get_clean();
+check(str_contains($draftPosts, 'Pagination 21') && !str_contains($draftPosts, 'Public page'),
+    'Dashboard draft filter excludes published posts');
+$_GET = ['filter' => 'views'];
+ob_start();
+(new DashboardController())->index();
+$viewSortedPosts = (string)ob_get_clean();
+check(strpos($viewSortedPosts, 'Pagination 1') < strpos($viewSortedPosts, 'Pagination 2')
+    && str_contains($viewSortedPosts, 'href="/dashboard?page=2&amp;filter=views"'),
+    'Dashboard views filter sorts by view count and preserves its filter while paging');
+$pdo->exec("DELETE FROM posts WHERE slug LIKE 'pagination-%'");
+$_GET = [];
+
+ob_start();
+(new BlogController())->blog('test');
+$emptyBlog = (string)ob_get_clean();
+check(!str_contains($emptyBlog, 'aria-label="Beitragsseiten"') && !str_contains($emptyBlog, 'A title</a>'),
+    'Empty blog hides pagination and unpublished posts');
+$insertBlogPost = $pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,?,?,?,'published',1,1,1)"
+);
+for ($i = 1; $i <= 101; $i++) {
+    $insertBlogPost->execute(['Public page ' . $i, 'public-page-' . $i, 'Body']);
+}
+$_GET = ['page' => '2'];
+ob_start();
+(new BlogController())->blog('test');
+$secondBlogPage = (string)ob_get_clean();
+check(substr_count($secondBlogPage, '<article>') === 10
+    && str_contains($secondBlogPage, 'Seite 2 von 11')
+    && str_contains($secondBlogPage, 'Public page 91</a>') && str_contains($secondBlogPage, 'Public page 82</a>')
+    && !str_contains($secondBlogPage, 'Public page 92</a>') && !str_contains($secondBlogPage, 'A title</a>')
+    && str_contains($secondBlogPage, 'href="/?page=1"')
+    && str_contains($secondBlogPage, 'href="/?page=3"')
+    && str_contains($secondBlogPage, 'rel="canonical" href="https://inklet.example/?page=2"'),
+    'Blog paginates only published posts, orders ties consistently and exposes a page-specific canonical URL');
+$_GET = ['page' => '999'];
+ob_start();
+(new BlogController())->blog('test');
+$lastBlogPage = (string)ob_get_clean();
+check(str_contains($lastBlogPage, 'Seite 11 von 11') && str_contains($lastBlogPage, 'Public page 1</a>')
+    && !str_contains($lastBlogPage, 'href="/?page=12"'),
+    'Blog reaches posts beyond the former 100-post limit and clamps an excessive page');
+$_GET = ['page' => '-1'];
+ob_start();
+(new BlogController())->blog('test');
+$firstBlogPage = (string)ob_get_clean();
+check(str_contains($firstBlogPage, 'Seite 1 von 11') && str_contains($firstBlogPage, 'Public page 101</a>')
+    && !str_contains($firstBlogPage, 'href="/?page=0"')
+    && str_contains($firstBlogPage, 'rel="canonical" href="https://inklet.example/"'),
+    'Invalid blog page falls back to the first page with its canonical URL');
+$_GET = ['filter' => 'published'];
+ob_start();
+(new DashboardController())->index();
+$publishedPosts = (string)ob_get_clean();
+check(str_contains($publishedPosts, 'Public page 101') && !str_contains($publishedPosts, 'A title</strong>'),
+    'Dashboard published filter excludes drafts');
+$pdo->exec("DELETE FROM posts WHERE slug LIKE 'public-page-%'");
+$_GET = [];
+
+$_POST = [];
+$pdo->exec(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,'Post views','post-views','Body','published',1,1,1)"
+);
+$pdo->prepare('UPDATE blog_view_settings SET show_view_count=? WHERE blog_id=?')->execute([1, 1]);
+$_GET = [];
+ob_start();
+(new BlogController())->blogPost('test', 'post-views');
+$firstPostViewHtml = (string)ob_get_clean();
+check(str_contains($firstPostViewHtml, '01.01.1970 · 1 view · <a')
+    && (int)$pdo->query("SELECT view_count FROM post_view_counts WHERE post_id=(SELECT id FROM posts WHERE slug='post-views')")->fetchColumn() === 1,
+    'Public post view is counted and displayed after its publication date when enabled');
+ob_start();
+(new BlogController())->blogPost('test', 'post-views');
+$secondPostViewHtml = (string)ob_get_clean();
+check(str_contains($secondPostViewHtml, '01.01.1970 · 2 views · <a')
+    && (int)$pdo->query("SELECT view_count FROM post_view_counts WHERE post_id=(SELECT id FROM posts WHERE slug='post-views')")->fetchColumn() === 2,
+    'Repeated public post views increment the displayed count');
+$pdo->prepare('UPDATE blog_view_settings SET show_view_count=? WHERE blog_id=?')->execute([0, 1]);
+ob_start();
+(new BlogController())->blogPost('test', 'post-views');
+$hiddenPostViewHtml = (string)ob_get_clean();
+check(!str_contains($hiddenPostViewHtml, '3 views')
+    && (int)$pdo->query("SELECT view_count FROM post_view_counts WHERE post_id=(SELECT id FROM posts WHERE slug='post-views')")->fetchColumn() === 3,
+    'Disabling public post views hides the count while tracking continues');
+ob_start();
+(new DashboardController())->index();
+$dashboardViewsHtml = (string)ob_get_clean();
+check(str_contains($dashboardViewsHtml, '3 views'),
+    'Dashboard displays post views independently of the public display setting');
+$pdo->exec("DELETE FROM posts WHERE slug='post-views'");
+
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at)
+     VALUES(1,?,?,'Body','draft',1,1)"
+)->execute(['Bulk delete one', 'bulk-delete-one']);
+$firstBulkId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at)
+     VALUES(1,?,?,'Body','draft',1,1)"
+)->execute(['Bulk delete two', 'bulk-delete-two']);
+$secondBulkId = (int)$pdo->lastInsertId();
+$bulkMediaFilename = str_repeat('a', 64) . '.png';
+$pdo->prepare(
+    'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
+)->execute([1, $bulkMediaFilename, 'image/png', 100, 1, 1, time()]);
+$bulkMediaId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO post_media(post_id,media_id,position) VALUES(?,?,?)')
+    ->execute([$firstBulkId, $bulkMediaId, 0]);
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'post_ids' => [$firstBulkId, 999999],
+    'return_filter' => 'views',
+];
+ob_start();
+(new DashboardController())->deleteSelected();
+ob_end_clean();
+check((int)$pdo->query("SELECT COUNT(*) FROM posts WHERE slug LIKE 'bulk-delete-%'")->fetchColumn() === 2,
+    'Bulk delete rejects selections containing posts outside the account');
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'post_ids' => [$firstBulkId, $secondBulkId],
+    'return_filter' => 'views',
+];
+ob_start();
+(new DashboardController())->deleteSelected();
+ob_end_clean();
+check((int)$pdo->query("SELECT COUNT(*) FROM posts WHERE slug LIKE 'bulk-delete-%'")->fetchColumn() === 0
+    && (int)$pdo->query('SELECT COUNT(*) FROM media_assets WHERE id=' . $bulkMediaId)->fetchColumn() === 0,
+    'Bulk delete removes selected posts and unreferenced media records');
+
+$previousDescription = $pdo->query('SELECT description FROM blogs WHERE id=1')->fetchColumn();
+$pdo->prepare('UPDATE blogs SET description=? WHERE id=?')->execute([
+    '**bold** *italic* ++underlined++ ~~struck~~ # Description heading '
+        . '@herrstoeckchen@mastodon.social @evapunkt.bsky.social [post=editor-test]',
+    1,
+]);
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,'Editor test post','editor-test','Body','published',1,1,1)"
+)->execute();
+ob_start();
+(new BlogController())->blog('test');
+$formattedBlog = (string)ob_get_clean();
+check(str_contains($formattedBlog, '<strong>bold</strong>')
+    && str_contains($formattedBlog, '<a href="/" class="site-brand">')
+    && str_contains($formattedBlog, '<em>italic</em>')
+    && str_contains($formattedBlog, '<ins>underlined</ins>')
+    && str_contains($formattedBlog, '<del>struck</del>')
+    && !str_contains($formattedBlog, '<h2>Description heading</h2>')
+    && str_contains($formattedBlog, '<a href="https://mastodon.social/@herrstoeckchen" rel="me" target="_blank">@herrstoeckchen</a>')
+    && str_contains($formattedBlog, '<a href="https://bsky.app/profile/evapunkt.bsky.social" target="_blank">@evapunkt.bsky.social</a>')
+    && str_contains($formattedBlog, '<a href="https://inklet.example/blog/test/editor-test">Editor test post</a>')
+    && !str_contains($formattedBlog, '<a href="https://inklet.example/blog/test/editor-test" target="_blank"'),
+    'Blog description formats inline Markdown and links Mastodon, Bluesky, and local post placeholders');
+$pdo->exec("DELETE FROM posts WHERE slug='editor-test'");
+$pdo->prepare('UPDATE blogs SET description=? WHERE id=?')->execute([$previousDescription, 1]);
+
+$cronToken = Maintenance::token();
+check(strlen($cronToken) === 64 && Maintenance::token() === $cronToken
+    && str_contains($adminHtml, '/cron/' . $cronToken), 'Admin displays a stable randomly generated cron URL');
+$cron = new MaintenanceController();
+http_response_code(200);
+ob_start();
+$cron->run(str_repeat('0', 64));
+ob_end_clean();
+check(http_response_code() === 404 && (int)$pdo->query('SELECT COUNT(*) FROM maintenance_calls')->fetchColumn() === 0,
+    'Invalid cron credentials cannot run maintenance or create logs');
+$originalBasePath = App::$basePath;
+$testBasePath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'inklet-maintenance-' . bin2hex(random_bytes(8));
+mkdir($testBasePath);
+mkdir($testBasePath . DIRECTORY_SEPARATOR . 'storage');
+App::boot($testBasePath);
+$lockPath = $testBasePath . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'maintenance.lock';
+http_response_code(200);
+ob_start();
+$cron->run($cronToken);
+$cronResult = (string)ob_get_clean();
+check(http_response_code() === 200 && str_contains($cronResult, 'maintenance complete')
+    && $pdo->query("SELECT value FROM maintenance_state WHERE key='last_run_at'")->fetchColumn() !== false,
+    'Authenticated cron call runs maintenance');
+$lock = fopen($lockPath, 'c');
+flock($lock, LOCK_EX);
+http_response_code(200);
+ob_start();
+$cron->run($cronToken);
+ob_end_clean();
+flock($lock, LOCK_UN);
+fclose($lock);
+check(http_response_code() === 500 && $pdo->query('SELECT status FROM maintenance_calls ORDER BY id DESC LIMIT 1')->fetchColumn() === 'error',
+    'Concurrent maintenance fails explicitly and is logged');
+for ($i = 0; $i < 4; $i++) Maintenance::log('success', $i);
+check((int)$pdo->query('SELECT COUNT(*) FROM maintenance_calls')->fetchColumn() === 5
+    && (int)$pdo->query('SELECT mastodon_sent FROM maintenance_calls ORDER BY id DESC LIMIT 1')->fetchColumn() === 3,
+    'Only the last five authenticated cron calls are retained');
+unlink($lockPath);
+rmdir($testBasePath . DIRECTORY_SEPARATOR . 'storage');
+rmdir($testBasePath);
+App::boot($originalBasePath);
+http_response_code(200);
+$_SESSION = ['user_id' => 1];
+ob_start();
+(new AdminController())->index();
+$cronAdminHtml = (string)ob_get_clean();
+check(str_contains($cronAdminHtml, '/cron/' . $cronToken)
+    && substr_count($cronAdminHtml, 'Successful; Mastodon posts sent:') === 4
+    && str_contains($cronAdminHtml, 'Fehlgeschlagen; Details im Serverlog'),
+    'Admin general settings display the cron URL and the last five results');
+$adminController = new AdminController();
+$_SERVER['REQUEST_METHOD'] = 'GET';
+ob_start();
+$adminController->testCaptcha();
+$captchaTestHtml = (string)ob_get_clean();
+preg_match('/Security question: (\d+) \+ (\d+) = \?/', $captchaTestHtml, $captchaOperands);
+$captchaTestState = $_SESSION['_captcha_challenges']['admin_test'] ?? [];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'captcha_nonce' => $captchaTestState['nonce'] ?? '',
+    'captcha_answer' => (string)((int)($captchaOperands[1] ?? 0) + (int)($captchaOperands[2] ?? 0)),
+];
+ob_start();
+$adminController->testCaptcha();
+$captchaTestResult = (string)ob_get_clean();
+check(
+    str_contains($captchaTestHtml, 'Security question:')
+        && str_contains($captchaTestResult, 'The server-side CAPTCHA check was successful.'),
+    'Administrator CAPTCHA test page validates a self-hosted challenge'
+);
+ob_start();
+(new BlogController())->blog('test');
+$blogHtml = (string)ob_get_clean();
+check(
+    str_contains($blogHtml, 'href="/media/' . $blogFavicon . '"')
+        && str_contains($blogHtml, 'property="og:image" content="https://inklet.example/media/' . $blogOgImage . '"'),
+    'Blog-specific favicon and Open-Graph image override the global defaults'
+);
+$_GET = ['blog' => 'test'];
+ob_start();
+(new BlogController())->manifest();
+$testBlogManifest = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+$_GET = [];
+check($testBlogManifest['icons'][0]['src'] === '/media/' . $blogFavicon,
+    'Blog-specific favicon is included in its installable app manifest');
+$ogPostImage = str_repeat('9', 64) . '.webp';
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,'Article preview','article-preview',?,'published',?,?,?)"
+)->execute(['![Article image](/media/' . $ogPostImage . ')', time(), time(), time()]);
+ob_start();
+(new BlogController())->blogPost('test', 'article-preview');
+$articlePreviewHtml = (string)ob_get_clean();
+check(str_contains($articlePreviewHtml, 'property="og:type" content="article"')
+    && str_contains($articlePreviewHtml, 'property="og:image" content="https://inklet.example/media/' . $ogPostImage . '"')
+    && str_contains($articlePreviewHtml, 'property="og:image:type" content="image/webp"')
+    && str_contains($articlePreviewHtml, 'property="og:image:alt" content="Article image"')
+    && str_contains($articlePreviewHtml, '"@type":"BlogPosting"')
+    && str_contains($articlePreviewHtml, 'name="twitter:card" content="summary_large_image"'),
+    'Article social previews use the post image, alt text, and structured article metadata');
+$pdo->exec("DELETE FROM posts WHERE slug='article-preview'");
+
+$pdo->prepare(
+    'INSERT INTO mastodon_accounts(user_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?)'
+)->execute([1, 'https://social.example', 'first@social.example', Security::encrypt('test-token'), '{title} {url}', 1, time(), time()]);
+$pdo->prepare(
+    'INSERT INTO mastodon_accounts(user_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?)'
+)->execute([1, 'https://elsewhere.example', 'second@elsewhere.example', Security::encrypt('second-token'), '{title}', 1, time(), time()]);
+$pdo->exec("UPDATE posts SET status='published',published_at=1 WHERE id=1");
+check(MastodonOutbox::queuePublishedPost(1), 'Auto-publishing queues newly published posts');
+check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=1')->fetchColumn() === 2, 'Auto-publishing queues one job for each linked account');
+check(!MastodonOutbox::queuePublishedPost(1), 'Outbox prevents duplicate publish jobs per account');
+$pdo->exec("UPDATE mastodon_account_outbox SET status='failed',attempts=5 WHERE post_id=1 AND account_id=1");
+check(MastodonOutbox::enqueue(1, 1), 'Failed Mastodon jobs can be manually retried');
+check($pdo->query('SELECT status FROM mastodon_account_outbox WHERE post_id=1 AND account_id=1')->fetchColumn() === 'pending', 'Mastodon retries reset the account outbox state');
+$pdo->exec("UPDATE mastodon_accounts SET instance_url='https://127.0.0.1'");
+check(
+    $pdo->query('SELECT instance_url FROM mastodon_accounts WHERE id=1')->fetchColumn() === 'https://127.0.0.1',
+    'Outbox test account is configured with a rejected loopback address'
+);
+check(MastodonOutbox::processAvailable(1) === 0, 'Outbox worker does not report rejected remote requests as sent');
+check(
+    (int)$pdo->query("SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=1 AND status='retry'")->fetchColumn() === 1,
+    'Outbox worker schedules failed account requests for retry'
+);
+ob_start();
+(new DashboardController())->index();
+$dashboardHtml = (string)ob_get_clean();
+$lastError = $pdo->query("SELECT last_error FROM mastodon_account_outbox WHERE post_id=1 AND status='retry'")->fetchColumn();
+check(str_contains($dashboardHtml, '@first@social.example') && str_contains($dashboardHtml, '@second@elsewhere.example')
+    && str_contains($dashboardHtml, 'retry') && str_contains($dashboardHtml, 'pending')
+    && is_string($lastError) && $lastError !== '' && str_contains($dashboardHtml, Security::e($lastError))
+    && !str_contains($dashboardHtml, 'Send now to Mastodon'),
+    'Dashboard shows each account, queued state and delivery error without a duplicate send button');
+$pdo->exec("UPDATE mastodon_account_outbox SET status='failed' WHERE post_id=1 AND account_id=1");
+$pdo->exec("UPDATE mastodon_account_outbox SET status='sent' WHERE post_id=1 AND account_id=2");
+ob_start();
+(new DashboardController())->index();
+$dashboardHtml = (string)ob_get_clean();
+check(str_contains($dashboardHtml, 'failed') && str_contains($dashboardHtml, 'sent')
+    && str_contains($dashboardHtml, 'Send now to Mastodon')
+    && !MastodonOutbox::enqueue(1, 2) && MastodonOutbox::enqueue(1, 1),
+    'Only failed jobs are requeued when another account has already published');
+$scheduledNow = time();
+$dueScheduledAt = $scheduledNow - 120;
+$insertScheduledPost = $pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,?,?,'Scheduled body','draft',?,?,?)"
+);
+$insertScheduledPost->execute(['Scheduled first publish', 'scheduled-first-publish', $scheduledNow, $scheduledNow, null]);
+$firstScheduledPostId = (int)$pdo->lastInsertId();
+$insertScheduledPost->execute([
+    'Scheduled republish',
+    'scheduled-republish',
+    $scheduledNow,
+    $scheduledNow,
+    $scheduledNow - 86400,
+]);
+$republishedScheduledPostId = (int)$pdo->lastInsertId();
+$insertScheduledPost->execute(['Future scheduled post', 'future-scheduled-post', $scheduledNow, $scheduledNow, null]);
+$futureScheduledPostId = (int)$pdo->lastInsertId();
+$insertScheduledPost->execute(['Editor scheduled post', 'editor-scheduled-post', $scheduledNow, $scheduledNow, null]);
+$editorScheduledPostId = (int)$pdo->lastInsertId();
+$editorScheduleInput = gmdate('Y-m-d\TH:i', $scheduledNow + 3600);
+$editorScheduleExpected = \DateTimeImmutable::createFromFormat(
+    '!Y-m-d\TH:i',
+    $editorScheduleInput,
+    new \DateTimeZone('UTC')
+)->getTimestamp();
+$_SESSION = ['user_id' => 1];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'editor_token' => str_repeat('b', 64),
+    'editor_media_ids' => '',
+    'editor_media_data' => '[]',
+    'title' => 'Editor scheduled post',
+    'body_markdown' => 'Scheduled from the editor',
+    'excerpt' => '',
+    'tags' => '',
+    'action' => 'schedule',
+    'publish_at' => $editorScheduleInput,
+    'publish_timezone' => 'UTC',
+];
+$_FILES = [];
+(new DashboardController())->edit((string)$editorScheduledPostId);
+check($pdo->query('SELECT status FROM posts WHERE id=' . $editorScheduledPostId)->fetchColumn() === 'draft'
+    && (int)$pdo->query('SELECT scheduled_at FROM post_schedules WHERE post_id=' . $editorScheduledPostId)->fetchColumn() === $editorScheduleExpected,
+    'The editor stores future publication times without publishing posts early');
+$pastScheduleInput = gmdate('Y-m-d\TH:i', time() - 3600);
+$_POST['publish_at'] = $pastScheduleInput;
+ob_start();
+(new DashboardController())->edit((string)$editorScheduledPostId);
+$invalidScheduleHtml = (string)ob_get_clean();
+check(str_contains($invalidScheduleHtml, 'The scheduled time must be in the future.')
+    && (int)$pdo->query('SELECT scheduled_at FROM post_schedules WHERE post_id=' . $editorScheduledPostId)->fetchColumn() === $editorScheduleExpected,
+    'The server rejects past schedule times without changing an existing schedule');
+$insertSchedule = $pdo->prepare('INSERT INTO post_schedules(post_id,scheduled_at,created_at) VALUES(?,?,?)');
+$insertSchedule->execute([$firstScheduledPostId, $dueScheduledAt, $scheduledNow]);
+$insertSchedule->execute([$republishedScheduledPostId, $dueScheduledAt, $scheduledNow]);
+$insertSchedule->execute([$futureScheduledPostId, $scheduledNow + 3600, $scheduledNow]);
+check(PostScheduler::publishDue($scheduledNow, 10) === 2
+    && $pdo->query('SELECT status FROM posts WHERE id=' . $firstScheduledPostId)->fetchColumn() === 'published'
+    && (int)$pdo->query('SELECT published_at FROM posts WHERE id=' . $firstScheduledPostId)->fetchColumn() === $dueScheduledAt
+    && (int)$pdo->query('SELECT COUNT(*) FROM post_schedules WHERE post_id=' . $firstScheduledPostId)->fetchColumn() === 0
+    && (int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=' . $firstScheduledPostId)->fetchColumn() === 2,
+    'Due scheduled posts are published and first publications enter the Mastodon outbox');
+check($pdo->query('SELECT status FROM posts WHERE id=' . $republishedScheduledPostId)->fetchColumn() === 'published'
+    && (int)$pdo->query('SELECT published_at FROM posts WHERE id=' . $republishedScheduledPostId)->fetchColumn() === $scheduledNow - 86400
+    && (int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=' . $republishedScheduledPostId)->fetchColumn() === 0
+    && $pdo->query('SELECT status FROM posts WHERE id=' . $futureScheduledPostId)->fetchColumn() === 'draft',
+    'Scheduled republishes do not requeue Mastodon and future posts remain drafts');
+$insertScheduledPost->execute([
+    'Manual republish',
+    'manual-republish',
+    $scheduledNow,
+    $scheduledNow,
+    $scheduledNow - 86400,
+]);
+$manualRepublishPostId = (int)$pdo->lastInsertId();
+$_SESSION = ['user_id' => 1];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'editor_token' => str_repeat('a', 64),
+    'editor_media_ids' => '',
+    'editor_media_data' => '[]',
+    'title' => 'Manual republish',
+    'body_markdown' => 'Republished body',
+    'excerpt' => '',
+    'tags' => '',
+    'action' => 'published',
+];
+$_FILES = [];
+(new DashboardController())->edit((string)$manualRepublishPostId);
+check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=' . $manualRepublishPostId)->fetchColumn() === 0,
+    'Manually republishing an existing post does not queue a duplicate Mastodon publication');
+check(Mastodon::normalizeInstance('https://social.example/') === 'https://social.example', 'Mastodon instance URLs are normalized');
+$resolveMethod = new ReflectionMethod(Mastodon::class, 'pinnedResolution');
+check(
+    $resolveMethod->invoke(null, 'social.example', ['1.1.1.1', '8.8.8.8', '2001:4860:4860::8888'])
+        === 'social.example:443:1.1.1.1,8.8.8.8,[2001:4860:4860::8888]',
+    'Mastodon pins all validated IPv4 and IPv6 addresses in one cURL resolve entry'
+);
+check(
+    str_contains(Mastodon::authorizationUrl('https://social.example', 'app-id', 'https://inklet.example/callback', 'csrf-state'), 'state=csrf-state'),
+    'Mastodon OAuth authorization URL carries its CSRF state'
+);
+try {
+    Mastodon::normalizeInstance('http://social.example');
+    check(false, 'Mastodon connections require HTTPS');
+} catch (RuntimeException) {
+    check(true, 'Mastodon connections require HTTPS');
+}
+check(
+    Mastodon::renderStatus('New post: {title} ({url})', 'Hello', 'https://example.test/hello')
+        === 'New post: Hello (https://example.test/hello)',
+    'Mastodon post templates render supported placeholders'
+);
+
+$testDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'inklet-transfer-' . bin2hex(random_bytes(8));
+if (!mkdir($testDirectory, 0700) || !mkdir($testDirectory . DIRECTORY_SEPARATOR . 'storage', 0700)
+    || !mkdir($testDirectory . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'uploads', 0700)) {
+    throw new RuntimeException('Unable to prepare transfer test directory');
+}
+$testUploads = $testDirectory . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'uploads';
+$testFiles = [];
+$testMediaFiles = [];
+try {
+    App::boot($testDirectory);
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII=', true);
+    $imageName = str_repeat('a', 64) . '.png';
+    file_put_contents($testUploads . DIRECTORY_SEPARATOR . $imageName, $png);
+    $testMediaFiles[] = $imageName;
+    $pdo->prepare('INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)')
+        ->execute([1, $imageName, 'image/png', strlen($png), 1, 1, 1]);
+    $mediaId = (int)$pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO post_media(post_id,media_id,position) VALUES(?,?,?)')->execute([1, $mediaId, 0]);
+    $externalName = str_repeat('b', 64) . '.png';
+    $pdo->prepare('UPDATE posts SET body_markdown=? WHERE id=1')->execute([
+        '![img](https://old.example/media/' . $imageName . ') ![external](https://external.example/media/' . $externalName . ')',
+    ]);
+    $pdo->exec("INSERT INTO tags(blog_id,name,slug) VALUES(1,'Tag','tag')");
+    $pdo->exec('INSERT INTO post_tags(post_id,tag_id) VALUES(1,1)');
+    $export = PostTransfer::export($pdo, 1);
+    $exportedPosts = json_decode($export, true, 64, JSON_THROW_ON_ERROR)['posts'];
+    $exportPath = $testDirectory . DIRECTORY_SEPARATOR . 'export.json';
+    file_put_contents($exportPath, $export);
+    $testFiles[] = $exportPath;
+    $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('transfer@example.org','hash','active',0,1)");
+    $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(2,'Transfer','transfer',1)");
+    $result = PostTransfer::import($pdo, 2, $exportPath, 'inklet');
+    $again = PostTransfer::import($pdo, 2, $exportPath, 'inklet');
+    $importedPostQuery = $pdo->prepare(
+        'SELECT p.* FROM posts p JOIN imported_post_sources s ON s.post_id=p.id
+         WHERE s.blog_id=? AND s.source_hash=?'
+    );
+    $importedPostQuery->execute([2, $exportedPosts[0]['source']]);
+    $importedPost = $importedPostQuery->fetch(PDO::FETCH_ASSOC);
+    $importedMediaQuery = $pdo->prepare(
+        'SELECT m.filename FROM post_media pm JOIN media_assets m ON m.id=pm.media_id WHERE pm.post_id=?'
+    );
+    $importedMediaQuery->execute([(int)$importedPost['id']]);
+    $importedMedia = $importedMediaQuery->fetchColumn();
+    if (is_string($importedMedia)) $testMediaFiles[] = $importedMedia;
+    $expectedImportCount = count($exportedPosts);
+    check($result === ['imported' => $expectedImportCount, 'skipped' => 0]
+        && $again === ['imported' => 0, 'skipped' => $expectedImportCount],
+        'Inklet import skips already-imported posts');
+    check(is_string($importedMedia) && $importedMedia !== $imageName,
+        'Inklet import assigns a new name to media');
+    check(str_contains($importedPost['body_markdown'], '/media/' . $importedMedia)
+        && !str_contains($importedPost['body_markdown'], 'old.example')
+        && str_contains($importedPost['body_markdown'], 'https://external.example/media/' . $externalName),
+        'Inklet import rewrites local media links but preserves external links');
+    check(file_get_contents($testUploads . DIRECTORY_SEPARATOR . $importedMedia) === $png
+        && (int)$pdo->query('SELECT COUNT(*) FROM post_tags WHERE post_id=' . (int)$importedPost['id'])->fetchColumn() === 1
+        && (int)$pdo->query('SELECT COUNT(*) FROM post_media WHERE post_id=' . (int)$importedPost['id'])->fetchColumn() === 1,
+        'Inklet export and import preserve media bytes, tags and attachments');
+
+    $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('rollback@example.org','hash','active',0,1)");
+    $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(3,'Rollback','rollback',1)");
+    $invalidExport = json_decode($export, true, 64, JSON_THROW_ON_ERROR);
+    $invalidExport['posts'][] = $invalidExport['posts'][0];
+    $invalidExport['posts'][1]['source'] = str_repeat('f', 64);
+    $invalidExport['posts'][1]['status'] = 'invalid';
+    $invalidPath = $testDirectory . DIRECTORY_SEPARATOR . 'invalid.json';
+    file_put_contents($invalidPath, json_encode($invalidExport, JSON_THROW_ON_ERROR));
+    $testFiles[] = $invalidPath;
+    try {
+        PostTransfer::import($pdo, 3, $invalidPath, 'inklet');
+        check(false, 'Invalid import rolls back posts and uploaded media');
+    } catch (RuntimeException) {
+        check((int)$pdo->query('SELECT COUNT(*) FROM posts WHERE blog_id=3')->fetchColumn() === 0
+            && (int)$pdo->query('SELECT COUNT(*) FROM media_assets WHERE blog_id=3')->fetchColumn() === 0
+            && count(glob($testUploads . DIRECTORY_SEPARATOR . '*') ?: []) === count($testMediaFiles),
+            'Invalid import rolls back posts and uploaded media');
+    }
+
+    $csvPath = $testDirectory . DIRECTORY_SEPARATOR . 'writefreely.csv';
+    $csv = fopen($csvPath, 'wb');
+    fputcsv($csv, ['id','slug','blog','url','created','title','body'], ',', '"', '');
+    fputcsv($csv, ['one','published','blog','https://write.example/blog/published','2025-11-03T13:37:14Z','Alter Titel','# **Erste** [Zeile](https://example.org)' . '\n\n' . 'Weitere **Zeile**' . '\n' . 'Noch eine'], ',', '"', '');
+    fputcsv($csv, ['two','','','https://write.example/two','2025-11-03T13:37:14Z','Entwurf','Inhalt'], ',', '"', '');
+    fputcsv($csv, ['three','original-slug','blog','https://write.example/three','2025-11-03T13:37:14Z','','## Titel &amp; Text' . "\r\n" . '*Inhalt*' . "\r\n" . 'Ende'], ',', '"', '');
+    fputcsv($csv, ['four','published','blog','https://write.example/four','2025-11-03T13:37:14Z','Ersatztitel','\nText mit \*Escape\*'], ',', '"', '');
+    fputcsv($csv, ['five','last-line','blog','https://write.example/five','2025-11-03T13:37:14Z','','# Einzelner Titel\n\n'], ',', '"', '');
+    fclose($csv);
+    $testFiles[] = $csvPath;
+    $result = PostTransfer::import($pdo, 2, $csvPath, 'writefreely');
+    $again = PostTransfer::import($pdo, 2, $csvPath, 'writefreely');
+    $csvPosts = $pdo->query("SELECT id,title,slug,status,body_markdown FROM posts WHERE blog_id=2 ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    $csvPosts = array_column($csvPosts, null, 'title');
+    check($result === ['imported' => 5, 'skipped' => 0] && $again === ['imported' => 0, 'skipped' => 5]
+        && $csvPosts['Erste Zeile']['slug'] === 'published'
+        && $csvPosts['Erste Zeile']['status'] === 'published'
+        && $csvPosts['Erste Zeile']['body_markdown'] === "Weitere **Zeile**\nNoch eine"
+        && $csvPosts['Titel & Text']['slug'] === 'original-slug'
+        && $csvPosts['Titel & Text']['body_markdown'] === "*Inhalt*\nEnde"
+        && $csvPosts['Inhalt']['status'] === 'draft' && $csvPosts['Inhalt']['body_markdown'] === 'Inhalt'
+        && $csvPosts['Ersatztitel']['slug'] === 'published-2'
+        && $csvPosts['Ersatztitel']['body_markdown'] === 'Text mit \*Escape\*'
+        && $csvPosts['Einzelner Titel']['body_markdown'] === "# Einzelner Titel\n\n",
+        'WriteFreely CSV splits Markdown titles, preserves slugs and bodies, handles line endings and skips duplicates');
+    App::boot(dirname(__DIR__));
+    $_SESSION = ['user_id' => 2];
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_POST = ['_csrf' => Security::csrf(), 'title' => 'Titel & Text', 'body_markdown' => 'Edited content', 'status' => 'published'];
+    $_FILES = [];
+    (new DashboardController())->edit((string)$csvPosts['Titel & Text']['id']);
+    check($pdo->query('SELECT slug FROM posts WHERE id=' . (int)$csvPosts['Titel & Text']['id'])->fetchColumn() === 'original-slug',
+        'Editing an imported body without changing its title preserves its CSV slug');
+    App::boot($testDirectory);
+    check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox o JOIN posts p ON p.id=o.post_id WHERE p.blog_id=2')->fetchColumn() === 0,
+        'Importing published posts does not queue Mastodon jobs');
+} finally {
+    foreach ($testMediaFiles as $testMediaFile) unlink($testUploads . DIRECTORY_SEPARATOR . $testMediaFile);
+    foreach ($testFiles as $testFile) unlink($testFile);
+    rmdir($testUploads);
+    rmdir($testDirectory . DIRECTORY_SEPARATOR . 'storage');
+    rmdir($testDirectory);
+    App::boot(dirname(__DIR__));
+}
+
+$previousRemoteAddress = $_SERVER['REMOTE_ADDR'] ?? null;
+$_SERVER['REMOTE_ADDR'] = '192.0.2.77';
+$pdo->exec("UPDATE captcha_configuration SET provider='none',login_enabled=0 WHERE id=1");
+$authEmail = 'login-flow@example.org';
+$authPassword = 'correct horse battery staple';
+$pdo->prepare(
+    'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,0,?)'
+)->execute([$authEmail, password_hash($authPassword, PASSWORD_DEFAULT), 'active', time()]);
+$authUserId = (int)$pdo->lastInsertId();
+if (session_status() !== PHP_SESSION_ACTIVE && !session_start()) {
+    throw new RuntimeException('Unable to start a session for authentication integration tests.');
+}
+$_SESSION = [];
+$_COOKIE = [];
+$authController = new AuthController();
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'email' => $authEmail,
+    'password' => 'incorrect password',
+];
+ob_start();
+$authController->login();
+$failedLoginHtml = (string)ob_get_clean();
+check(str_contains($failedLoginHtml, 'Login failed or account not yet activated.')
+    && !isset($_SESSION['user_id']),
+    'Login rejects an incorrect password without creating an authenticated session');
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'email' => $authEmail,
+    'password' => $authPassword,
+    'remember_me' => '1',
+];
+ob_start();
+$authController->login();
+ob_end_clean();
+check(($_SESSION['user_id'] ?? null) === $authUserId
+    && (int)$pdo->query('SELECT COUNT(*) FROM remember_tokens WHERE user_id=' . $authUserId)->fetchColumn() === 1,
+    'Login creates an authenticated session and remember-me token for valid credentials');
+
+$totpSecret = Totp::generateSecret();
+$recoveryCode = Totp::recoveryCodes(1)[0];
+$currentTotpCode = static function (string $secret): string {
+    $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    $bits = '';
+    foreach (str_split($secret) as $character) {
+        $position = strpos($alphabet, $character);
+        if ($position === false) {
+            throw new RuntimeException('Invalid test TOTP secret.');
+        }
+        $bits .= str_pad(decbin($position), 5, '0', STR_PAD_LEFT);
+    }
+    $key = '';
+    foreach (str_split($bits, 8) as $chunk) {
+        if (strlen($chunk) === 8) {
+            $key .= chr(bindec($chunk));
+        }
+    }
+    $counter = intdiv(time(), 30);
+    $digest = hash_hmac('sha1', pack('N2', intdiv($counter, 0x100000000), $counter % 0x100000000), $key, true);
+    $offset = ord($digest[strlen($digest) - 1]) & 0x0f;
+    $binary = ((ord($digest[$offset]) & 0x7f) << 24)
+        | ((ord($digest[$offset + 1]) & 0xff) << 16)
+        | ((ord($digest[$offset + 2]) & 0xff) << 8)
+        | (ord($digest[$offset + 3]) & 0xff);
+    return str_pad((string)($binary % 1000000), 6, '0', STR_PAD_LEFT);
+};
+$pdo->prepare('INSERT INTO user_security(user_id,totp_secret,totp_enabled_at) VALUES(?,?,?)')
+    ->execute([$authUserId, Security::encrypt($totpSecret), time()]);
+$pdo->prepare('INSERT INTO recovery_codes(user_id,code_hash,created_at) VALUES(?,?,?)')
+    ->execute([$authUserId, Totp::hashRecoveryCode($recoveryCode, (string)App::config('key')), time()]);
+$_SESSION = [];
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'email' => $authEmail,
+    'password' => $authPassword,
+    'remember_me' => '1',
+];
+ob_start();
+$authController->login();
+ob_end_clean();
+check(isset($_SESSION['_2fa_user_id']) && (int)$_SESSION['_2fa_user_id'] === $authUserId
+    && !isset($_SESSION['user_id']) && !isset($_SESSION['_csrf']),
+    'Valid credentials enter the second-factor challenge without authenticating the user');
+$_POST = ['_csrf' => Security::csrf(), 'code' => 'not-a-code'];
+ob_start();
+$authController->loginTwoFactor();
+$invalidTwoFactorHtml = (string)ob_get_clean();
+check(str_contains($invalidTwoFactorHtml, 'The code is invalid or has already been used.')
+    && isset($_SESSION['_2fa_user_id']) && !isset($_SESSION['user_id']),
+    'Invalid second-factor codes do not complete authentication');
+$_POST = ['_csrf' => Security::csrf(), 'code' => $currentTotpCode($totpSecret)];
+ob_start();
+$authController->loginTwoFactor();
+ob_end_clean();
+check(($_SESSION['user_id'] ?? null) === $authUserId && !isset($_SESSION['_2fa_user_id'])
+    && (int)$pdo->query('SELECT COUNT(*) FROM remember_tokens WHERE user_id=' . $authUserId)->fetchColumn() === 2,
+    'A valid TOTP completes the second-factor challenge and preserves remember-me');
+$_SESSION = [];
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'email' => $authEmail,
+    'password' => $authPassword,
+    'remember_me' => '1',
+];
+ob_start();
+$authController->login();
+ob_end_clean();
+$_POST = ['_csrf' => Security::csrf(), 'code' => $recoveryCode];
+ob_start();
+$authController->loginTwoFactor();
+ob_end_clean();
+$usedRecoveryCode = $pdo->prepare('SELECT used_at FROM recovery_codes WHERE user_id=?');
+$usedRecoveryCode->execute([$authUserId]);
+$usedRecoveryAt = $usedRecoveryCode->fetchColumn();
+check(($_SESSION['user_id'] ?? null) === $authUserId
+    && !isset($_SESSION['_2fa_user_id'])
+    && $usedRecoveryAt !== false && $usedRecoveryAt !== null
+    && (int)$pdo->query('SELECT COUNT(*) FROM remember_tokens WHERE user_id=' . $authUserId)->fetchColumn() === 3,
+    'A recovery code completes two-factor login and preserves remember-me');
+$_SESSION = [];
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'email' => $authEmail,
+    'password' => $authPassword,
+];
+ob_start();
+$authController->login();
+ob_end_clean();
+$_POST = ['_csrf' => Security::csrf(), 'code' => $recoveryCode];
+ob_start();
+$authController->loginTwoFactor();
+$reusedRecoveryHtml = (string)ob_get_clean();
+check(str_contains($reusedRecoveryHtml, 'The code is invalid or has already been used.')
+    && isset($_SESSION['_2fa_user_id']) && !isset($_SESSION['user_id'])
+    && (int)$pdo->query('SELECT COUNT(*) FROM remember_tokens WHERE user_id=' . $authUserId)->fetchColumn() === 3,
+    'A recovery code cannot be reused for a second two-factor login');
+
+$pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$authUserId]);
+$restoreSelector = bin2hex(random_bytes(16));
+$restoreValidator = bin2hex(random_bytes(32));
+$pdo->prepare(
+    'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
+)->execute([$authUserId, $restoreSelector, hash('sha256', $restoreValidator), time() + 86400, time()]);
+$_SESSION = [];
+$_COOKIE[RememberMe::COOKIE_NAME] = $restoreSelector . '.' . $restoreValidator;
+RememberMe::restore();
+check(($_SESSION['user_id'] ?? null) === $authUserId,
+    'A valid remember-me cookie restores the authenticated user session');
+$_POST = ['_csrf' => Security::csrf()];
+ob_start();
+$authController->logout();
+ob_end_clean();
+check(!isset($_SESSION['user_id']) && !isset($_COOKIE[RememberMe::COOKIE_NAME])
+    && (int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $restoreSelector . "'")->fetchColumn() === 0,
+    'Logout clears the session and revokes its remember-me token');
+session_write_close();
+$_SESSION = [];
+$_POST = [];
+$_COOKIE = [];
+$_SERVER['REQUEST_METHOD'] = 'GET';
+if ($previousRemoteAddress === null) {
+    unset($_SERVER['REMOTE_ADDR']);
+} else {
+    $_SERVER['REMOTE_ADDR'] = $previousRemoteAddress;
+}
+
+echo "All Inklet tests passed." . PHP_EOL;
+ob_end_flush();

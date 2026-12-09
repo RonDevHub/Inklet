@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace Inklet\Controllers;
 
 use Inklet\Core\App;
+use Inklet\Core\ContentSecurityPolicy;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
@@ -67,6 +68,12 @@ final class AdminController {
             header('Location: /admin?error=invalid_public_url');
             return;
         }
+        try {
+            $scriptOrigins = ContentSecurityPolicy::parseAllowedOrigins(self::postString('admin_script_origins'));
+        } catch (\InvalidArgumentException $error) {
+            header('Location: /admin?error=invalid_csp_origins');
+            return;
+        }
         $klipyApiKey = trim(self::postString('klipy_api_key'));
         if (strlen($klipyApiKey) > 512 || preg_match('/[\r\n\x00]/', $klipyApiKey) === 1) {
             header('Location: /admin?error=invalid_klipy_key');
@@ -95,6 +102,7 @@ final class AdminController {
             'notify_admin_pending' => $mode === 'multi' && isset($_POST['notify_admin_pending']) ? '1' : '0',
             'admin_css' => self::postString('admin_css'),
             'admin_head_code' => self::postString('admin_head_code'),
+            'admin_script_origins' => implode(', ', $scriptOrigins),
             'admin_footer_code' => self::postString('admin_footer_code'),
         ];
         if (strlen($values['admin_css']) > 20000 || strlen($values['admin_head_code']) > 10000
@@ -432,6 +440,9 @@ final class AdminController {
             if ($action !== 'update') {
                 $update = $pdo->prepare('UPDATE users SET status=? WHERE id=?');
                 $update->execute([$status, $userId]);
+                if ($status !== 'active') {
+                    $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$userId]);
+                }
                 $pdo->commit();
                 header('Location: /admin?saved=1');
                 return;
@@ -456,6 +467,9 @@ final class AdminController {
             }
             $profile = $pdo->prepare('UPDATE user_profiles SET username=? WHERE user_id=?');
             $profile->execute([$username, $userId]);
+            if ($status !== 'active' || $password !== '') {
+                $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$userId]);
+            }
             $pdo->commit();
         } catch (\Throwable $error) {
             if ($pdo->inTransaction()) {

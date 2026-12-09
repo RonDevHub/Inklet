@@ -8,6 +8,7 @@ use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\Captcha;
 use Inklet\Services\Mailer;
+use Inklet\Services\RememberMe;
 use Inklet\Services\Totp;
 use Inklet\Services\UnderAttack;
 use PDO;
@@ -54,6 +55,7 @@ final class AuthController {
             $this->renderLogin('Login failed or account not yet activated.');
             return;
         }
+        $rememberMe = ($_POST['remember_me'] ?? '') === '1';
 
         $security = $pdo->prepare('SELECT totp_secret,totp_enabled_at FROM user_security WHERE user_id=?');
         $security->execute([(int)$user['id']]);
@@ -66,10 +68,11 @@ final class AuthController {
             $_SESSION['_2fa_expires_at'] = time() + 300;
             $_SESSION['_2fa_ip_hash'] = $ipHash;
             $_SESSION['_2fa_email_hash'] = $emailHash;
+            $_SESSION['_2fa_remember_me'] = $rememberMe;
             header('Location: /login/2fa');
             return;
         }
-        $this->finishLogin((int)$user['id'], $ipHash, $emailHash);
+        $this->finishLogin((int)$user['id'], $ipHash, $emailHash, $rememberMe);
     }
 
     public function loginTwoFactor(): void {
@@ -128,11 +131,7 @@ final class AuthController {
             View::render('login_2fa', ['error' => 'The code is invalid or has already been used.']);
             return;
         }
-        $this->finishLogin(
-            $userId,
-            $ipHash,
-            $emailHash
-        );
+        $this->finishLogin($userId, $ipHash, $emailHash, !empty($_SESSION['_2fa_remember_me']));
     }
 
     public function register(): void {
@@ -410,6 +409,7 @@ final class AuthController {
             $update = $pdo->prepare('UPDATE users SET password_hash=? WHERE id=?');
             $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$userId]);
             $pdo->prepare('DELETE FROM password_reset_tokens WHERE user_id=?')->execute([(int)$userId]);
+            $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([(int)$userId]);
             $pdo->commit();
         } catch (\Throwable $error) {
             if ($pdo->inTransaction()) {
@@ -423,12 +423,13 @@ final class AuthController {
 
     public function logout(): void {
         Security::verifyCsrf();
+        RememberMe::revokeCurrent();
         $_SESSION = [];
         session_regenerate_id(true);
         header('Location: /');
     }
 
-    private function finishLogin(int $userId, string $ipHash, string $emailHash): void {
+    private function finishLogin(int $userId, string $ipHash, string $emailHash, bool $rememberMe): void {
         $pdo = Database::connection();
         $query = $pdo->prepare('SELECT status FROM users WHERE id=?');
         $query->execute([$userId]);
@@ -441,6 +442,11 @@ final class AuthController {
         unset($_SESSION['_csrf']);
         $this->clearTwoFactorChallenge();
         $_SESSION['user_id'] = $userId;
+        if ($rememberMe) {
+            RememberMe::issue($userId);
+        } elseif (array_key_exists(RememberMe::COOKIE_NAME, $_COOKIE)) {
+            RememberMe::revokeCurrent();
+        }
         $pdo->prepare('UPDATE users SET last_login_at=? WHERE id=?')->execute([time(), $userId]);
         $pdo->prepare('DELETE FROM login_attempts WHERE ip_hash=? AND email_hash=?')->execute([$ipHash, $emailHash]);
         header('Location: /dashboard');
@@ -471,7 +477,8 @@ final class AuthController {
             $_SESSION['_2fa_user_id'],
             $_SESSION['_2fa_expires_at'],
             $_SESSION['_2fa_ip_hash'],
-            $_SESSION['_2fa_email_hash']
+            $_SESSION['_2fa_email_hash'],
+            $_SESSION['_2fa_remember_me']
         );
     }
 

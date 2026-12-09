@@ -31,6 +31,7 @@ final class Maintenance {
             );
             $expiredConfirmations->execute([$now, $now]);
             $pdo->prepare('DELETE FROM password_reset_tokens WHERE expires_at < ?')->execute([$now]);
+            $pdo->prepare('DELETE FROM remember_tokens WHERE expires_at < ?')->execute([$now]);
             $pdo->prepare('DELETE FROM login_attempts WHERE attempted_at < ?')->execute([$now - 86400]);
             $pdo->prepare('DELETE FROM rate_limit_buckets WHERE locked_until < ? AND window_started_at < ?')->execute([$now, $now - 86400]);
             $pdo->prepare("DELETE FROM mastodon_account_outbox WHERE status='cancelled' AND updated_at < ?")->execute([$now - 30 * 86400]);

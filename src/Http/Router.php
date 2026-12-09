@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Inklet\Http;
 use Inklet\Controllers\InstallController;
+use Inklet\Services\RememberMe;
 use Inklet\Services\UnderAttack;
 final class Router {
     public function dispatch(): void {
@@ -13,6 +14,7 @@ final class Router {
             $installer->setup();
             return;
         }
+        RememberMe::restore();
         $underAttackActive = UnderAttack::isActive();
         if ($underAttackActive && !UnderAttack::isExemptPath($path)) {
             header('Cache-Control: private, no-store');
