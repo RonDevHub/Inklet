@@ -264,7 +264,7 @@ final class BlogController {
                 return $matches[0];
             }
             $url = 'https://' . $domain . '/@' . rawurlencode($username);
-            return '<a href="' . Security::e($url) . '" rel="me" target="_blank">@' . Security::e($username) . '</a>';
+            return '<a href="' . Security::e($url) . '" rel="me" target="_blank" style="white-space: nowrap;"><svg style="height: 1.1em; width: auto; display: inline; vertical-align: -0.15em; margin-right: 0.1em;" viewBox="0 0 640 640"><path fill="currentColor" d="M529 243.1C529 145.9 465.3 117.4 465.3 117.4C402.8 88.7 236.7 89 174.8 117.4C174.8 117.4 111.1 145.9 111.1 243.1C111.1 358.8 104.5 502.5 216.7 532.2C257.2 542.9 292 545.2 320 543.6C370.8 540.8 399.3 525.5 399.3 525.5L397.6 488.6C397.6 488.6 361.3 500 320.5 498.7C280.1 497.3 237.5 494.3 230.9 444.7C230.3 440.1 230 435.4 230 430.8C315.6 451.7 388.7 439.9 408.7 437.5C464.8 430.8 513.7 396.2 519.9 364.6C529.7 314.8 528.9 243.1 528.9 243.1zM453.9 368.3L407.3 368.3L407.3 254.1C407.3 204.4 343.3 202.5 343.3 261L343.3 323.5L297 323.5L297 261C297 202.5 233 204.4 233 254.1L233 368.3L186.3 368.3C186.3 246.2 181.1 220.4 204.7 193.3C230.6 164.4 284.5 162.5 308.5 199.4L320.1 218.9L331.7 199.4C355.8 162.3 409.8 164.6 435.5 193.3C459.2 220.6 453.9 246.3 453.9 368.3L453.9 368.3z"/></svg>@' . Security::e($username) . '</a>';
         }, $html);
         if (!is_string($html)) {
             throw new \RuntimeException('Mastodon handles in the blog description could not be processed.');
@@ -277,7 +277,7 @@ final class BlogController {
                 return $matches[0];
             }
             $url = 'https://bsky.app/profile/' . rawurlencode($handle);
-            return '<a href="' . Security::e($url) . '" target="_blank">@' . Security::e($handle) . '</a>';
+            return '<a href="' . Security::e($url) . '" target="_blank" style="white-space: nowrap;"><svg style="height: 1em; width: auto; display: inline; vertical-align: -0.15em; margin-right: 0.1em;" viewBox="0 0 640 640"><path fill="currentColor" d="M439.8 358.7C436.5 358.3 433.1 357.9 429.8 357.4C433.2 357.8 436.5 358.3 439.8 358.7zM320 291.1C293.9 240.4 222.9 145.9 156.9 99.3C93.6 54.6 69.5 62.3 53.6 69.5C35.3 77.8 32 105.9 32 122.4C32 138.9 41.1 258 47 277.9C66.5 343.6 136.1 365.8 200.2 358.6C203.5 358.1 206.8 357.7 210.2 357.2C206.9 357.7 203.6 358.2 200.2 358.6C106.3 372.6 22.9 406.8 132.3 528.5C252.6 653.1 297.1 501.8 320 425.1C342.9 501.8 369.2 647.6 505.6 528.5C608 425.1 533.7 372.5 439.8 358.6C436.5 358.2 433.1 357.8 429.8 357.3C433.2 357.7 436.5 358.2 439.8 358.6C503.9 365.7 573.4 343.5 593 277.9C598.9 258 608 139 608 122.4C608 105.8 604.7 77.7 586.4 69.5C570.6 62.4 546.4 54.6 483.2 99.3C417.1 145.9 346.1 240.4 320 291.1z"/></svg>@' . Security::e($handle) . '</a>';
         }, $html);
         if (!is_string($html)) {
             throw new \RuntimeException('Bluesky handles in the blog description could not be processed.');
