@@ -5,6 +5,7 @@ namespace Inklet\Controllers;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\RememberMe;
 
 final class AccountController {
     private function account(): array {
@@ -76,8 +77,12 @@ final class AccountController {
                 $updateAccount->execute([$email, $passwordHash, $account['id']]);
                 $updateProfile = $pdo->prepare('UPDATE user_profiles SET username=? WHERE user_id=?');
                 $updateProfile->execute([$username, $account['id']]);
+                if ($newPassword !== '') {
+                    $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([(int)$account['id']]);
+                }
                 $pdo->commit();
                 if ($newPassword !== '') {
+                    RememberMe::clearCookie();
                     session_regenerate_id(true);
                     unset($_SESSION['_csrf']);
                 }
