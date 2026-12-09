@@ -72,6 +72,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>
+            <p><button type="submit">Save settings</button></p>
     </section>
 
     <section class="admin-tab-panel" id="panel-registration" role="tabpanel" aria-labelledby="tab-registration" hidden>
@@ -95,6 +96,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <?php endforeach; ?>
         <label for="confirmation_hours">Confirmation period in hours (0 = off)</label>
         <input id="confirmation_hours" name="confirmation_hours" type="number" min="0" max="720" value="<?= \Inklet\Core\Security::e($settings['confirmation_hours'] ?? '48') ?>">
+        <p><button type="submit">Save settings</button></p>
     </section>
 
     <section class="admin-tab-panel" id="panel-design" role="tabpanel" aria-labelledby="tab-design" hidden>
