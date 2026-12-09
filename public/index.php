@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/bootstrap.php';
 use Inklet\Core\App;
+use Inklet\Core\ContentSecurityPolicy;
 use Inklet\Core\Migrator;
 use Inklet\Core\Security;
 use Inklet\Services\Captcha;
@@ -24,9 +25,10 @@ header('X-Frame-Options: DENY');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 $captchaSources = Captcha::contentSecurityPolicy();
-$scriptSources = array_merge(["'self'"], $captchaSources['script']);
+$adminScriptOrigins = ContentSecurityPolicy::parseAllowedOrigins(setting('admin_script_origins', ''));
+$scriptSources = array_merge(["'self'"], $captchaSources['script'], $adminScriptOrigins);
 $frameSources = array_merge(["'self'"], $captchaSources['frame']);
-$connectSources = array_merge(["'self'", 'https://api.klipy.com'], $captchaSources['connect']);
+$connectSources = array_merge(["'self'", 'https://api.klipy.com'], $captchaSources['connect'], $adminScriptOrigins);
 $workerSources = array_merge(["'self'"], $captchaSources['worker'] ?? []);
 $imageSources = array_merge(["'self'", 'data:', 'https:'], $captchaSources['img']);
 if (Captcha::provider() === 'cap') {
