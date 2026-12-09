@@ -131,14 +131,36 @@ final class Markdown {
         return [self::render(self::postBody($post)), false];
     }
 
-    public static function render(string $source): string {
+    public static function render(string $source, bool $breaksEnabled = false): string {
         [$before, $after, $hasMore] = self::splitMore($source);
         if ($hasMore) $source = $before . $after;
         if (class_exists(\Parsedown::class)) {
             $p = new class extends \Parsedown {
+                public function __construct() {
+                    $this->InlineTypes['+'] = ['Underline'];
+                    $this->inlineMarkerList .= '+';
+                }
+
+                protected function inlineUnderline($Excerpt) {
+                    if (preg_match('/^\+\+(?=\S)(.+?)(?<=\S)\+\+/s', $Excerpt['text'], $matches) !== 1) {
+                        return;
+                    }
+                    return [
+                        'extent' => strlen($matches[0]),
+                        'element' => [
+                            'name' => 'ins',
+                            'handler' => [
+                                'function' => 'lineElements',
+                                'argument' => $matches[1],
+                                'destination' => 'elements',
+                            ],
+                        ],
+                    ];
+                }
+
                 protected function inlineImage($Excerpt) {
                     if (preg_match(
-                        '~^!\[([^\]\r\n]*)\]\((/media/[a-f0-9]{64}\.(?:jpg|png|webp|gif)|https://[^\s)]+)\s+=((?:[1-9][0-9]{0,3}%?(?:x[1-9][0-9]{0,3})?)|x[1-9][0-9]{0,3})\)~i',
+                        '~^!\[([^\]\r\n]*)\]\((/media/[a-f0-9]{64}\.(?:jpg|png|webp|gif)|/image/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:jpe?g|png|webp|gif)|https://[^\s)]+)\s+=((?:[1-9][0-9]{0,3}%?(?:x[1-9][0-9]{0,3})?)|x[1-9][0-9]{0,3})\)~i',
                         $Excerpt['text'],
                         $match
                     ) === 1) {
@@ -179,12 +201,20 @@ final class Markdown {
             };
             $p->setSafeMode(false);
             $p->setMarkupEscaped(false);
+            $p->setBreaksEnabled($breaksEnabled);
             $html = $p->text($source);
         } else {
             $escaped = htmlspecialchars($source, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $html = '<p>' . nl2br($escaped) . '</p>';
         }
         return self::sanitize($html);
+    }
+
+    public static function readingTime(string $source): string {
+        $text = html_entity_decode(strip_tags(self::render($source)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        preg_match_all('/[\p{L}\p{N}]+(?:[\'’][\p{L}\p{N}]+)*/u', $text, $matches);
+        $minutes = max(1, (int)ceil(count($matches[0]) / 200));
+        return '≈ ' . $minutes . ($minutes === 1 ? ' Minute' : ' Minuten');
     }
 
     public static function renderInlineFormatting(string $source): string {
@@ -323,6 +353,9 @@ final class Markdown {
     private static function isSafeImageSource(string $url): bool {
         $url = trim($url);
         if (preg_match('~^/media/[a-f0-9]{64}\.(?:jpg|png|webp|gif)$~', $url) === 1) {
+            return true;
+        }
+        if (preg_match('~^/image/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:jpe?g|png|webp|gif)$~i', $url) === 1) {
             return true;
         }
         if (preg_match('/[\x00-\x20\x7f\\\\]/', $url) === 1) {
