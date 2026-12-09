@@ -5,7 +5,7 @@
 
 <div align="center">
 
-![GitHub Repo stars](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/lastcommit/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/stars/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/issues/*/*/en) ![GitHub Repo language](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/language/*/*/en) ![GitHub Repo license](https://mini-badges.rondev.de/github/RonDevHub/Inklet/license/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/release/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/forks/*/*/en) ![GitHub Repo downlods](https://mini-badges.rondev.de/github/RonDevHub/Inklet/downloads/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/watchers) ![status-badge](https://ci.commitcloud.net/api/badges/25/status.svg) 
+![Created](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/created-at/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/lastcommit/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/stars/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/issues/*/*/en) ![GitHub Repo language](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/language/*/*/en) ![GitHub Repo license](https://mini-badges.rondev.de/github/RonDevHub/Inklet/license/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/release/*/*/en) ![GitHub Repo release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/forks/*/*/en) ![GitHub Repo downlods](https://mini-badges.rondev.de/github/RonDevHub/Inklet/downloads/*/*/en) ![GitHub Repo stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/watchers) ![status-badge](https://ci.commitcloud.net/api/badges/25/status.svg) 
 
 ![GHCR Pulls](https://ghcr-badge.elias.eu.org/shield/rondevhub/Inklet)
 
@@ -25,7 +25,9 @@ Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PD
 4. Point the web server at `public/`. For local development:
    `php -S 127.0.0.1:8080 -t public public/index.php`
 5. Open the site and enter the configured `SETUP_TOKEN` in the one-time setup form along with the blog name, username, email, and password. Inklet automatically applies pending migrations, logs in the new administrator, and cannot reopen setup afterward.
-6. Run the focused regression checks with `composer test`.
+6. Run the PHP regression checks with `composer test` and the editor JavaScript tests with `node --test tests/editor.test.js`.
+
+The CI job also runs the MariaDB migration checks. To run them locally, set `MYSQL_TEST_HOST`, `MYSQL_TEST_PORT`, `MYSQL_TEST_USER`, and `MYSQL_TEST_PASSWORD`, then run `php tests/mysql-migrations.php`. The account must be allowed to create and drop databases; the test uses a newly generated, isolated schema and removes it afterward.
 
 No CLI database setup is required for normal first launch. Optional CLI alternatives are `php bin/migrate.php` for manual migrations and `php bin/create-admin.php admin@example.org 'Ein-langes-sicheres-Passwort'` for administrator creation.
 
