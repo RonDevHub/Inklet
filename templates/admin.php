@@ -15,6 +15,7 @@ $adminErrors = [
     'invalid_site_asset' => 'The image could not be saved. Check file type, size, and image dimensions.',
     'invalid_public_url' => 'The public page address must be a valid HTTPS address without a path (HTTP only for localhost).',
     'invalid_klipy_key' => 'The KLIPY API key is invalid. Check its length and remove any line breaks.',
+    'invalid_csp_origins' => 'External script sources must be comma-separated HTTPS origins without paths, credentials, queries, or fragments.',
 ];
 $singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
@@ -114,6 +115,9 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <textarea id="admin_css" name="admin_css" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_css'] ?? '') ?></textarea>
         <label for="admin_head_code">HTML-Code Head</label>
         <textarea id="admin_head_code" name="admin_head_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_head_code'] ?? '') ?></textarea>
+        <label for="admin_script_origins">External script and connection origins (comma-separated)</label>
+        <input id="admin_script_origins" name="admin_script_origins" type="text" maxlength="2000" placeholder="https://pixel.org, https://analytics.example.org" value="<?= \Inklet\Core\Security::e($settings['admin_script_origins'] ?? '') ?>">
+        <small>These HTTPS origins are allowed for scripts and their network requests in the Content Security Policy. Enter origins only, without paths (for example, omit <code>/metrics</code>). Only add services you trust; their scripts can run on every page.</small>
         <label for="admin_footer_code">HTML code before the end of the page</label>
         <textarea id="admin_footer_code" name="admin_footer_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_footer_code'] ?? '') ?></textarea>
     </section>

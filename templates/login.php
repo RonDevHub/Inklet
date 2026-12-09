@@ -7,6 +7,7 @@ declare(strict_types=1);
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <label for="identity">Email or username</label><input id="identity" type="text" name="email" required autocomplete="username">
     <label for="password">Password</label><input id="password" type="password" name="password" required autocomplete="current-password">
+    <label><input style="width:auto" type="checkbox" name="remember_me" value="1"> Stay logged in for 30 days</label><br>
     <?php if (!empty($captcha['enabled'])): ?>
         <?php if ($captcha['provider'] === 'turnstile'): ?>
             <div class="cf-turnstile" data-sitekey="<?= \Inklet\Core\Security::e($captcha['site_key']) ?>"></div>
