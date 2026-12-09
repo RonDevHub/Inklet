@@ -120,8 +120,9 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <small>These HTTPS origins are allowed for scripts and their network requests in the Content Security Policy. Enter origins only, without paths (for example, omit <code>/metrics</code>). Only add services you trust; their scripts can run on every page.</small>
         <label for="admin_footer_code">HTML code before the end of the page</label>
         <textarea id="admin_footer_code" name="admin_footer_code" maxlength="10000"><?= \Inklet\Core\Security::e($settings['admin_footer_code'] ?? '') ?></textarea>
+        <button type="submit">Save settings</button>
     </section>
-    <button type="submit">Save settings</button>
+    
 </form>
 
 <section class="admin-tab-panel" id="panel-email" role="tabpanel" aria-labelledby="tab-email" hidden>
