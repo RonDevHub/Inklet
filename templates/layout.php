@@ -201,7 +201,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="<?= \Inklet\Core\Security::e($blogFavicon === null ? '/assets/favicon.svg' : '/media/' . $blogFavicon) ?>"<?= $blogFavicon === null ? ' type="image/svg+xml"' : ' type="image/png"' ?>>
 <link rel="manifest" href="<?= \Inklet\Core\Security::e($manifestPath) ?>">
-<link rel="apple-touch-icon" href="/assets/app-icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/app-icon-180.png">
 <meta name="application-name" content="<?= \Inklet\Core\Security::e($headerTitle) ?>">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="<?= \Inklet\Core\Security::e(mb_substr($headerTitle, 0, 12)) ?>">
@@ -257,7 +257,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .post-card__btn{ font-size: 0.78rem; padding: 0.2rem 0.5rem; border-radius: 4px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; cursor: pointer;}
 .post-card__btn:hover{ background: rgba(128, 128, 128, 0.15);}
 @media(max-width:700px){.editor-grid{grid-template-columns:1fr}}
-@media(prefers-color-scheme:dark){input,textarea,select{border-color:#555}pre{background:#242827}header,footer{border-color:#444}}
+@media(prefers-color-scheme:dark){input,textarea,select{border-color:#555}pre{background:#242827;color:#f1f1f1}header,footer{border-color:#444}}
 .dashboard-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.75rem 0}
 .dashboard-post-controls{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:.75rem 0}
 .dashboard-post-controls nav{margin:0}
@@ -323,6 +323,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .editor-publish-timezone{margin:.1rem 0 .75rem;font-size:.72rem;opacity:.75}
 .editor-publish-options{display:flex;justify-content:flex-end;gap:.45rem}
 .editor-publish-option{padding:.45rem .7rem;font-size:.78rem}
+@media(max-width:700px){.editor-publish-menu{position:fixed;top:50%;right:auto;left:50%;transform:translate(-50%,-50%);max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);overflow-y:auto}}
 .editor-schedule-status{margin:.5rem 1rem;font-size:.85rem}
 .editor-grid{display:flex;flex:1;min-height:0}.editor-grid textarea,.editor-grid section{width:100%;min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);margin:0;border:0;border-radius:0;padding:clamp(1.5rem,4vw,4rem);font-size:1.1rem;line-height:1.8}
 .editor-grid textarea{resize:none}.editor-grid section{padding:1.25rem;background:var(--surface);overflow-wrap:anywhere}
