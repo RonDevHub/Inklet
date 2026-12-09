@@ -310,6 +310,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 @keyframes editor-upload-progress-slide{from{transform:translateX(-110%)}to{transform:translateX(430%)}}
 @media(prefers-reduced-motion:reduce){.editor-upload-progress-bar{transition:none}.editor-upload-progress.is-converting .editor-upload-progress-bar{animation:none;width:70%!important}}
 .editor-save-actions{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.editor-default-submit{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .editor-save-draft-group{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem}
 .editor-toolbar-action{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:.08rem;height:4rem;min-height:4rem;padding:.3rem .7rem;line-height:1.05;font-size:.82rem;white-space:nowrap}
 .editor-toolbar-action svg{width:1.3rem;height:1.3rem;flex:none}
