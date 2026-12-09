@@ -165,7 +165,6 @@
             publishButton.setAttribute('aria-expanded', String(!publishMenu.hidden));
             if (!publishMenu.hidden) {
                 updateScheduleMinimum();
-                publishAtInput.focus();
             }
         });
         publishMenu.addEventListener('keydown', (event) => {
