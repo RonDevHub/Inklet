@@ -46,7 +46,7 @@ docker compose up -d
 
 Compose pulls `ghcr.io/rondevhub/inklet:latest` and starts MariaDB 11.4 with persistent named database and application-storage volumes. The app waits for MariaDB, applies pending migrations at container startup, and listens on port 8080. Open `http://localhost:8080` to complete the one-time form with the setup token, blog name, username, email, and password. The generated key and application storage persist in the `inklet_storage` volume; database contents persist in `mariadb_data`. Do not use `docker compose down -v` if you want to keep them.
 
-The Compose stack also runs a background worker that delivers queued Mastodon posts. For a non-Docker installation, run `php bin/mastodon-worker.php` as a supervised long-running process, or schedule `php bin/maintenance.php` to process queued posts periodically.
+The Compose stack also runs a background worker that publishes due scheduled posts and delivers queued Mastodon posts every 20 seconds. For a non-Docker installation, run `php bin/mastodon-worker.php` as a supervised long-running process, or schedule `php bin/maintenance.php` to process both periodically.
 
 Set **Administration → General → Public page address** to your externally reachable HTTPS origin, for example `https://blog.example.org`. This trusted setting takes precedence over `APP_URL` for blog links, OAuth, mail, feeds, and the worker; HTTP is accepted only for local testing. `SESSION_SECURE_COOKIE=auto` enables Secure cookies when `APP_URL` is HTTPS; set it to `true` when TLS is terminated by a reverse proxy but `APP_URL` is not HTTPS. Use `false` only for local HTTP development. Do not rely on untrusted forwarded host headers.
 
@@ -70,7 +70,7 @@ The maximum import/export file size is 50 MiB, and PHP's upload limits also appl
 
 SQLite is the default for standalone installations. For MariaDB/MySQL, set `DB_CONNECTION=mysql` and configure `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD`; then run `php bin/migrate.php`. Docker Compose configures MariaDB automatically.
 
-Maintenance publishes due scheduled posts and processes up to 20 queued Mastodon jobs per run. It also cleans expired records and can delete inactive non-admin users if that administrator setting is enabled. Run it frequently enough for your desired scheduling precision; Docker Compose checks the worker every 20 seconds. Ensure `storage/` is writable by PHP and not exposed publicly. For production, serve HTTPS and use `SESSION_SECURE_COOKIE=auto` or `true`.
+Maintenance publishes due scheduled posts and processes up to 20 queued Mastodon jobs per run. The Docker worker runs the scheduler and outbox every 20 seconds; scheduled times are interpreted in the editor's browser time zone and stored as absolute timestamps, so the container's system time zone does not change the publish time. Maintenance also cleans expired records and can delete inactive non-admin users if that administrator setting is enabled. Ensure `storage/` is writable by PHP and not exposed publicly. For production, serve HTTPS and use `SESSION_SECURE_COOKIE=auto` or `true`.
 
 ### External cron service
 
@@ -80,7 +80,7 @@ The URL is a credential: anyone who knows it can run maintenance, including conf
 
 ### Cron with Docker Compose
 
-The `inklet-worker` service already handles Mastodon every 20 seconds; do not start a second long-running worker from cron. After deploying the current Compose file and image, check `docker compose ps` and `docker compose logs --tail=100 inklet-worker` in the Compose directory. The host cron user needs permission to use Docker and write the chosen log file. Replace the example paths with absolute paths and first test the one-shot command manually:
+The `inklet-worker` service already handles scheduled posts and Mastodon every 20 seconds; do not start a second long-running worker from cron. After deploying the current Compose file and image, check `docker compose ps` and `docker compose logs --tail=100 inklet-worker` in the Compose directory. The host cron user needs permission to use Docker and write the chosen log file. Replace the example paths with absolute paths and first test the one-shot command manually:
 
 ```sh
 cd /srv/inklet && docker compose exec -T -u www-data inklet php bin/maintenance.php
