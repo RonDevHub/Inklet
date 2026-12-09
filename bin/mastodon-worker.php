@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 use Inklet\Core\Security;
+use Inklet\Services\PostScheduler;
 use Inklet\Services\MastodonOutbox;
 
 if (PHP_SAPI !== 'cli') {
@@ -11,6 +12,10 @@ require dirname(__DIR__) . '/bootstrap.php';
 Security::assertKeyConfigured();
 
 while (true) {
+    $scheduled = PostScheduler::publishDue(time(), 20);
+    if ($scheduled > 0) {
+        echo 'Published ' . $scheduled . ' scheduled post(s).' . PHP_EOL;
+    }
     $sent = MastodonOutbox::processAvailable(20);
     if ($sent > 0) {
         echo 'Published ' . $sent . ' Mastodon post(s).' . PHP_EOL;
