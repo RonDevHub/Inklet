@@ -25,7 +25,7 @@ Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PD
 4. Point the web server at `public/`. For local development:
    `php -S 127.0.0.1:8080 -t public public/index.php`
 5. Open the site and enter the configured `SETUP_TOKEN` in the one-time setup form along with the blog name, username, email, and password. Inklet automatically applies pending migrations, logs in the new administrator, and cannot reopen setup afterward.
-6. Run the PHP regression checks with `composer test` and the editor JavaScript tests with `node --test tests/editor.test.js`.
+6. Run the PHP regression checks with `composer test` and the JavaScript tests with `node --test tests/editor.test.js tests/reading-progress.test.js`.
 
 The CI job also runs the MariaDB migration checks. To run them locally, set `MYSQL_TEST_HOST`, `MYSQL_TEST_PORT`, `MYSQL_TEST_USER`, and `MYSQL_TEST_PASSWORD`, then run `php tests/mysql-migrations.php`. The account must be allowed to create and drop databases; the test uses a newly generated, isolated schema and removes it afterward.
 
@@ -118,13 +118,13 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 - Optional email confirmation, resend, password-reset links, SMTP test messages, and administrator account notifications.
 - Optional self-hosted arithmetic CAPTCHA, self-hosted [Cap](https://trycap.dev/de/) integration, or server-verified Turnstile/hCaptcha checks, plus TOTP two-factor sign-in with one-time recovery codes; TOTP can be configured from **Settings → Security**. Enable Cap's **Serve widget files from this server** setting so the widget, WebAssembly, challenges, and token verification all use your Cap instance.
 - Optional Under Attack mode gates dynamic pages with the configured CAPTCHA and grants a signed, HttpOnly verification cookie for a selectable duration (24 hours by default); feeds, the web app manifest, the maintenance cron route, and static assets are exempt.
-- Per-blog themes/colors, protected logo/cover/favicon/Open-Graph uploads and signatures; administrators can set a global logo and default Open-Graph image.
-- Safe Markdown rendering supports HTTPS images, internal uploaded-media paths, and the limited `<img>`, `<sub>`, `<sup>`, and `<ins>` tags; other raw HTML is removed or escaped.
+- Per-blog themes/colors, protected logo/cover/favicon/Open-Graph uploads and Markdown-formatted signatures; administrators can set a global logo and default Open-Graph image.
+- Safe Markdown rendering supports links, emphasis, underlining, strikethrough, HTTPS images, uploaded-media paths, and public static images under `/image/`; the limited `<img>`, `<sub>`, `<sup>`, and `<ins>` tags are supported while other raw HTML is removed or escaped.
 - Public homepages, blogs, and posts include canonical URLs, search/social preview metadata, and structured data; article images and configured blog/site images are used for share cards, with a branded fallback. `robots.txt` and `sitemap.xml` expose public content to crawlers.
 - Public sites and blogs provide installable standalone web app manifests with 192px and 512px icons based on the Inklet favicon, plus the blog's custom favicon when configured. Offline caching is not enabled.
 - Administrator service policies and trusted administrator-only CSS/head/footer code.
 - A full-page Markdown editor with light/dark themes, writing/preview modes, optional tag suggestions, drafts, publishing, and future publication scheduling in the local time zone. The first heading from `#` to `####` becomes the title; `<!--more-->` in the text controls the overview. Existing separate titles and excerpts remain available in post options.
-- Public blog archives paginated at 10 published posts per page, search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
+- Public blog archives paginated at 10 published posts per page with estimated reading times and an article reading-progress indicator, plus search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
 - Encrypted Mastodon access-token storage, connection testing, instance character-limit checks, manual/automatic publishing, and a duplicate-safe retrying outbox worker.
 - Mastodon OAuth account linking, multiple accounts per user with an administrator-configurable limit, and post media attachments (instance support varies).
 - Content-security and browser security headers, AES-256-GCM helpers, and protected `APP_KEY` handling.
