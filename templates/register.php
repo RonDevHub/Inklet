@@ -26,5 +26,5 @@ declare(strict_types=1);
             <input id="captcha_answer" type="number" name="captcha_answer" min="4" max="18" required inputmode="numeric">
         <?php endif; ?>
     <?php endif; ?>
-    <button>Register</button>
+    <p><button>Register</button></p>
 </form>
