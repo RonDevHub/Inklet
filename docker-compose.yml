@@ -1,7 +1,6 @@
 services:
   inklet:
     image: ghcr.io/rondevhub/inklet:latest
-    container_name: inklet
     pull_policy: always
     depends_on:
       mariadb:
@@ -9,23 +8,23 @@ services:
     environment:
       APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
       SETUP_TOKEN: ${SETUP_TOKEN:-}
-      APP_URL: https://examle.org
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      INKLET_COOKIE_PREFIX: ${INKLET_COOKIE_PREFIX:-inklet}
       DB_CONNECTION: mysql
-      DB_HOST: inklet_db
+      DB_HOST: mariadb
       DB_PORT: "3306"
       DB_NAME: ${DB_NAME:-inklet}
       DB_USERNAME: ${DB_USERNAME:-inklet}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     command: ["sh", "-c", "php bin/migrate.php && exec apache2-foreground"]
     ports:
-      - "8080:80"
+      - "${INKLET_PORT:-8080}:80"
     volumes:
       - inklet_storage:/var/www/html/storage
     restart: unless-stopped
 
   inklet-worker:
     image: ghcr.io/rondevhub/inklet:latest
-    container_name: inklet-worker
     pull_policy: always
     user: www-data
     depends_on:
@@ -35,7 +34,7 @@ services:
     environment:
       APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
       DB_CONNECTION: mysql
-      DB_HOST: inklet_db
+      DB_HOST: mariadb
       DB_PORT: "3306"
       DB_NAME: ${DB_NAME:-inklet}
       DB_USERNAME: ${DB_USERNAME:-inklet}
@@ -47,7 +46,6 @@ services:
 
   mariadb:
     image: mariadb:11.4
-    container_name: inklet_db
     environment:
       MARIADB_DATABASE: ${DB_NAME:-inklet}
       MARIADB_USER: ${DB_USERNAME:-inklet}
