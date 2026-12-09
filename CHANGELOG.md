@@ -1,9 +1,10 @@
 ### Changelog
 
 ### Added
-
+- Add an optional 30-day remember-me login and revoke its tokens after password changes.
 
 ### Changed
+- Allow administrators to configure trusted external script and connection origins for the CSP.
 
 
 ### Bugfix
