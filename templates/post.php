@@ -1,8 +1,9 @@
 <?php
 declare(strict_types=1);
 ?>
-<article>
-    <small><?= date('d.m.Y',(int)$post['published_at']) ?><?php if (!empty($showViewCount)): ?> · <?= (int)$viewCount ?> <?= (int)$viewCount === 1 ? 'view' : 'views' ?><?php endif; ?> · <a href="<?= \Inklet\Core\Security::e(blog_path((string)$post['blog_slug'])) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
+<div id="reading-progress" class="reading-progress" role="progressbar" aria-label="Lesefortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="--reading-accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>"><span></span></div>
+<article id="post-article">
+    <small><?= date('d.m.Y',(int)$post['published_at']) ?> · <?= \Inklet\Core\Security::e(\Inklet\Core\Markdown::readingTime(\Inklet\Core\Markdown::postBody($post))) ?><?php if (!empty($showViewCount)): ?> · <?= (int)$viewCount ?> <?= (int)$viewCount === 1 ? 'view' : 'views' ?><?php endif; ?> · <a href="<?= \Inklet\Core\Security::e(blog_path((string)$post['blog_slug'])) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
     <h1><?= \Inklet\Core\Security::e($post['title']) ?></h1>
     <?php if (!empty($tags)): ?>
         <p class="post-tags" aria-label="Tags">
@@ -27,5 +28,5 @@ declare(strict_types=1);
             <?php endforeach; ?>
         </section>
     <?php endif; ?>
-    <?php if (!empty($blogSignature)): ?><footer class="blog-signature"><?= nl2br(\Inklet\Core\Security::e($blogSignature)) ?></footer><?php endif; ?>
+    <?php if (!empty($blogSignatureHtml)): ?><footer class="blog-signature"><?= $blogSignatureHtml ?></footer><?php endif; ?>
 </article>
