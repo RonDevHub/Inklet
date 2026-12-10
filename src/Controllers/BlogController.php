@@ -7,14 +7,22 @@ use Inklet\Core\Database;
 use Inklet\Core\Markdown;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\DraftSharing;
 use PDO;
 
 final class BlogController {
-    private function posts(?string $search = null, ?string $blogSlug = null, ?string $tagSlug = null, int $limit = 100, int $offset = 0): array {
+    private function posts(
+        ?string $search = null,
+        ?string $blogSlug = null,
+        ?string $tagSlug = null,
+        int $limit = 100,
+        int $offset = 0,
+        ?string $tagName = null
+    ): array {
         $sql = "SELECT DISTINCT p.*, b.title AS blog_title, b.slug AS blog_slug
                 FROM posts p JOIN blogs b ON b.id = p.blog_id";
         $params = [];
-        if ($tagSlug !== null) {
+        if ($tagSlug !== null || $tagName !== null) {
             $sql .= ' JOIN post_tags pt ON pt.post_id = p.id JOIN tags t ON t.id = pt.tag_id';
         }
         $sql .= " WHERE p.status = 'published'";
@@ -30,6 +38,10 @@ final class BlogController {
         if ($tagSlug !== null) {
             $sql .= ' AND t.slug = ?';
             $params[] = $tagSlug;
+        }
+        if ($tagName !== null) {
+            $sql .= ' AND t.name = ?';
+            $params[] = $tagName;
         }
         $sql .= ' ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?';
         $params[] = $limit;
@@ -200,24 +212,34 @@ final class BlogController {
         $this->renderPost($post ?: null);
     }
 
-    private function renderPost(?array $post): void {
+    public function draftPreview(string $token): void {
+        header('Cache-Control: private, no-store, max-age=0');
+        header('X-Robots-Tag: noindex, nofollow, noarchive');
+        header('Referrer-Policy: no-referrer');
+        $this->renderPost(DraftSharing::findDraftByToken($token), true);
+    }
+
+    private function renderPost(?array $post, bool $isDraftPreview = false): void {
         if ($post === null) {
             http_response_code(404);
             exit('Article not found');
         }
         $pdo = Database::connection();
-        $viewCountSql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
-            ? 'INSERT INTO post_view_counts(post_id,view_count) VALUES(?,1)
-               ON CONFLICT(post_id) DO UPDATE SET view_count=view_count+1'
-            : 'INSERT INTO post_view_counts(post_id,view_count) VALUES(?,1)
-               ON DUPLICATE KEY UPDATE view_count=view_count+1';
-        $pdo->prepare($viewCountSql)->execute([(int)$post['id']]);
-        $viewCountQuery = $pdo->prepare('SELECT view_count FROM post_view_counts WHERE post_id=?');
-        $viewCountQuery->execute([(int)$post['id']]);
-        $viewCount = (int)$viewCountQuery->fetchColumn();
+        $viewCount = 0;
+        if (!$isDraftPreview) {
+            $viewCountSql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+                ? 'INSERT INTO post_view_counts(post_id,view_count) VALUES(?,1)
+                   ON CONFLICT(post_id) DO UPDATE SET view_count=view_count+1'
+                : 'INSERT INTO post_view_counts(post_id,view_count) VALUES(?,1)
+                   ON DUPLICATE KEY UPDATE view_count=view_count+1';
+            $pdo->prepare($viewCountSql)->execute([(int)$post['id']]);
+            $viewCountQuery = $pdo->prepare('SELECT view_count FROM post_view_counts WHERE post_id=?');
+            $viewCountQuery->execute([(int)$post['id']]);
+            $viewCount = (int)$viewCountQuery->fetchColumn();
+        }
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
         $viewSettingQuery->execute([(int)$post['blog_id']]);
-        $showViewCount = (bool)$viewSettingQuery->fetchColumn();
+        $showViewCount = !$isDraftPreview && (bool)$viewSettingQuery->fetchColumn();
 
         $tagQuery = Database::connection()->prepare(
             'SELECT t.name,t.slug FROM tags t JOIN post_tags pt ON pt.tag_id=t.id
@@ -238,19 +260,24 @@ final class BlogController {
              WHERE pm.post_id=? ORDER BY pm.position'
         );
         $attachmentQuery->execute([(int)$post['id']]);
-        $signatureQuery = Database::connection()->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
+        $signatureQuery = Database::connection()->prepare(
+            'SELECT signature,footnote_margin_notes FROM blog_metadata WHERE blog_id=?'
+        );
         $signatureQuery->execute([(int)$post['blog_id']]);
-        $signature = (string)($signatureQuery->fetchColumn() ?: '');
+        $blogMetadata = $signatureQuery->fetch() ?: [];
+        $signature = (string)($blogMetadata['signature'] ?? '');
+        $footnoteMarginNotes = (bool)($blogMetadata['footnote_margin_notes'] ?? false);
         View::render('post', [
             'post' => $post,
             'blog' => $blog,
             'images' => $images,
             'attachments' => $attachmentQuery->fetchAll(),
             'blogSignatureHtml' => $signature === '' ? '' : Markdown::render($signature, true),
-            'html' => Markdown::render(Markdown::postBody($post)),
+            'html' => Markdown::render(Markdown::postBody($post), false, $footnoteMarginNotes),
             'tags' => $tagQuery->fetchAll(),
             'viewCount' => $viewCount,
             'showViewCount' => $showViewCount,
+            'isDraftPreview' => $isDraftPreview,
         ]);
     }
 
@@ -350,7 +377,23 @@ final class BlogController {
     }
 
     public function tag(string $slug): void {
-        View::render('tag', ['posts' => $this->posts(null, null, $slug), 'tag' => $slug]);
+        $tagName = $_GET['name'] ?? null;
+        if (!is_string($tagName)
+            || strlen($tagName) > 100
+            || preg_match('/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_]{0,63}$/u', $tagName) !== 1) {
+            $tagName = null;
+        } else {
+            $tagName = mb_strtolower($tagName, 'UTF-8');
+            if (\slugify($tagName) !== $slug) {
+                $tagName = null;
+            }
+        }
+        View::render('tag', [
+            'posts' => $this->posts(null, null, $tagName === null ? $slug : null, 100, 0, $tagName),
+            'tag' => $tagName ?? $slug,
+            'tagSlug' => $slug,
+            'tagName' => $tagName,
+        ]);
     }
 
     public function rss(): void {

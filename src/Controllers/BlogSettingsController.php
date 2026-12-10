@@ -22,9 +22,11 @@ final class BlogSettingsController {
             http_response_code(409);
             exit('No blog has been set up for this account.');
         }
-        $metadataQuery = $pdo->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
+        $metadataQuery = $pdo->prepare('SELECT signature,footnote_margin_notes FROM blog_metadata WHERE blog_id=?');
         $metadataQuery->execute([(int)$blog['id']]);
-        $blogSignature = (string)($metadataQuery->fetchColumn() ?: '');
+        $metadata = $metadataQuery->fetch() ?: [];
+        $blogSignature = (string)($metadata['signature'] ?? '');
+        $footnoteMarginNotes = (bool)($metadata['footnote_margin_notes'] ?? false);
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
         $viewSettingQuery->execute([(int)$blog['id']]);
         $showViewCount = (bool)$viewSettingQuery->fetchColumn();
@@ -36,6 +38,7 @@ final class BlogSettingsController {
             $description = trim($this->postString('description'));
             $signature = trim($this->postString('signature'));
             $showViewCount = $this->postString('show_view_count') === '1';
+            $footnoteMarginNotes = $this->postString('footnote_margin_notes') === '1';
             $theme = $this->postString('theme', 'paper');
             $accent = $this->optionalColor('accent_color');
             $background = $this->optionalColor('background_color');
@@ -60,11 +63,17 @@ final class BlogSettingsController {
                 ]);
                 $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
                 $signatureSql = $driver === 'sqlite'
-                    ? 'INSERT INTO blog_metadata(blog_id,signature) VALUES(?,?)
-                       ON CONFLICT(blog_id) DO UPDATE SET signature=excluded.signature'
-                    : 'INSERT INTO blog_metadata(blog_id,signature) VALUES(?,?)
-                       ON DUPLICATE KEY UPDATE signature=VALUES(signature)';
-                $pdo->prepare($signatureSql)->execute([(int)$blog['id'], $signature]);
+                    ? 'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes) VALUES(?,?,?)
+                       ON CONFLICT(blog_id) DO UPDATE SET signature=excluded.signature,
+                           footnote_margin_notes=excluded.footnote_margin_notes'
+                    : 'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes) VALUES(?,?,?)
+                       ON DUPLICATE KEY UPDATE signature=VALUES(signature),
+                           footnote_margin_notes=VALUES(footnote_margin_notes)';
+                $pdo->prepare($signatureSql)->execute([
+                    (int)$blog['id'],
+                    $signature,
+                    $footnoteMarginNotes ? 1 : 0,
+                ]);
                 $viewSettingSql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
                     ? 'INSERT INTO blog_view_settings(blog_id,show_view_count) VALUES(?,?)
                        ON CONFLICT(blog_id) DO UPDATE SET show_view_count=excluded.show_view_count'
@@ -103,6 +112,7 @@ final class BlogSettingsController {
             'blog' => $blog,
             'blogSignature' => $blogSignature,
             'showViewCount' => $showViewCount,
+            'footnoteMarginNotes' => $footnoteMarginNotes,
             'images' => $images,
             'error' => $error,
             'saved' => ($_GET['saved'] ?? '') === '1',
