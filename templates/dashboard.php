@@ -18,6 +18,56 @@ declare(strict_types=1);
         <button class="button" type="submit">Log out</button>
     </form>
 </div>
+<section class="writing-stats" aria-labelledby="writing-stats-heading">
+    <h2 id="writing-stats-heading">Writing statistics</h2>
+    <div class="writing-stats__cards">
+        <div class="writing-stats__card">
+            <span>Words today</span>
+            <strong data-stat="words-today" data-value="<?= (int)$writingStats['words_today'] ?>"><?= number_format((int)$writingStats['words_today']) ?></strong>
+        </div>
+        <div class="writing-stats__card">
+            <span>Words total</span>
+            <strong data-stat="words-total" data-value="<?= (int)$writingStats['words_total'] ?>"><?= number_format((int)$writingStats['words_total']) ?></strong>
+        </div>
+        <div class="writing-stats__card">
+            <span>Published articles</span>
+            <strong data-stat="published-articles" data-value="<?= (int)$writingStats['published_articles'] ?>"><?= number_format((int)$writingStats['published_articles']) ?></strong>
+        </div>
+        <div class="writing-stats__card">
+            <span>Reading minutes</span>
+            <strong data-stat="reading-minutes" data-value="<?= (int)$writingStats['reading_minutes'] ?>"><?= number_format((int)$writingStats['reading_minutes']) ?></strong>
+        </div>
+    </div>
+    <h3>Published words by last-change date</h3>
+    <p class="writing-stats__description">Daily cells show the current word count of published articles last changed on that date.</p>
+    <div class="writing-heatmap-scroll">
+        <div class="writing-heatmap" style="--week-count: <?= count($heatmapWeeks) ?>">
+            <div class="writing-heatmap__months" aria-hidden="true">
+                <?php foreach ($heatmapMonths as $monthIndex => $month): ?>
+                    <?php if ($monthIndex === 0) continue; ?>
+                    <span style="grid-column: <?= (int)$month['column'] ?> / span <?= min(4, count($heatmapWeeks) - (int)$month['column'] + 1) ?>"><?= \Inklet\Core\Security::e($month['label']) ?></span>
+                <?php endforeach; ?>
+            </div>
+            <div class="writing-heatmap__grid">
+                <?php foreach ($heatmapWeeks as $week): ?>
+                    <div class="writing-heatmap__week">
+                        <?php foreach ($week as $day): ?>
+                            <?php if ($day === null): ?>
+                                <span class="writing-heatmap__day writing-heatmap__day--empty" aria-hidden="true"></span>
+                            <?php else: ?>
+                                <span class="writing-heatmap__day" data-date="<?= \Inklet\Core\Security::e($day['date']) ?>"
+                                      data-words="<?= (int)$day['words'] ?>" data-level="<?= (int)$day['level'] ?>"
+                                      title="<?= \Inklet\Core\Security::e($day['label'] . ': ' . number_format((int)$day['words']) . ' words') ?>"
+                                      aria-label="<?= \Inklet\Core\Security::e($day['label'] . ': ' . number_format((int)$day['words']) . ' words') ?>"></span>
+                            <?php endif; ?>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+    <p class="writing-stats__legend"><span>Fewer words</span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>More words</span></p>
+</section>
 <p><a href="/dashboard/transfer">Importing and exporting posts</a></p>
 <div class="dashboard-post-controls">
     <nav aria-label="Filter posts">

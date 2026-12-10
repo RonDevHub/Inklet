@@ -25,7 +25,7 @@ declare(strict_types=1);
                 <summary class="editor-icon" aria-label="Hashtags" title="Hashtags"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M226.9 29c2.8-13-5.5-25.7-18.4-28.5S182.7 6 180 18.9L156.6 128 68.5 128c-13.3 0-24 10.7-24 24s10.7 24 24 24l77.8 0-34.3 160-88 0c-13.3 0-24 10.7-24 24s10.7 24 24 24l77.7 0-21.2 99c-2.8 13 5.5 25.7 18.4 28.5s25.7-5.5 28.5-18.4l23.4-109 155.4 0-21.2 99c-2.8 13 5.5 25.7 18.4 28.5s25.7-5.5 28.5-18.4l23.4-109 88 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-77.7 0 34.3-160 88.1 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-77.8 0 21.2-99c2.8-13-5.5-25.7-18.4-28.5S387.2 6 384.4 18.9l-23.4 109.1-155.4 0 21.2-99zM195.4 176l155.4 0-34.3 160-155.4 0 34.3-160z"/></svg></summary>
                 <div class="editor-options-panel editor-hashtag-panel">
                     <h2>Hashtags</h2>
-                    <label for="editor-tags">Tags (separated by commas, maximum 10)</label>
+                    <label for="editor-tags">Manual tags (comma-separated, maximum 10; inline hashtags are added automatically)</label>
                     <input id="editor-tags" name="tags" value="<?= \Inklet\Core\Security::e(implode(', ',$postTags??[])) ?>">
                     <?php if (!empty($availableTags)): ?>
                         <p>Tags already used:</p>
@@ -90,6 +90,31 @@ declare(strict_types=1);
                 </div>
             </details>
             <?php endif; ?>
+            <?php if (is_array($post) && isset($post['id']) && ($post['status'] ?? '') === 'draft'): ?>
+            <details class="editor-draft-share-options" id="editor-draft-share" name="editor-toolbar-menus"<?= is_string($draftShareToken ?? null) || is_string($draftShareMessage ?? null) ? ' open' : '' ?>>
+                <summary class="editor-icon" aria-label="Share draft for proofreading" title="Share draft for proofreading">
+                    <svg aria-hidden="true" viewBox="0 0 640 512"><path fill="currentColor" d="M582.5 64.3C614.8 67.6 640 94.9 640 128l0 256-.3 6.5c-3.1 30.1-27 54.1-57.1 57.1l-6.5 .3-512 0-6.5-.3c-30.1-3.1-54.1-27-57.1-57.1L0 384 0 128C0 94.9 25.2 67.6 57.5 64.3l6.5-.3 512 0 6.5 .3zM64 112c-8.8 0-16 7.2-16 16l0 256c0 8.8 7.2 16 16 16l512 0c8.8 0 16-7.2 16-16l0-256c0-8.8-7.2-16-16-16L64 112zm80 64c26.5 0 48 21.5 48 48 0 10.3-3.3 19.8-8.8 27.6 10.2 8.8 16.8 21.8 16.8 36.4 0 26.5-21.5 48-48 48l-40 0c-7.7 0-14.2-5.5-15.7-12.8L96 320 96 192c0-8.8 7.2-16 16-16l32 0zm160 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-48 0 0 32 32 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-32 0 0 32 48 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-64 0c-8.8 0-16-7.2-16-16l0-128 .3-3.2c1.5-7.3 8-12.8 15.7-12.8l64 0zm112 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-16 0 0 112c0 8.8-7.2 16-16 16s-16-7.2-16-16l0-112-16 0c-8.8 0-16-7.2-16-16s7.2-16 16-16l64 0zm88 0c22.1 0 40 17.9 40 40l0 104c0 8.8-7.2 16-16 16s-16-7.2-16-16l0-32-32 0 0 32c0 8.8-7.2 16-16 16s-16-7.2-16-16l0-104c0-22.1 17.9-40 40-40l16 0zM128 304l24 0c8.8 0 16-7.2 16-16s-7.2-16-16-16l-24 0 0 32zm360-96c-4.4 0-8 3.6-8 8l0 40 32 0 0-40c0-4.4-3.6-8-8-8l-16 0zM128 240l16 0c8.8 0 16-7.2 16-16s-7.2-16-16-16l-16 0 0 32z"/></svg>
+                </summary>
+                <div class="editor-options-panel editor-draft-share-panel" aria-labelledby="editor-draft-share-title">
+                    <h2 id="editor-draft-share-title">Share draft for proofreading</h2>
+                    <p>Anyone with the private link can read this unpublished draft. The link stops working when the post is published or you revoke it.</p>
+                    <?php if (is_string($draftShareMessage ?? null)): ?><p role="status"><?= \Inklet\Core\Security::e($draftShareMessage) ?></p><?php endif; ?>
+                    <?php if (is_string($draftShareToken ?? null)): ?>
+                        <?php $draftShareUrl = rtrim((string)\Inklet\Core\App::config('url'), '/') . '/draft-preview/' . $draftShareToken; ?>
+                        <label for="draft-share-link">New private link (shown only once)</label>
+                        <input id="draft-share-link" type="url" readonly value="<?= \Inklet\Core\Security::e($draftShareUrl) ?>">
+                    <?php elseif (!empty($draftShareActive)): ?>
+                        <p>A private link is active. Generating a new one will invalidate the previous link.</p>
+                    <?php endif; ?>
+                    <button type="submit" form="draft-share-create-form">
+                        <?= !empty($draftShareActive) ? 'Generate a new link' : 'Generate private link' ?>
+                    </button>
+                    <?php if (!empty($draftShareActive)): ?>
+                        <button type="submit" form="draft-share-revoke-form">Revoke link</button>
+                    <?php endif; ?>
+                </div>
+            </details>
+            <?php endif; ?>
             <details class="editor-options" name="editor-toolbar-menus"<?= !empty($error) ? ' open' : '' ?>>
                 <summary class="editor-icon" aria-label="Post options" title="Post options"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M205.5 92.7l13.7-60.7 73.6 0 13.7 60.7c1.7 7.4 6.8 13.6 13.8 16.7 10.8 4.8 21 10.7 30.4 17.6 6.1 4.5 14.1 5.9 21.4 3.6l59.5-18.5 36.8 63.8-45.8 42.3c-5.6 5.2-8.4 12.7-7.6 20.2 1.3 11.5 1.3 23.7 0 35.2-.8 7.6 2 15.1 7.6 20.2l45.8 42.3-36.8 63.8-59.5-18.5c-7.3-2.3-15.2-.9-21.4 3.6-9.4 6.9-19.6 12.9-30.4 17.6-7 3.1-12.1 9.3-13.8 16.7l-13.7 60.7-73.6 0-13.7-60.7c-1.7-7.4-6.8-13.6-13.8-16.7-10.8-4.8-21-10.7-30.4-17.6-6.1-4.5-14.1-5.9-21.4-3.6l-59.5 18.5-36.8-63.8 45.8-42.3c5.6-5.2 8.4-12.7 7.6-20.2-1.3-11.5-1.3-23.7 0-35.2 .8-7.6-2-15.1-7.6-20.2l-45.8-42.3 36.8-63.8 59.5 18.5c7.3 2.3 15.2 .9 21.4-3.6 9.4-6.9 19.6-12.9 30.4-17.6 7-3.1 12.1-9.3 13.8-16.7zM212.8-16c-18.7 0-34.9 13-39 31.2L161.2 70.8c-6.3 3.2-12.3 6.7-18.2 10.5L88.6 64.4c-17.9-5.6-37.2 2-46.5 18.2L-1.1 157.4c-9.3 16.2-6.2 36.7 7.5 49.4l41.9 38.7c-.3 6.9-.3 14 0 21L6.4 305.2c-13.7 12.7-16.9 33.2-7.5 49.4l43.2 74.8c9.3 16.2 28.7 23.7 46.5 18.2l54.5-16.9c5.9 3.8 11.9 7.3 18.2 10.5l12.6 55.6c4.1 18.2 20.3 31.2 39 31.2l86.4 0c18.7 0 34.9-13 39-31.2l12.6-55.6c6.3-3.2 12.3-6.7 18.2-10.5l54.5 16.9c17.9 5.6 37.2-2 46.5-18.2l43.2-74.8c9.3-16.2 6.2-36.7-7.5-49.4l-41.9-38.7c.3-6.9 .3-14 0-21l41.9-38.7c13.7-12.7 16.8-33.2 7.5-49.4L470 82.6c-9.4-16.2-28.7-23.7-46.5-18.2L369 81.3c-5.9-3.8-11.9-7.3-18.2-10.5L338.3 15.2C334.1-3 317.9-16 299.2-16l-86.4 0zM304 256a48 48 0 1 1 -96 0 48 48 0 1 1 96 0zm-48-96a96 96 0 1 0 0 192 96 96 0 1 0 0-192z"/></svg></summary>
                 <div class="editor-options-panel">
@@ -142,3 +167,15 @@ declare(strict_types=1);
         <p id="editor-status" class="muted" role="status" aria-live="polite"></p>
     </form>
 </div>
+<?php if (is_array($post) && isset($post['id']) && ($post['status'] ?? '') === 'draft'): ?>
+<form id="draft-share-create-form" method="post" action="/editor/<?= (int)$post['id'] ?>/draft-share" hidden>
+    <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+    <input type="hidden" name="action" value="create">
+</form>
+<?php if (!empty($draftShareActive)): ?>
+    <form id="draft-share-revoke-form" method="post" action="/editor/<?= (int)$post['id'] ?>/draft-share" hidden>
+        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+        <input type="hidden" name="action" value="revoke">
+    </form>
+<?php endif; ?>
+<?php endif; ?>

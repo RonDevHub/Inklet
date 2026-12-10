@@ -26,6 +26,7 @@ use Inklet\Services\PostScheduler;
 use Inklet\Services\MediaUploadException;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\Captcha;
+use Inklet\Services\DraftSharing;
 use Inklet\Services\UnderAttack;
 use Inklet\Services\PostTransfer;
 use Inklet\Services\RememberMe;
@@ -58,6 +59,7 @@ check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AN
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='captcha_provider_settings'")->fetchColumn() === 1, 'Migrations create self-hosted Cap endpoint storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='under_attack_configuration'")->fetchColumn() === 1, 'Migrations create Under Attack configuration storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_schedules'")->fetchColumn() === 1, 'Migrations create scheduled post storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='draft_shares'")->fetchColumn() === 1, 'Migrations create draft-share token storage');
 
 $encrypted = Security::encrypt('test secret');
 check(Security::decrypt($encrypted) === 'test secret', 'Encrypted values round-trip');
@@ -87,6 +89,41 @@ try {
 $originalCookieEnv = [];
 foreach (['SESSION_SECURE_COOKIE', 'APP_URL'] as $key) {
     $originalCookieEnv[$key] = [array_key_exists($key, $_ENV), $_ENV[$key] ?? null];
+}
+$originalCookiePrefix = [array_key_exists('INKLET_COOKIE_PREFIX', $_ENV), $_ENV['INKLET_COOKIE_PREFIX'] ?? null];
+$originalCookiePrefixServer = [array_key_exists('INKLET_COOKIE_PREFIX', $_SERVER), $_SERVER['INKLET_COOKIE_PREFIX'] ?? null];
+$originalCookiePrefixProcess = getenv('INKLET_COOKIE_PREFIX');
+$_ENV['INKLET_COOKIE_PREFIX'] = 'inklet';
+check(Env::cookieName('session') === 'inklet_session'
+    && RememberMe::cookieName() === 'inklet_remember'
+    && UnderAttack::cookieName() === 'inklet_under_attack',
+    'Default cookie names remain compatible');
+$_ENV['INKLET_COOKIE_PREFIX'] = 'inklet_blog_one';
+check(Env::cookieName('session') === 'inklet_blog_one_session'
+    && RememberMe::cookieName() === 'inklet_blog_one_remember'
+    && UnderAttack::cookieName() === 'inklet_blog_one_under_attack',
+    'Cookie prefix isolates all per-instance cookies');
+$_ENV['INKLET_COOKIE_PREFIX'] = 'bad.prefix';
+try {
+    Env::cookieName('session');
+    check(false, 'Invalid cookie prefixes are rejected');
+} catch (InvalidArgumentException) {
+    check(true, 'Invalid cookie prefixes are rejected');
+}
+if ($originalCookiePrefix[0]) {
+    $_ENV['INKLET_COOKIE_PREFIX'] = $originalCookiePrefix[1];
+} else {
+    unset($_ENV['INKLET_COOKIE_PREFIX']);
+}
+if ($originalCookiePrefixServer[0]) {
+    $_SERVER['INKLET_COOKIE_PREFIX'] = $originalCookiePrefixServer[1];
+} else {
+    unset($_SERVER['INKLET_COOKIE_PREFIX']);
+}
+if ($originalCookiePrefixProcess !== false) {
+    putenv('INKLET_COOKIE_PREFIX=' . $originalCookiePrefixProcess);
+} else {
+    putenv('INKLET_COOKIE_PREFIX');
 }
 $originalHttpsServerValue = [array_key_exists('HTTPS', $_SERVER), $_SERVER['HTTPS'] ?? null];
 $_ENV['SESSION_SECURE_COOKIE'] = 'auto';
@@ -131,6 +168,27 @@ check(true, 'CSRF token is accepted for its session');
 $rendered = Markdown::render('<script>alert(1)</script>' . "\n\n" . '[unsafe](javascript:alert(1))');
 check(!str_contains($rendered, '<script>') && !preg_match('/href=["\']javascript:/i', $rendered), 'Markdown output blocks executable markup and URLs');
 check(str_contains(Markdown::render('Grüße aus Köln'), 'Grüße aus Köln'), 'Markdown sanitizer preserves UTF-8 text');
+check(
+    str_contains(Markdown::render('**bold** *italic* ++underlined++ ~~deleted~~'), '<strong>bold</strong>')
+        && str_contains(Markdown::render('**bold** *italic* ++underlined++ ~~deleted~~'), '<em>italic</em>')
+        && str_contains(Markdown::render('**bold** *italic* ++underlined++ ~~deleted~~'), '<ins>underlined</ins>')
+        && str_contains(Markdown::render('**bold** *italic* ++underlined++ ~~deleted~~'), '<del>deleted</del>'),
+    'Markdown renderer supports bold, italic, underline and strikethrough'
+);
+$signatureMarkdown = "**bold**\n*italic* ++underlined++ ~~deleted~~\n\n"
+    . '![scaled](/image/image.png =10%) [link](https://example.org)';
+$renderedSignature = Markdown::render($signatureMarkdown, true);
+check(
+    str_contains($renderedSignature, '<br')
+        && str_contains($renderedSignature, 'width="10%"')
+        && str_contains($renderedSignature, 'src="/image/image.png"')
+        && str_contains($renderedSignature, 'href="https://example.org"')
+        && str_contains($renderedSignature, '<ins>underlined</ins>'),
+    'Signature Markdown supports line breaks, sized uploaded images and safe links'
+);
+check(Markdown::readingTime(str_repeat('Wort ', 200)) === '≈ 1 Minute'
+    && Markdown::readingTime(str_repeat('Wort ', 201)) === '≈ 2 Minuten',
+    'Reading-time estimate rounds up at 200 words per minute');
 check(Markdown::title("# Ein **Titel**\n\nText") === 'Ein Titel', 'Editor title comes from the first Markdown heading');
 check(Markdown::title("Text ohne Überschrift") === '', 'An ordinary first line does not become a title');
 [$before, $after, $hasMore] = Markdown::splitMore("Anfang\n\n<!--more-->\n\nEnde");
@@ -146,6 +204,15 @@ check($hasMore && str_contains($overview, 'Alt'), 'Existing excerpts remain visi
 $overviewPost['excerpt'] = '';
 [$overview, $hasMore] = Markdown::overview($overviewPost);
 check(!$hasMore && str_contains($overview, 'Vollständiger Text'), 'Unmarked posts without excerpts appear in full');
+$overviewPost = [
+    'title' => 'Footnote overview',
+    'body_markdown' => "Intro[^detail]\n\n<!--more-->\n\nLong text.\n\n[^detail]: Note defined after the overview marker.",
+    'excerpt' => '',
+];
+[$overview, $hasMore] = Markdown::overview($overviewPost);
+check($hasMore && str_contains($overview, 'Note defined after the overview marker.')
+    && str_contains($overview, 'href="#fn-detail"'),
+    'Footnote references in a post overview resolve definitions placed after the more marker');
 $extendedMarkdown = Markdown::render(
     '![Markdown image](https://example.org/image.png)' . "\n\n"
     . '<img src="https://example.org/inline.png" onerror="alert(1)"> <sub>sub</sub> <sup>sup</sup> <ins>underlined</ins>'
@@ -157,6 +224,68 @@ check(
         && str_contains($extendedMarkdown, '<sup>sup</sup>')
         && str_contains($extendedMarkdown, '<ins>underlined</ins>'),
     'Markdown supports HTTPS images and the requested inline HTML tags'
+);
+$footnoteMarkdown = Markdown::render(
+    'Text with a note[^source] and another reference[^source].' . "\n\n"
+    . '[^source]: **A formatted note** with a [safe link](https://example.org).'
+);
+check(
+    substr_count($footnoteMarkdown, 'href="#fn-source"') === 2
+        && substr_count($footnoteMarkdown, 'id="fn-source"') === 1
+        && str_contains($footnoteMarkdown, 'id="fnref-source-1"')
+        && str_contains($footnoteMarkdown, 'id="fnref-source-2"')
+        && str_contains($footnoteMarkdown, '<strong>A formatted note</strong>')
+        && substr_count($footnoteMarkdown, 'class="footnote-backref"') === 2,
+    'Markdown footnotes render one numbered endnote with formatted text and a backlink for each reference'
+);
+$missingFootnote = Markdown::render('A missing reference [^missing].');
+check(str_contains($missingFootnote, '[^missing]') && !str_contains($missingFootnote, 'class="footnotes"'),
+    'Undefined footnote references remain ordinary text');
+$codeFootnote = Markdown::render(
+    'Inline code `[^code]` and a valid reference[^code].' . "\n\n"
+    . "```markdown\n[^code]: code-only definition\n```\n\n"
+    . '[^code]: visible definition'
+);
+check(
+    str_contains($codeFootnote, '<code>[^code]</code>')
+        && str_contains($codeFootnote, 'visible definition')
+        && str_contains($codeFootnote, '<code>[^code]: code-only definition</code>')
+        && substr_count($codeFootnote, 'id="fn-code"') === 1,
+    'Footnote syntax inside code remains untouched while real definitions resolve'
+);
+$marginFootnotes = Markdown::render(
+    'A note[^margin].' . "\n\n" . '[^margin]: Side note text.',
+    false,
+    true
+);
+check(
+    str_contains($marginFootnotes, 'class="footnote-reference footnote-margin"')
+        && str_contains($marginFootnotes, 'class="footnote-sidenote"')
+        && str_contains($marginFootnotes, 'href="#fn-margin-margin"')
+        && str_contains($marginFootnotes, 'id="fn-margin-margin"')
+        && str_contains($marginFootnotes, 'class="footnotes footnotes-margin"'),
+    'The optional margin-note mode emits responsive sidenotes while retaining endnotes as fallback'
+);
+$sanitizedFootnoteMarkup = Markdown::render(
+    '<span id="not-a-footnote" class="evil footnote-margin" onclick="alert(1)">safe</span>'
+);
+check(
+    str_contains($sanitizedFootnoteMarkup, '<span class="footnote-margin">safe</span>')
+        && !str_contains($sanitizedFootnoteMarkup, 'onclick')
+        && !str_contains($sanitizedFootnoteMarkup, 'not-a-footnote')
+        && !str_contains($sanitizedFootnoteMarkup, 'evil'),
+    'The footnote sanitizer restricts generated classes and IDs and removes event handlers'
+);
+$hashtagSource = 'Use #WriteFreely and #Café; foo#bar; URL https://example.org/#fragment; '
+    . '`#inline` and [#link](https://example.org) and <a href="https://example.org">#raw-link</a> '
+    . 'and <code>#raw-code</code>.' . "\n\n" . "```markdown\n#fenced\n```";
+$hashtagHtml = Markdown::render($hashtagSource);
+check(
+    substr_count($hashtagHtml, 'class="inline-hashtag"') === 2
+        && str_contains($hashtagHtml, 'href="/tag/writefreely?name=writefreely"')
+        && str_contains($hashtagHtml, 'href="/tag/' . slugify('café') . '?name=caf%C3%A9"')
+        && Markdown::hashtags($hashtagSource) === ['writefreely', 'café'],
+    'Inline hashtags link to their tag archives while URLs, inline code, fenced code, and link labels are ignored'
 );
 check(
     !str_contains($extendedMarkdown, 'onerror')
@@ -178,6 +307,7 @@ $sizedImage = Markdown::render(
     '![Wide image](/media/' . $imageFilename . ' =640x360)' . "\n\n"
     . '![Height only](/media/' . $imageFilename . ' =x300)' . "\n\n"
     . '![Percentage](/media/' . $imageFilename . ' =50%)' . "\n\n"
+    . '![Public static image](/image/image.png =10%)' . "\n\n"
     . '![External](https://example.org/image.png =25)'
 );
 check(
@@ -187,6 +317,9 @@ check(
         && str_contains($sizedImage, 'width="50%"')
         && str_contains($sizedImage, '<img src="https://example.org/image.png"')
         && str_contains($sizedImage, 'width="25"')
+        && str_contains($sizedImage, 'src="/image/image.png"')
+        && str_contains($sizedImage, 'width="10%"')
+        && !str_contains(Markdown::render('![Traversal](/image/../private.png)'), '<img')
         && !str_contains(Markdown::render('![Invalid](/media/' . $imageFilename . ' =6000x9000)'), 'width="6000"')
         && !str_contains(Markdown::render("```\n![Code](/media/" . $imageFilename . " =640x360)\n```"), '<img'),
     'Markdown supports validated image dimensions for local and external images without interpreting image syntax in code blocks'
@@ -225,19 +358,19 @@ $pdo->prepare(
     'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
 )->execute([1, $rememberSelector, hash('sha256', $rememberValidator), time() + 86400, time()]);
 $_SESSION = [];
-$_COOKIE[RememberMe::COOKIE_NAME] = $rememberSelector . '.' . $rememberValidator;
+$_COOKIE[RememberMe::cookieName()] = $rememberSelector . '.' . $rememberValidator;
 RememberMe::restore();
 check(($_SESSION['user_id'] ?? null) === 1, 'A valid remember-me token restores an active user session');
 RememberMe::revokeCurrent();
 check((int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $rememberSelector . "'")->fetchColumn() === 0
-    && !isset($_COOKIE[RememberMe::COOKIE_NAME]),
+    && !isset($_COOKIE[RememberMe::cookieName()]),
     'Logging out revokes the current remember-me token');
 $badRememberSelector = str_repeat('c', 32);
 $pdo->prepare(
     'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
 )->execute([1, $badRememberSelector, hash('sha256', $rememberValidator), time() + 86400, time()]);
 unset($_SESSION['user_id']);
-$_COOKIE[RememberMe::COOKIE_NAME] = $badRememberSelector . '.' . str_repeat('d', 64);
+$_COOKIE[RememberMe::cookieName()] = $badRememberSelector . '.' . str_repeat('d', 64);
 RememberMe::restore();
 check(!isset($_SESSION['user_id'])
     && (int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $badRememberSelector . "'")->fetchColumn() === 0,
@@ -247,12 +380,12 @@ $twoFactorSelector = str_repeat('e', 32);
 $pdo->prepare(
     'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
 )->execute([1, $twoFactorSelector, hash('sha256', $rememberValidator), time() + 86400, time()]);
-$_COOKIE[RememberMe::COOKIE_NAME] = $twoFactorSelector . '.' . $rememberValidator;
+$_COOKIE[RememberMe::cookieName()] = $twoFactorSelector . '.' . $rememberValidator;
 RememberMe::restore();
 check(!isset($_SESSION['user_id']) && $_SESSION['_2fa_user_id'] === 1,
     'Remember-me restoration does not bypass an active two-factor challenge');
 $_SESSION = [];
-unset($_COOKIE[RememberMe::COOKIE_NAME]);
+unset($_COOKIE[RememberMe::cookieName()]);
 RememberMe::issue(1);
 $issuedRememberToken = $pdo->query(
     'SELECT selector,token_hash,expires_at FROM remember_tokens
@@ -269,6 +402,80 @@ $pdo->prepare('DELETE FROM remember_tokens WHERE selector=?')->execute([$issuedR
 $_SESSION = [];
 $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Test','test',1)");
 $pdo->exec("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,'A title','a-title','Body','draft',1,1)");
+$GLOBALS['config']['url'] = 'http://localhost:8080';
+$draftShareOriginalMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+$draftShareOriginalPost = $_POST;
+$draftShareOriginalSession = $_SESSION;
+$_SESSION = ['user_id' => 1];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['_csrf' => Security::csrf(), 'action' => 'create'];
+ob_start();
+(new DashboardController())->draftShare('1');
+ob_end_clean();
+$firstDraftShareToken = $_SESSION['_draft_share_flash']['token'] ?? '';
+$storedDraftShareHash = (string)$pdo->query('SELECT token_hash FROM draft_shares WHERE post_id=1')->fetchColumn();
+check(
+    is_string($firstDraftShareToken)
+        && preg_match('/^[a-f0-9]{64}$/D', $firstDraftShareToken) === 1
+        && hash_equals($storedDraftShareHash, hash('sha256', $firstDraftShareToken))
+        && $storedDraftShareHash !== $firstDraftShareToken,
+    'Draft share creation generates a cryptographic token and stores only its hash'
+);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+ob_start();
+(new DashboardController())->edit('1');
+$draftShareEditorHtml = (string)ob_get_clean();
+check(
+    str_contains($draftShareEditorHtml, 'http://localhost:8080/draft-preview/' . $firstDraftShareToken)
+        && !isset($_SESSION['_draft_share_flash']),
+    'New draft share link is shown once to the owner in the editor'
+);
+ob_start();
+(new BlogController())->blog('test');
+$publicBlogHtml = (string)ob_get_clean();
+check(!str_contains($publicBlogHtml, 'A title'), 'Shared drafts remain absent from public blog listings');
+$draftShareViewsBefore = (int)$pdo->query('SELECT COUNT(*) FROM post_view_counts WHERE post_id=1')->fetchColumn();
+ob_start();
+(new BlogController())->draftPreview($firstDraftShareToken);
+$draftPreviewHtml = (string)ob_get_clean();
+$draftShareViewsAfter = (int)$pdo->query('SELECT COUNT(*) FROM post_view_counts WHERE post_id=1')->fetchColumn();
+check(
+    str_contains($draftPreviewHtml, 'Unpublished draft preview')
+        && str_contains($draftPreviewHtml, '<h1>A title</h1>')
+        && str_contains($draftPreviewHtml, 'name="robots" content="noindex,nofollow"')
+        && !str_contains($draftPreviewHtml, 'rel="canonical"')
+        && $draftShareViewsBefore === $draftShareViewsAfter,
+    'Draft share renders an unlisted preview without counting a public view'
+);
+check(DraftSharing::findDraftByToken('invalid-token') === null,
+    'Malformed draft-share tokens are rejected');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['_csrf' => Security::csrf(), 'action' => 'create'];
+ob_start();
+(new DashboardController())->draftShare('1');
+ob_end_clean();
+$replacementDraftShareToken = $_SESSION['_draft_share_flash']['token'] ?? '';
+check(
+    is_string($replacementDraftShareToken)
+        && $replacementDraftShareToken !== $firstDraftShareToken
+        && DraftSharing::findDraftByToken($firstDraftShareToken) === null
+        && DraftSharing::findDraftByToken($replacementDraftShareToken) !== null,
+    'Regenerating a draft share invalidates its previous link'
+);
+$_POST = ['_csrf' => Security::csrf(), 'action' => 'revoke'];
+ob_start();
+(new DashboardController())->draftShare('1');
+ob_end_clean();
+check(DraftSharing::findDraftByToken($replacementDraftShareToken) === null
+    && !DraftSharing::hasActiveLink(1),
+    'Revoking a draft share immediately invalidates its link');
+$_POST = $draftShareOriginalPost;
+$_SESSION = $draftShareOriginalSession;
+if ($draftShareOriginalMethod === null) {
+    unset($_SERVER['REQUEST_METHOD']);
+} else {
+    $_SERVER['REQUEST_METHOD'] = $draftShareOriginalMethod;
+}
 $pendingFilename = str_repeat('d', 64) . '.png';
 $pdo->prepare(
     'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
@@ -487,10 +694,10 @@ check(
     'Under Attack challenges dynamic pages but exempts feeds, app manifests, cron, and static assets'
 );
 $cookieExpiry = time() + 3600;
-$_COOKIE[UnderAttack::COOKIE_NAME] = $cookieExpiry . '.'
+$_COOKIE[UnderAttack::cookieName()] = $cookieExpiry . '.'
     . hash_hmac('sha256', 'inklet-under-attack:' . $cookieExpiry, (string)App::config('key'));
 check(UnderAttack::isVerified(), 'Valid Under Attack cookie bypasses repeat challenges');
-$_COOKIE[UnderAttack::COOKIE_NAME] .= 'invalid';
+$_COOKIE[UnderAttack::cookieName()] .= 'invalid';
 check(!UnderAttack::isVerified(), 'Invalid Under Attack cookies are rejected');
 $_COOKIE = [];
 $pdo->exec('UPDATE under_attack_configuration SET enabled=0 WHERE id=1');
@@ -501,6 +708,7 @@ $_POST = [
     'title' => 'Designed blog',
     'description' => 'A customized blog',
     'show_view_count' => '1',
+    'footnote_margin_notes' => '1',
     'theme' => 'forest',
     'accent_color' => '#315b3c',
     'accent_color_custom' => '0',
@@ -527,13 +735,21 @@ check(
     (int)$pdo->query('SELECT show_view_count FROM blog_view_settings WHERE blog_id=1')->fetchColumn() === 1,
     'Blog design settings persist public post view counts'
 );
-unset($_POST['show_view_count']);
+check(
+    (int)$pdo->query('SELECT footnote_margin_notes FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 1,
+    'Blog design settings persist the optional margin-note preference'
+);
+unset($_POST['show_view_count'], $_POST['footnote_margin_notes']);
 ob_start();
 (new BlogSettingsController())->settings();
 ob_end_clean();
 check(
     (int)$pdo->query('SELECT show_view_count FROM blog_view_settings WHERE blog_id=1')->fetchColumn() === 0,
     'Unchecking public post view counts disables the public display'
+);
+check(
+    (int)$pdo->query('SELECT footnote_margin_notes FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 0,
+    'Margin notes default to the standard endnote layout when unchecked'
 );
 $_POST['show_view_count'] = '1';
 $_POST['theme'] = 'invalid';
@@ -584,16 +800,23 @@ check(substr_count($legacyColorSettings, 'custom" value="0"') >= 3,
     'Previously stored theme palette colors are not mistaken for custom overrides');
 $pdo->exec("UPDATE blogs SET theme='forest',accent_color=NULL,background_color=NULL,text_color=NULL WHERE id=1");
 $_SERVER['REQUEST_METHOD'] = 'POST';
-$_POST = ['_csrf' => Security::csrf(), 'body_markdown' => '# Preview' . "\n\n" . '<script>alert(1)</script>'];
+$pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([1, 1]);
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'body_markdown' => '# Preview' . "\n\n" . 'Text[^note]' . "\n\n" . '[^note]: Preview note.' . "\n\n" . '<script>alert(1)</script>',
+];
 ob_start();
 (new DashboardController())->preview();
 $previewResponse = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
 check(
     str_contains($previewResponse['html'], '<h1>Preview</h1>')
+        && str_contains($previewResponse['html'], 'class="footnote-reference footnote-margin"')
         && !str_contains($previewResponse['html'], '<script>'),
-    'Live editor preview renders Markdown without executable markup'
+    'Live editor preview applies the blog footnote layout and removes executable markup'
 );
+$pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([0, 1]);
 $_SERVER['REQUEST_METHOD'] = 'GET';
+set_setting('klipy_api_key_encrypted', $encryptedKlipyKey);
 set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
     throw new ErrorException($message, 0, $severity, $file, $line);
 });
@@ -603,6 +826,7 @@ try {
     $editorHtml = (string)ob_get_clean();
 } finally {
     restore_error_handler();
+    set_setting('klipy_api_key_encrypted', '');
 }
 $hashtagMenuPosition = strpos($editorHtml, 'class="editor-hashtag-options"');
 $mediaMenuPosition = strpos($editorHtml, 'class="editor-media-options"');
@@ -612,6 +836,8 @@ $attachmentInputPosition = strpos($editorHtml, 'id="editor-attachments"');
 $saveDraftPosition = strpos($editorHtml, 'id="editor-save-draft"');
 $saveDraftClosePosition = $saveDraftPosition === false ? false : strpos($editorHtml, '</button>', $saveDraftPosition);
 $lastSavedPosition = strpos($editorHtml, 'id="editor-last-saved"');
+$gifMenuPosition = strpos($editorHtml, 'id="editor-gif-options"');
+$draftSharePosition = strpos($editorHtml, 'id="editor-draft-share"');
 $publishPosition = strpos($editorHtml, 'id="editor-publish"');
 $publishMenuPosition = strpos($editorHtml, 'id="editor-publish-menu"');
 $scheduleInputPosition = strpos($editorHtml, 'id="editor-publish-at"');
@@ -630,6 +856,8 @@ check(
         && $saveDraftClosePosition !== false
         && $lastSavedPosition !== false
         && $publishPosition !== false
+        && $gifMenuPosition !== false
+        && $draftSharePosition !== false
         && $publishMenuPosition !== false
         && $scheduleInputPosition !== false
         && $dashboardIconPosition !== false
@@ -640,6 +868,11 @@ check(
         && $saveDraftPosition > $burgerMenuPosition
         && $lastSavedPosition > $saveDraftPosition
         && $lastSavedPosition < $saveDraftClosePosition
+        && $draftSharePosition > $gifMenuPosition
+        && $draftSharePosition < $burgerMenuPosition
+        && str_contains($editorHtml, 'viewBox="0 0 640 512"')
+        && str_contains($editorHtml, 'form="draft-share-create-form"')
+        && strpos($editorHtml, 'id="draft-share-create-form"') > strpos($editorHtml, '</form>')
         && $publishPosition > $saveDraftPosition
         && $publishMenuPosition > $publishPosition
         && $scheduleInputPosition > $publishMenuPosition
@@ -651,6 +884,8 @@ check(
         && str_contains($editorHtml, 'aria-label="Save as draft"')
         && str_contains($editorHtml, 'aria-label="Publish options"')
         && str_contains($editorHtml, 'type="datetime-local"')
+        && str_contains($editorHtml, 'placeholder="Search KLIPY"')
+        && str_contains($editorHtml, '>Powered by KLIPY</a>')
         && str_contains($editorHtml, 'pre{background:#242827;color:#f1f1f1}')
         && str_contains($editorHtml, 'position:fixed;top:50%;right:auto;left:50%')
         && str_contains($editorHtml, 'name="action" value="published"')
@@ -690,6 +925,18 @@ check(
         && str_contains($adminHtml, 'href="/assets/favicon.svg"'),
     'Administrator global logo and default favicon render'
 );
+$generalPanelPosition = strpos($adminHtml, 'id="panel-general"');
+$registrationPanelPosition = strpos($adminHtml, 'id="panel-registration"');
+$designPanelPosition = strpos($adminHtml, 'id="panel-design"');
+$generalSavePosition = $generalPanelPosition === false ? false : strpos($adminHtml, 'Save settings</button>', $generalPanelPosition);
+$registrationSavePosition = $registrationPanelPosition === false
+    ? false
+    : strpos($adminHtml, 'Save settings</button>', $registrationPanelPosition);
+check($generalSavePosition !== false && $registrationPanelPosition !== false
+    && $generalSavePosition < $registrationPanelPosition
+    && $registrationSavePosition !== false && $designPanelPosition !== false
+    && $registrationSavePosition < $designPanelPosition,
+    'General and registration admin tabs each render a save button');
 
 set_setting('mode', 'single');
 set_setting('registration_enabled', '1');
@@ -801,6 +1048,7 @@ ob_start();
 $secondBlogPage = (string)ob_get_clean();
 check(substr_count($secondBlogPage, '<article>') === 10
     && str_contains($secondBlogPage, 'Seite 2 von 11')
+    && str_contains($secondBlogPage, '01.01.1970 · ≈ 1 Minute')
     && str_contains($secondBlogPage, 'Public page 91</a>') && str_contains($secondBlogPage, 'Public page 82</a>')
     && !str_contains($secondBlogPage, 'Public page 92</a>') && !str_contains($secondBlogPage, 'A title</a>')
     && str_contains($secondBlogPage, 'href="/?page=1"')
@@ -834,20 +1082,34 @@ $_GET = [];
 $_POST = [];
 $pdo->exec(
     "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
-     VALUES(1,'Post views','post-views','Body','published',1,1,1)"
+     VALUES(1,'Post views','post-views','Post body[^source]' || char(10) || char(10) || '[^source]: A public footnote.',
+            'published',1,1,1)"
 );
+$originalBlogSignature = $pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn();
+$pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute(["**Bold**\nnext ++underlined++", 1]);
+$pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([1, 1]);
 $pdo->prepare('UPDATE blog_view_settings SET show_view_count=? WHERE blog_id=?')->execute([1, 1]);
 $_GET = [];
 ob_start();
 (new BlogController())->blogPost('test', 'post-views');
 $firstPostViewHtml = (string)ob_get_clean();
-check(str_contains($firstPostViewHtml, '01.01.1970 · 1 view · <a')
+check(str_contains($firstPostViewHtml, '01.01.1970 · ≈ 1 Minute · 1 view · <a')
+    && str_contains($firstPostViewHtml, 'id="reading-progress"')
+    && str_contains($firstPostViewHtml, 'style="--reading-accent:#315b3c"')
+    && str_contains($firstPostViewHtml, 'src="/assets/reading-progress.js"')
+    && str_contains($firstPostViewHtml, '<strong>Bold</strong>')
+    && str_contains($firstPostViewHtml, '<ins>underlined</ins>')
+    && str_contains($firstPostViewHtml, 'class="footnote-reference footnote-margin"')
+    && str_contains($firstPostViewHtml, 'A public footnote.')
+    && str_contains($firstPostViewHtml, '<br')
     && (int)$pdo->query("SELECT view_count FROM post_view_counts WHERE post_id=(SELECT id FROM posts WHERE slug='post-views')")->fetchColumn() === 1,
-    'Public post view is counted and displayed after its publication date when enabled');
+    'Post page renders reading time, theme-colored progress, and formatted blog signature');
+$pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute([$originalBlogSignature, 1]);
+$pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([0, 1]);
 ob_start();
 (new BlogController())->blogPost('test', 'post-views');
 $secondPostViewHtml = (string)ob_get_clean();
-check(str_contains($secondPostViewHtml, '01.01.1970 · 2 views · <a')
+check(str_contains($secondPostViewHtml, '01.01.1970 · ≈ 1 Minute · 2 views · <a')
     && (int)$pdo->query("SELECT view_count FROM post_view_counts WHERE post_id=(SELECT id FROM posts WHERE slug='post-views')")->fetchColumn() === 2,
     'Repeated public post views increment the displayed count');
 $pdo->prepare('UPDATE blog_view_settings SET show_view_count=? WHERE blog_id=?')->execute([0, 1]);
@@ -863,6 +1125,55 @@ $dashboardViewsHtml = (string)ob_get_clean();
 check(str_contains($dashboardViewsHtml, '3 views'),
     'Dashboard displays post views independently of the public display setting');
 $pdo->exec("DELETE FROM posts WHERE slug='post-views'");
+
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'editor_token' => str_repeat('c', 64),
+    'editor_media_ids' => '',
+    'editor_media_data' => '[]',
+    'title' => 'Hashtag archive',
+    'body_markdown' => 'Inline #WriteFreely and #Café; foo#bar; `#code` and [#link](https://example.org).',
+    'excerpt' => '',
+    'tags' => '',
+    'action' => 'draft',
+];
+$_FILES = [];
+(new DashboardController())->edit();
+$hashtagPostId = (int)$pdo->query("SELECT id FROM posts WHERE slug='hashtag-archive'")->fetchColumn();
+$savedHashtags = $pdo->prepare(
+    'SELECT t.name FROM tags t JOIN post_tags pt ON pt.tag_id=t.id WHERE pt.post_id=? ORDER BY t.name'
+);
+$savedHashtags->execute([$hashtagPostId]);
+check($savedHashtags->fetchAll(PDO::FETCH_COLUMN) === ['café', 'writefreely'],
+    'Saving a post assigns recognized inline hashtags but ignores code, link-label, and embedded hashtags');
+$_SERVER['REQUEST_METHOD'] = 'GET';
+ob_start();
+(new DashboardController())->edit((string)$hashtagPostId);
+$hashtagEditor = (string)ob_get_clean();
+check(str_contains($hashtagEditor, 'data-tag="writefreely"')
+    && str_contains($hashtagEditor, 'data-tag="café"'),
+    'Inline hashtags become available in the editor as previously used tags');
+$pdo->prepare("UPDATE posts SET status='published',published_at=? WHERE id=?")->execute([time(), $hashtagPostId]);
+$_GET = [];
+ob_start();
+(new BlogController())->blogPost('test', 'hashtag-archive');
+$hashtagPostHtml = (string)ob_get_clean();
+check(str_contains($hashtagPostHtml, 'href="/tag/writefreely?name=writefreely">#WriteFreely</a>')
+    && str_contains($hashtagPostHtml, 'href="/tag/' . slugify('café') . '?name=caf%C3%A9">#Café</a>'),
+    'Rendered inline hashtags point to their corresponding hashtag archives');
+$_GET = ['name' => 'café'];
+ob_start();
+(new BlogController())->tag(slugify('café'));
+$hashtagArchiveHtml = (string)ob_get_clean();
+check(str_contains($hashtagArchiveHtml, 'Hashtag archive')
+    && str_contains($hashtagArchiveHtml, 'rel="canonical" href="https://inklet.example/tag/'
+        . slugify('café') . '?name=caf%C3%A9"'),
+    'Hashtag archive resolves its tag by name even when its slug is transliterated');
+$pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$hashtagPostId]);
+$pdo->prepare('DELETE FROM tags WHERE blog_id=? AND name IN (?,?)')->execute([1, 'café', 'writefreely']);
+$_GET = [];
+$_POST = [];
 
 $pdo->prepare(
     "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at)
@@ -916,17 +1227,24 @@ $pdo->prepare(
 ob_start();
 (new BlogController())->blog('test');
 $formattedBlog = (string)ob_get_clean();
-check(str_contains($formattedBlog, '<strong>bold</strong>')
-    && str_contains($formattedBlog, '<a href="/" class="site-brand">')
-    && str_contains($formattedBlog, '<em>italic</em>')
-    && str_contains($formattedBlog, '<ins>underlined</ins>')
-    && str_contains($formattedBlog, '<del>struck</del>')
-    && !str_contains($formattedBlog, '<h2>Description heading</h2>')
-    && str_contains($formattedBlog, '<a href="https://mastodon.social/@herrstoeckchen" rel="me" target="_blank">@herrstoeckchen</a>')
-    && str_contains($formattedBlog, '<a href="https://bsky.app/profile/evapunkt.bsky.social" target="_blank">@evapunkt.bsky.social</a>')
-    && str_contains($formattedBlog, '<a href="https://inklet.example/blog/test/editor-test">Editor test post</a>')
-    && !str_contains($formattedBlog, '<a href="https://inklet.example/blog/test/editor-test" target="_blank"'),
-    'Blog description formats inline Markdown and links Mastodon, Bluesky, and local post placeholders');
+$formattedBlogChecks = [
+    'bold formatting' => str_contains($formattedBlog, '<strong>bold</strong>'),
+    'site brand link' => str_contains($formattedBlog, '<a href="/" class="site-brand">'),
+    'italic formatting' => str_contains($formattedBlog, '<em>italic</em>'),
+    'underline formatting' => str_contains($formattedBlog, '<ins>underlined</ins>'),
+    'strikethrough formatting' => str_contains($formattedBlog, '<del>struck</del>'),
+    'heading suppression' => !str_contains($formattedBlog, '<h2>Description heading</h2>'),
+    'Mastodon profile link' => str_contains($formattedBlog, 'href="https://mastodon.social/@herrstoeckchen" rel="me" target="_blank"')
+        && str_contains($formattedBlog, '>@herrstoeckchen</a>'),
+    'Bluesky profile link' => str_contains($formattedBlog, 'href="https://bsky.app/profile/evapunkt.bsky.social" target="_blank"')
+        && str_contains($formattedBlog, '>@evapunkt.bsky.social</a>'),
+    'local post link' => str_contains($formattedBlog, '<a href="https://inklet.example/blog/test/editor-test">Editor test post</a>'),
+    'local link target' => !str_contains($formattedBlog, '<a href="https://inklet.example/blog/test/editor-test" target="_blank"'),
+];
+$failedFormattedBlogChecks = array_keys(array_filter($formattedBlogChecks, static fn(bool $passed): bool => !$passed));
+check($failedFormattedBlogChecks === [],
+    'Blog description formats inline Markdown and links Mastodon, Bluesky, and local post placeholders'
+        . ($failedFormattedBlogChecks === [] ? '' : ' (failed: ' . implode(', ', $failedFormattedBlogChecks) . ')'));
 $pdo->exec("DELETE FROM posts WHERE slug='editor-test'");
 $pdo->prepare('UPDATE blogs SET description=? WHERE id=?')->execute([$previousDescription, 1]);
 
@@ -1096,11 +1414,14 @@ $insertScheduledPost->execute(['Future scheduled post', 'future-scheduled-post',
 $futureScheduledPostId = (int)$pdo->lastInsertId();
 $insertScheduledPost->execute(['Editor scheduled post', 'editor-scheduled-post', $scheduledNow, $scheduledNow, null]);
 $editorScheduledPostId = (int)$pdo->lastInsertId();
-$editorScheduleInput = gmdate('Y-m-d\TH:i', $scheduledNow + 3600);
+$editorScheduleTimezone = new \DateTimeZone('Europe/Berlin');
+$editorScheduleInput = (new \DateTimeImmutable('@' . ($scheduledNow + 3600)))
+    ->setTimezone($editorScheduleTimezone)
+    ->format('Y-m-d\TH:i');
 $editorScheduleExpected = \DateTimeImmutable::createFromFormat(
     '!Y-m-d\TH:i',
     $editorScheduleInput,
-    new \DateTimeZone('UTC')
+    $editorScheduleTimezone
 )->getTimestamp();
 $_SESSION = ['user_id' => 1];
 $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -1115,14 +1436,16 @@ $_POST = [
     'tags' => '',
     'action' => 'schedule',
     'publish_at' => $editorScheduleInput,
-    'publish_timezone' => 'UTC',
+    'publish_timezone' => 'Europe/Berlin',
 ];
 $_FILES = [];
 (new DashboardController())->edit((string)$editorScheduledPostId);
 check($pdo->query('SELECT status FROM posts WHERE id=' . $editorScheduledPostId)->fetchColumn() === 'draft'
     && (int)$pdo->query('SELECT scheduled_at FROM post_schedules WHERE post_id=' . $editorScheduledPostId)->fetchColumn() === $editorScheduleExpected,
     'The editor stores future publication times without publishing posts early');
-$pastScheduleInput = gmdate('Y-m-d\TH:i', time() - 3600);
+$pastScheduleInput = (new \DateTimeImmutable('@' . (time() - 3600)))
+    ->setTimezone($editorScheduleTimezone)
+    ->format('Y-m-d\TH:i');
 $_POST['publish_at'] = $pastScheduleInput;
 ob_start();
 (new DashboardController())->edit((string)$editorScheduledPostId);
@@ -1132,13 +1455,15 @@ check(str_contains($invalidScheduleHtml, 'The scheduled time must be in the futu
     'The server rejects past schedule times without changing an existing schedule');
 $insertSchedule = $pdo->prepare('INSERT INTO post_schedules(post_id,scheduled_at,created_at) VALUES(?,?,?)');
 $insertSchedule->execute([$firstScheduledPostId, $dueScheduledAt, $scheduledNow]);
+$scheduledDraftShareToken = DraftSharing::createForDraft($firstScheduledPostId);
 $insertSchedule->execute([$republishedScheduledPostId, $dueScheduledAt, $scheduledNow]);
 $insertSchedule->execute([$futureScheduledPostId, $scheduledNow + 3600, $scheduledNow]);
 check(PostScheduler::publishDue($scheduledNow, 10) === 2
     && $pdo->query('SELECT status FROM posts WHERE id=' . $firstScheduledPostId)->fetchColumn() === 'published'
     && (int)$pdo->query('SELECT published_at FROM posts WHERE id=' . $firstScheduledPostId)->fetchColumn() === $dueScheduledAt
     && (int)$pdo->query('SELECT COUNT(*) FROM post_schedules WHERE post_id=' . $firstScheduledPostId)->fetchColumn() === 0
-    && (int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=' . $firstScheduledPostId)->fetchColumn() === 2,
+    && (int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=' . $firstScheduledPostId)->fetchColumn() === 2
+    && DraftSharing::findDraftByToken($scheduledDraftShareToken) === null,
     'Due scheduled posts are published and first publications enter the Mastodon outbox');
 check($pdo->query('SELECT status FROM posts WHERE id=' . $republishedScheduledPostId)->fetchColumn() === 'published'
     && (int)$pdo->query('SELECT published_at FROM posts WHERE id=' . $republishedScheduledPostId)->fetchColumn() === $scheduledNow - 86400
@@ -1216,7 +1541,8 @@ try {
         '![img](https://old.example/media/' . $imageName . ') ![external](https://external.example/media/' . $externalName . ')',
     ]);
     $pdo->exec("INSERT INTO tags(blog_id,name,slug) VALUES(1,'Tag','tag')");
-    $pdo->exec('INSERT INTO post_tags(post_id,tag_id) VALUES(1,1)');
+    $tagId = (int)$pdo->query("SELECT id FROM tags WHERE blog_id=1 AND slug='tag'")->fetchColumn();
+    $pdo->prepare('INSERT INTO post_tags(post_id,tag_id) VALUES(?,?)')->execute([1, $tagId]);
     $export = PostTransfer::export($pdo, 1);
     $exportedPosts = json_decode($export, true, 64, JSON_THROW_ON_ERROR)['posts'];
     $exportPath = $testDirectory . DIRECTORY_SEPARATOR . 'export.json';
@@ -1462,7 +1788,7 @@ $pdo->prepare(
     'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
 )->execute([$authUserId, $restoreSelector, hash('sha256', $restoreValidator), time() + 86400, time()]);
 $_SESSION = [];
-$_COOKIE[RememberMe::COOKIE_NAME] = $restoreSelector . '.' . $restoreValidator;
+$_COOKIE[RememberMe::cookieName()] = $restoreSelector . '.' . $restoreValidator;
 RememberMe::restore();
 check(($_SESSION['user_id'] ?? null) === $authUserId,
     'A valid remember-me cookie restores the authenticated user session');
@@ -1470,7 +1796,7 @@ $_POST = ['_csrf' => Security::csrf()];
 ob_start();
 $authController->logout();
 ob_end_clean();
-check(!isset($_SESSION['user_id']) && !isset($_COOKIE[RememberMe::COOKIE_NAME])
+check(!isset($_SESSION['user_id']) && !isset($_COOKIE[RememberMe::cookieName()])
     && (int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $restoreSelector . "'")->fetchColumn() === 0,
     'Logout clears the session and revokes its remember-me token');
 session_write_close();
