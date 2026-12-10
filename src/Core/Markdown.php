@@ -10,7 +10,7 @@ use RuntimeException;
 final class Markdown {
     private const ALLOWED_TAGS = [
         'a', 'audio', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-        'hr', 'img', 'li', 'ol', 'p', 'pre', 's', 'strong', 'sub', 'sup', 'table', 'tbody',
+        'hr', 'img', 'li', 'ol', 'p', 'pre', 's', 'section', 'span', 'strong', 'sub', 'sup', 'table', 'tbody',
         'td', 'th', 'thead', 'tr', 'ul', 'ins',
     ];
 
@@ -121,8 +121,13 @@ final class Markdown {
     }
 
     public static function overview(array $post): array {
-        [$before, , $hasMore] = self::splitMore((string)$post['body_markdown']);
+        $source = (string)$post['body_markdown'];
+        [$before, , $hasMore] = self::splitMore($source);
         if ($hasMore) {
+            [, $definitions] = self::extractFootnotes($source);
+            foreach ($definitions as $label => $definition) {
+                $before .= "\n\n[^" . $label . ']: ' . str_replace("\n", "\n    ", $definition);
+            }
             return [self::render(self::postBody(array_merge($post, ['body_markdown' => $before]))), true];
         }
         if (!empty($post['excerpt'])) {
@@ -131,14 +136,142 @@ final class Markdown {
         return [self::render(self::postBody($post)), false];
     }
 
-    public static function render(string $source, bool $breaksEnabled = false): string {
+    public static function render(string $source, bool $breaksEnabled = false, bool $marginNotesEnabled = false): string {
         [$before, $after, $hasMore] = self::splitMore($source);
         if ($hasMore) $source = $before . $after;
         if (class_exists(\Parsedown::class)) {
-            $p = new class extends \Parsedown {
-                public function __construct() {
+            [$source, $footnoteDefinitions] = self::extractFootnotes($source);
+            $p = new class($footnoteDefinitions, $marginNotesEnabled) extends \Parsedown {
+                private array $footnoteDefinitions;
+                private array $usedFootnotes = [];
+                private array $nonLinkableMarkup = [];
+                private bool $marginNotesEnabled;
+                private bool $renderingFootnote = false;
+
+                public function __construct(array $footnoteDefinitions, bool $marginNotesEnabled) {
+                    $this->footnoteDefinitions = $footnoteDefinitions;
+                    $this->marginNotesEnabled = $marginNotesEnabled;
+                    $this->InlineTypes['['] = ['Footnote', 'Link'];
                     $this->InlineTypes['+'] = ['Underline'];
-                    $this->inlineMarkerList .= '+';
+                    $this->InlineTypes['#'] = ['Hashtag'];
+                    $this->inlineMarkerList .= '[+#';
+                }
+
+                protected function inlineFootnote($Excerpt) {
+                    if ($this->renderingFootnote
+                        || preg_match('/^\[\^([A-Za-z0-9][A-Za-z0-9_-]{0,63})\]/', $Excerpt['text'], $matches) !== 1) {
+                        return;
+                    }
+                    $label = strtolower($matches[1]);
+                    if (!array_key_exists($label, $this->footnoteDefinitions)) {
+                        return;
+                    }
+                    if (!isset($this->usedFootnotes[$label])) {
+                        $this->usedFootnotes[$label] = [
+                            'number' => count($this->usedFootnotes) + 1,
+                            'references' => [],
+                        ];
+                    }
+                    $referenceId = 'fnref-' . $label . '-' . (count($this->usedFootnotes[$label]['references']) + 1);
+                    $this->usedFootnotes[$label]['references'][] = $referenceId;
+                    $number = (string)$this->usedFootnotes[$label]['number'];
+                    $referenceLinks = $this->marginNotesEnabled
+                        ? [
+                            [
+                                'name' => 'a',
+                                'attributes' => [
+                                    'class' => 'footnote-link-endnote',
+                                    'href' => '#fn-' . $label,
+                                ],
+                                'text' => $number,
+                            ],
+                            [
+                                'name' => 'a',
+                                'attributes' => [
+                                    'class' => 'footnote-link-sidenote',
+                                    'href' => '#fn-margin-' . $label,
+                                ],
+                                'text' => $number,
+                            ],
+                        ]
+                        : [[
+                            'name' => 'a',
+                            'attributes' => ['href' => '#fn-' . $label],
+                            'text' => $number,
+                        ]];
+                    $elements = [[
+                        'name' => 'sup',
+                        'elements' => $referenceLinks,
+                    ]];
+                    if ($this->marginNotesEnabled) {
+                        $sideNoteAttributes = ['class' => 'footnote-sidenote'];
+                        if (count($this->usedFootnotes[$label]['references']) === 1) {
+                            $sideNoteAttributes['id'] = 'fn-margin-' . $label;
+                        }
+                        $elements[] = [
+                            'name' => 'span',
+                            'attributes' => $sideNoteAttributes,
+                            'elements' => $this->footnoteTextElements($this->footnoteDefinitions[$label]),
+                        ];
+                    }
+                    return [
+                        'extent' => strlen($matches[0]),
+                        'element' => [
+                            'name' => 'span',
+                            'attributes' => [
+                                'class' => $this->marginNotesEnabled
+                                    ? 'footnote-reference footnote-margin'
+                                    : 'footnote-reference',
+                                'id' => $referenceId,
+                            ],
+                            'elements' => $elements,
+                        ],
+                    ];
+                }
+
+                public function renderFootnotes(): string {
+                    if ($this->usedFootnotes === []) {
+                        return '';
+                    }
+                    $items = [];
+                    foreach ($this->usedFootnotes as $label => $footnote) {
+                        $elements = $this->footnoteTextElements($this->footnoteDefinitions[$label]);
+                        foreach ($footnote['references'] as $index => $referenceId) {
+                            $elements[] = [
+                                'name' => 'a',
+                                'attributes' => [
+                                    'class' => 'footnote-backref',
+                                    'href' => '#' . $referenceId,
+                                    'title' => 'Return to reference ' . ($index + 1),
+                                ],
+                                'text' => ' ↩',
+                            ];
+                        }
+                        $items[] = [
+                            'name' => 'li',
+                            'attributes' => ['id' => 'fn-' . $label],
+                            'elements' => $elements,
+                        ];
+                    }
+                    return $this->elements([[
+                        'name' => 'section',
+                        'attributes' => [
+                            'class' => $this->marginNotesEnabled ? 'footnotes footnotes-margin' : 'footnotes',
+                        ],
+                        'elements' => [[
+                            'name' => 'ol',
+                            'elements' => $items,
+                        ]],
+                    ]]);
+                }
+
+                private function footnoteTextElements(string $text): array {
+                    $this->renderingFootnote = true;
+                    try {
+                        return $this->lineElements($text);
+                    } finally {
+                        $this->renderingFootnote = false;
+                    }
                 }
 
                 protected function inlineUnderline($Excerpt) {
@@ -156,6 +289,63 @@ final class Markdown {
                             ],
                         ],
                     ];
+                }
+
+                protected function inlineHashtag($Excerpt) {
+                    if ($this->nonLinkableMarkup !== []
+                        || preg_match('/^#([\p{L}\p{N}][\p{L}\p{M}\p{N}_]{0,63})(?![\p{L}\p{M}\p{N}_])/u', $Excerpt['text'], $matches) !== 1
+                        || strlen($matches[1]) > 100) {
+                        return;
+                    }
+                    $contextPosition = strlen($Excerpt['context']) - strlen($Excerpt['text']);
+                    $prefix = substr($Excerpt['context'], 0, $contextPosition);
+                    if ($prefix !== '' && preg_match('/[\p{L}\p{N}_\/#]\z/u', $prefix) === 1) {
+                        return;
+                    }
+                    $label = $matches[1];
+                    $normalized = mb_strtolower($label, 'UTF-8');
+                    $slug = \slugify($normalized);
+                    return [
+                        'extent' => strlen($matches[0]),
+                        'element' => [
+                            'name' => 'a',
+                            'attributes' => [
+                                'class' => 'inline-hashtag',
+                                'href' => '/tag/' . rawurlencode($slug) . '?name=' . rawurlencode($normalized),
+                            ],
+                            'text' => '#' . $label,
+                        ],
+                    ];
+                }
+
+                protected function inlineLink($Excerpt) {
+                    $inline = parent::inlineLink($Excerpt);
+                    if (is_array($inline)) {
+                        $inline['element']['nonNestables'][] = 'Hashtag';
+                    }
+                    return $inline;
+                }
+
+                protected function inlineMarkup($Excerpt) {
+                    $inline = parent::inlineMarkup($Excerpt);
+                    $markup = $inline['element']['rawHtml'] ?? null;
+                    if (!is_string($markup)) {
+                        return $inline;
+                    }
+                    if (preg_match('~^<(/?)(a|code|pre)\b[^>]*>$~i', trim($markup), $matches) === 1) {
+                        $tag = strtolower($matches[2]);
+                        if ($matches[1] === '/') {
+                            for ($index = count($this->nonLinkableMarkup) - 1; $index >= 0; $index--) {
+                                if ($this->nonLinkableMarkup[$index] === $tag) {
+                                    array_splice($this->nonLinkableMarkup, $index);
+                                    break;
+                                }
+                            }
+                        } elseif (!str_ends_with(rtrim($markup), '/>')) {
+                            $this->nonLinkableMarkup[] = $tag;
+                        }
+                    }
+                    return $inline;
                 }
 
                 protected function inlineImage($Excerpt) {
@@ -202,12 +392,92 @@ final class Markdown {
             $p->setSafeMode(false);
             $p->setMarkupEscaped(false);
             $p->setBreaksEnabled($breaksEnabled);
-            $html = $p->text($source);
+            $html = $p->text($source) . $p->renderFootnotes();
         } else {
             $escaped = htmlspecialchars($source, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $html = '<p>' . nl2br($escaped) . '</p>';
         }
         return self::sanitize($html);
+    }
+
+    public static function hashtags(string $source): array {
+        $html = self::render($source);
+        $document = new DOMDocument('1.0', 'UTF-8');
+        $previous = libxml_use_internal_errors(true);
+        try {
+            $loaded = $document->loadHTML(
+                '<!doctype html><html><head><meta charset="UTF-8"></head><body><div id="inklet-hashtag-root">'
+                    . $html . '</div></body></html>',
+                LIBXML_HTML_NODEFDTD | LIBXML_NONET
+            );
+            if (!$loaded) {
+                throw new RuntimeException('Markdown hashtags could not be processed.');
+            }
+            $hashtags = [];
+            foreach ($document->getElementsByTagName('a') as $link) {
+                if (!$link instanceof DOMElement
+                    || !in_array('inline-hashtag', preg_split('/\s+/', trim($link->getAttribute('class'))), true)) {
+                    continue;
+                }
+                $text = $link->textContent;
+                if (preg_match('/^#([\p{L}\p{N}][\p{L}\p{M}\p{N}_]{0,63})$/u', $text, $matches) !== 1
+                    || strlen($matches[1]) > 100) {
+                    continue;
+                }
+                $name = mb_strtolower($matches[1], 'UTF-8');
+                $hashtags[$name] = $name;
+            }
+            return array_values($hashtags);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+    }
+
+    private static function extractFootnotes(string $source): array {
+        $definitions = [];
+        $body = [];
+        $currentLabel = null;
+        $pendingBlankLines = [];
+        $fence = null;
+
+        foreach (preg_split('/(?<=\n)/', $source) as $line) {
+            $text = rtrim($line, "\r\n");
+            if ($currentLabel !== null) {
+                if (trim($text) === '') {
+                    $pendingBlankLines[] = $line;
+                    continue;
+                }
+                if (preg_match('/^(?: {4}|\t)(.*)$/', $text, $continuation) === 1) {
+                    $definitions[$currentLabel] .= str_repeat("\n", count($pendingBlankLines));
+                    $pendingBlankLines = [];
+                    $definitions[$currentLabel] .= "\n" . $continuation[1];
+                    continue;
+                }
+                if ($pendingBlankLines !== []) {
+                    array_push($body, ...$pendingBlankLines);
+                }
+                $pendingBlankLines = [];
+                $currentLabel = null;
+            }
+
+            if ($fence === null && preg_match('/^ {0,3}(`{3,}|~{3,})/', $text, $openingFence) === 1) {
+                $fence = $openingFence[1];
+            } elseif ($fence !== null
+                && preg_match('/^ {0,3}' . preg_quote($fence[0], '/') . '{' . strlen($fence) . ',}[ \t]*$/', $text) === 1) {
+                $fence = null;
+            } elseif ($fence === null
+                && preg_match('/^ {0,3}\[\^([A-Za-z0-9][A-Za-z0-9_-]{0,63})\]:[ \t]*(.*)$/', $text, $definition) === 1) {
+                $currentLabel = strtolower($definition[1]);
+                $definitions[$currentLabel] = $definition[2];
+                continue;
+            }
+            $body[] = $line;
+        }
+        if ($pendingBlankLines !== []) {
+            array_push($body, ...$pendingBlankLines);
+        }
+        return [implode('', $body), $definitions];
     }
 
     public static function readingTime(string $source): string {
@@ -297,9 +567,11 @@ final class Markdown {
 
     private static function sanitizeAttributes(DOMElement $element, string $tag): void {
         $allowed = match ($tag) {
-            'a' => ['href', 'title'],
+            'a' => ['href', 'title', 'class'],
             'audio' => ['controls', 'src'],
             'img' => ['src', 'alt', 'title', 'width', 'height'],
+            'li', 'span' => ['class', 'id'],
+            'section' => ['class'],
             default => [],
         };
         foreach (iterator_to_array($element->attributes) as $attribute) {
@@ -307,6 +579,24 @@ final class Markdown {
             if (!in_array($name, $allowed, true)) {
                 $element->removeAttributeNode($attribute);
             }
+        }
+        if ($element->hasAttribute('class')) {
+            $allowedClasses = [
+                'footnote-backref', 'footnote-link-endnote', 'footnote-link-sidenote', 'inline-hashtag',
+                'footnote-margin', 'footnote-reference', 'footnote-sidenote',
+                'footnotes', 'footnotes-margin',
+            ];
+            $classes = preg_split('/\s+/', trim($element->getAttribute('class')));
+            $classes = array_values(array_intersect($classes, $allowedClasses));
+            if ($classes === []) {
+                $element->removeAttribute('class');
+            } else {
+                $element->setAttribute('class', implode(' ', $classes));
+            }
+        }
+        if ($element->hasAttribute('id')
+            && preg_match('/^(?:fn-(?:margin-)?[a-z0-9][a-z0-9_-]{0,63}|fnref-[a-z0-9][a-z0-9_-]{0,63}-[1-9][0-9]*)$/', $element->getAttribute('id')) !== 1) {
+            $element->removeAttribute('id');
         }
         if ($tag === 'a' && $element->hasAttribute('href')
             && !self::isSafeLink($element->getAttribute('href'))) {
