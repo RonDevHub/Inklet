@@ -2,14 +2,12 @@
 
 ### Added
 
-- Added `INKLET_COOKIE_PREFIX` to isolate sessions and other browser cookies between independent instances.
-- Added estimated reading times to post listings and articles, plus a theme-accented reading progress bar on article pages.
-- Blog signatures now support safe Markdown formatting, links, sized images, and line breaks.
-- Updated the KLIPY picker to use the required "Search KLIPY" placeholder and visible "Powered by KLIPY" attribution.
+- Added Markdown footnotes with numbered references and return links; blog owners can optionally show them as side notes on wide screens.
+- Added automatic inline hashtag links and assignments, making discovered hashtags available in the editor's previously used tags.
+- Added cryptographically random, revocable links for sharing unpublished drafts for proofreading; token hashes are stored and links stop working when a draft is published.
 
 ### Changed
 
-- Docker Compose stacks can now run side by side with distinct project names, ports, databases, and storage volumes.
 
 ### Bugfix
 
