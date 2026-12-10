@@ -71,9 +71,72 @@ final class DashboardController {
                 $outbox[(int)$item['post_id']][(int)$item['account_id']] = $item;
             }
         }
-        $blogQuery = Database::connection()->prepare('SELECT slug FROM blogs WHERE user_id=?');
+        $blogQuery = Database::connection()->prepare('SELECT id,slug,timezone FROM blogs WHERE user_id=?');
         $blogQuery->execute([$u['id']]);
-        $blogSlug = $blogQuery->fetchColumn();
+        $blog = $blogQuery->fetch();
+        $blogSlug = $blog === false ? null : $blog['slug'];
+        $blogTimezone = new \DateTimeZone($blog === false ? 'UTC' : (string)$blog['timezone']);
+        $today = new \DateTimeImmutable('today', $blogTimezone);
+        $rangeStart = $today->modify('-12 months');
+        $calendarStart = $rangeStart->modify('-' . (int)$rangeStart->format('w') . ' days');
+        $writingStats = [
+            'words_today' => 0,
+            'words_total' => 0,
+            'published_articles' => 0,
+            'reading_minutes' => 0,
+        ];
+        $dailyWordCounts = [];
+        if ($blog !== false) {
+            $publishedPostsQuery = $pdo->prepare(
+                'SELECT title,body_markdown,updated_at FROM posts WHERE blog_id=? AND status=\'published\''
+            );
+            $publishedPostsQuery->execute([(int)$blog['id']]);
+            foreach ($publishedPostsQuery->fetchAll() as $publishedPost) {
+                $body = Markdown::postBody($publishedPost);
+                $words = Markdown::wordCount($body);
+                $writingStats['words_total'] += $words;
+                $writingStats['published_articles']++;
+                $writingStats['reading_minutes'] += Markdown::readingTimeMinutes($body);
+
+                $updatedDate = (new \DateTimeImmutable('@' . (int)$publishedPost['updated_at']))
+                    ->setTimezone($blogTimezone);
+                $dateKey = $updatedDate->format('Y-m-d');
+                if ($dateKey >= $rangeStart->format('Y-m-d') && $dateKey <= $today->format('Y-m-d')) {
+                    $dailyWordCounts[$dateKey] = ($dailyWordCounts[$dateKey] ?? 0) + $words;
+                }
+            }
+        }
+        $writingStats['words_today'] = $dailyWordCounts[$today->format('Y-m-d')] ?? 0;
+        $heatmapWeeks = [];
+        $heatmapMonths = [];
+        $previousMonth = null;
+        $lastCalendarDay = $today->modify('+' . (6 - (int)$today->format('w')) . ' days');
+        for ($weekStart = $calendarStart; $weekStart <= $lastCalendarDay; $weekStart = $weekStart->modify('+7 days')) {
+            $week = [];
+            $weekColumn = count($heatmapWeeks) + 1;
+            for ($weekday = 0; $weekday < 7; $weekday++) {
+                $date = $weekStart->modify('+' . $weekday . ' days');
+                if ($date > $today) {
+                    $week[] = null;
+                    continue;
+                }
+                $dateKey = $date->format('Y-m-d');
+                $monthKey = $date->format('Y-m');
+                if ($monthKey !== $previousMonth) {
+                    $heatmapMonths[] = ['label' => $date->format('M'), 'column' => $weekColumn];
+                    $previousMonth = $monthKey;
+                }
+                $words = $dailyWordCounts[$dateKey] ?? 0;
+                $level = $words === 0 ? 0 : ($words < 50 ? 1 : ($words < 200 ? 2 : ($words < 500 ? 3 : 4)));
+                $week[] = [
+                    'date' => $dateKey,
+                    'label' => $date->format('D, M j, Y'),
+                    'words' => $words,
+                    'level' => $level,
+                ];
+            }
+            $heatmapWeeks[] = $week;
+        }
         View::render('dashboard', [
             'user' => $u,
             'posts' => $posts,
@@ -82,7 +145,10 @@ final class DashboardController {
             'filter' => $filter,
             'mastodonAccounts' => $accounts,
             'mastodonOutbox' => $outbox,
-            'blogUrl' => $blogSlug === false ? null : rtrim((string)\Inklet\Core\App::config('url'), '/')
+            'writingStats' => $writingStats,
+            'heatmapWeeks' => $heatmapWeeks,
+            'heatmapMonths' => $heatmapMonths,
+            'blogUrl' => $blogSlug === null ? null : rtrim((string)\Inklet\Core\App::config('url'), '/')
                 . '/blog/' . rawurlencode((string)$blogSlug),
         ]);
     }
