@@ -3,7 +3,12 @@ declare(strict_types=1);
 ?>
 <div id="reading-progress" class="reading-progress" role="progressbar" aria-label="Lesefortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="--reading-accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>"><span></span></div>
 <article id="post-article">
-    <small><?= date('d.m.Y',(int)$post['published_at']) ?> · <?= \Inklet\Core\Security::e(\Inklet\Core\Markdown::readingTime(\Inklet\Core\Markdown::postBody($post))) ?><?php if (!empty($showViewCount)): ?> · <?= (int)$viewCount ?> <?= (int)$viewCount === 1 ? 'view' : 'views' ?><?php endif; ?> · <a href="<?= \Inklet\Core\Security::e(blog_path((string)$post['blog_slug'])) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
+    <?php if (!empty($isDraftPreview)): ?>
+        <p class="muted">Unpublished draft preview · Anyone with this link can read this draft.</p>
+        <small>Last updated <?= date('d.m.Y', (int)$post['updated_at']) ?> · <?= \Inklet\Core\Security::e(\Inklet\Core\Markdown::readingTime(\Inklet\Core\Markdown::postBody($post))) ?> · <a href="<?= \Inklet\Core\Security::e(blog_path((string)$post['blog_slug'])) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
+    <?php else: ?>
+        <small><?= date('d.m.Y',(int)$post['published_at']) ?> · <?= \Inklet\Core\Security::e(\Inklet\Core\Markdown::readingTime(\Inklet\Core\Markdown::postBody($post))) ?><?php if (!empty($showViewCount)): ?> · <?= (int)$viewCount ?> <?= (int)$viewCount === 1 ? 'view' : 'views' ?><?php endif; ?> · <a href="<?= \Inklet\Core\Security::e(blog_path((string)$post['blog_slug'])) ?>"><?= \Inklet\Core\Security::e($post['blog_title']) ?></a></small>
+    <?php endif; ?>
     <h1><?= \Inklet\Core\Security::e($post['title']) ?></h1>
     <?php if (!empty($tags)): ?>
         <p class="post-tags" aria-label="Tags">

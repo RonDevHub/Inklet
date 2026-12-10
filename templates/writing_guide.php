@@ -27,6 +27,12 @@ A normal paragraph. Leave a blank line for a new paragraph.
 ```php
 echo "Code is displayed as code";
 ```</code></pre>
+    <p>Write hashtags directly in a paragraph, for example <code>#WriteFreely</code>. They are linked to their hashtag page and automatically added to the post's tags and the editor's previously used hashtags. Hashtags inside code or link text are left unchanged.</p>
+    <h2>Footnotes</h2>
+    <pre><code>A sentence with a footnote[^source].
+
+[^source]: The footnote text can use **Markdown** and [links](https://example.org).</code></pre>
+    <p>Footnotes are numbered automatically and include links back to each reference. They appear at the end of the post by default. Blog owners can enable side notes on wide screens under <strong>Settings → Blog Design</strong>; on smaller screens they remain at the end.</p>
     <h2>Images</h2>
     <p>Markdown images can point to external HTTPS images or to images under "Settings → Blog Design":</p>
     <pre><code>![Description](https://example.org/image.jpg)

@@ -94,10 +94,14 @@ if ($name === 'home') {
     if (isset($page) && (int)$page > 1) {
         $canonicalPath .= '?page=' . (int)$page;
     }
-} elseif ($name === 'post' && is_array($post ?? null) && isset($post['blog_slug'], $post['slug'])) {
+} elseif ($name === 'post' && empty($isDraftPreview)
+    && is_array($post ?? null) && isset($post['blog_slug'], $post['slug'])) {
     $canonicalPath = '/blog/' . rawurlencode((string)$post['blog_slug']) . '/' . rawurlencode((string)$post['slug']);
 } elseif ($name === 'tag' && is_string($tag ?? null)) {
-    $canonicalPath = '/tag/' . rawurlencode($tag);
+    $canonicalPath = '/tag/' . rawurlencode((string)($tagSlug ?? $tag));
+    if (is_string($tagName ?? null)) {
+        $canonicalPath .= '?name=' . rawurlencode($tagName);
+    }
 }
 $canonicalUrl = $canonicalPath === null ? null : $siteUrl . $canonicalPath;
 $robotsContent = $canonicalUrl === null ? 'noindex,nofollow' : 'index,follow';
@@ -235,6 +239,20 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <style>
 :root{font-family:ui-serif,Georgia,serif;color:<?= \Inklet\Core\Security::e($palette['text']) ?>;background:<?= \Inklet\Core\Security::e($palette['background']) ?>;line-height:1.7}*{box-sizing:border-box}body{margin:0}a{color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid #ddd}header a{text-decoration:none}h1,h2{line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid #bbb;border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:<?= \Inklet\Core\Security::e($palette['accent']) ?>;color:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:#777}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:ui-monospace,monospace}pre{overflow:auto;background:#eee;padding:1rem}.error{color:#a22}.post-body img,.post-body audio{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid #ddd;margin-top:4rem;color:#777}.reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:9999;background:rgba(128,128,128,.25);pointer-events:none}.reading-progress>span{display:block;width:0;height:100%;background:var(--reading-accent);transition:width .1s linear}@media(prefers-reduced-motion:reduce){.reading-progress>span{transition:none}}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid #bbb;border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
 .editor-grid.preview-hidden{grid-template-columns:1fr}
+.post-body .footnotes{margin-top:2rem;padding-top:1rem;border-top:1px solid rgba(128,128,128,.35);font-size:.95rem}
+.post-body .footnotes ol{padding-left:1.5rem}
+.post-body .footnotes li{margin:.5rem 0}
+.post-body .footnote-reference{white-space:nowrap}
+.post-body .footnote-backref{margin-left:.25rem;text-decoration:none}
+.post-body .footnote-link-sidenote{display:none}
+.post-body .footnote-sidenote{display:none}
+@media(min-width:1280px){
+    .post-body .footnotes.footnotes-margin{display:none}
+    .post-body .footnote-reference.footnote-margin{position:relative;display:inline-block}
+    .post-body .footnote-link-endnote{display:none}
+    .post-body .footnote-link-sidenote{display:inline}
+    .post-body .footnote-sidenote{display:block;position:absolute;z-index:1;top:-.5rem;left:calc(100% + 1.5rem);width:14rem;padding:.55rem .75rem;border-left:2px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;border-radius:0 4px 4px 0;background:color-mix(in srgb, <?= \Inklet\Core\Security::e($palette['accent']) ?> 8%, <?= \Inklet\Core\Security::e($palette['background']) ?>);font-size:.82rem;line-height:1.45;white-space:normal}
+}
 .post-body blockquote,.editor-grid #editor-preview blockquote{margin:1.75rem 0;padding:.75rem 1.25rem;border-inline-start:4px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;border-radius:0 6px 6px 0;background:color-mix(in srgb, <?= \Inklet\Core\Security::e($palette['accent']) ?> 10%, transparent);font-style:italic}
 .post-body blockquote > :first-child,.editor-grid #editor-preview blockquote > :first-child{margin-top:0}
 .post-body blockquote > :last-child,.editor-grid #editor-preview blockquote > :last-child{margin-bottom:0}
@@ -280,11 +298,11 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .editor-tool-group+.editor-tool-group{border-left:1px solid var(--border);padding-left:.5rem}.editor-options{margin-left:auto}
 .writing-editor .editor-icon{display:inline-flex;align-items:center;justify-content:center;width:2.75rem;height:4rem;padding:.65rem;border:0;border-radius:6px;cursor:pointer;background:transparent;color:var(--ink)}
 .writing-editor[data-theme="dark"] .editor-icon{color:var(--ink)}
-.writing-editor .editor-icon:hover,.writing-editor .editor-icon[aria-pressed="true"],.editor-options[open] summary,.editor-hashtag-options[open] summary,.editor-media-options[open] summary,.editor-gif-options[open] summary{background:var(--surface)}
+.writing-editor .editor-icon:hover,.writing-editor .editor-icon[aria-pressed="true"],.editor-options[open] summary,.editor-hashtag-options[open] summary,.editor-media-options[open] summary,.editor-gif-options[open] summary,.editor-draft-share-options[open] summary{background:var(--surface)}
 .writing-editor .editor-icon svg[hidden]{display:none}
-.editor-icon svg{width:1.3rem;height:1.3rem}.editor-options summary,.editor-hashtag-options summary,.editor-media-options summary,.editor-gif-options summary{list-style:none}.editor-options summary::-webkit-details-marker,.editor-hashtag-options summary::-webkit-details-marker,.editor-media-options summary::-webkit-details-marker,.editor-gif-options summary::-webkit-details-marker{display:none}
+.editor-icon svg{width:1.3rem;height:1.3rem}.editor-options summary,.editor-hashtag-options summary,.editor-media-options summary,.editor-gif-options summary,.editor-draft-share-options summary{list-style:none}.editor-options summary::-webkit-details-marker,.editor-hashtag-options summary::-webkit-details-marker,.editor-media-options summary::-webkit-details-marker,.editor-gif-options summary::-webkit-details-marker,.editor-draft-share-options summary::-webkit-details-marker{display:none}
 .editor-options-panel{position:absolute;z-index:2;right:1rem;top:calc(100% + .35rem);width:min(28rem,calc(100vw - 2rem));max-height:calc(100vh - 7rem);max-height:calc(100dvh - 7rem);overflow:auto;padding:1.25rem;border:1px solid var(--border);border-radius:8px;background:var(--paper);box-shadow:0 12px 32px #0003}
-.editor-hashtag-panel,.editor-media-panel,.editor-gif-panel{left:50%;right:auto;transform:translateX(-50%)}
+.editor-hashtag-panel,.editor-media-panel,.editor-gif-panel,.editor-draft-share-panel{left:50%;right:auto;transform:translateX(-50%)}
 .editor-options-panel h2{font-size:1.2rem}.editor-options-panel a{color:var(--accent)}
 .editor-gif-tabs{display:flex;gap:.45rem;margin:.65rem 0}
 .writing-editor .editor-gif-tab{padding:.35rem .75rem;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--ink);cursor:pointer}
