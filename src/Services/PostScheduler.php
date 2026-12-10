@@ -37,6 +37,7 @@ final class PostScheduler {
                 if ($update->rowCount() === 1) {
                     $pdo->prepare('DELETE FROM post_schedules WHERE post_id=? AND scheduled_at=?')
                         ->execute([$postId, $scheduledAt]);
+                    $pdo->prepare('DELETE FROM draft_shares WHERE post_id=?')->execute([$postId]);
                     if ($post['published_at'] === null) {
                         MastodonOutbox::queuePublishedPost($postId);
                     }
