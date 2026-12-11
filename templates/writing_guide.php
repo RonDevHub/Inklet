@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <article>
     <h1>Writing Instructions</h1>
-    <p>Posts and blog signatures are written using Markdown. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
+    <p>Posts and blog signatures are written using Markdown. A subtle live word count appears in the writing pane; you can set an optional per-post word goal under <strong>Settings → Blog Design</strong>. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
     <h2>Headings and Text</h2>
     <pre><code># Headings 1
 ## Headings 2

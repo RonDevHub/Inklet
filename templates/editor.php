@@ -1,5 +1,10 @@
 <?php
 declare(strict_types=1);
+$editorBody = is_array($post ?? null) && is_string($post['body_markdown'] ?? null)
+    ? $post['body_markdown']
+    : '';
+$editorWordCount = \Inklet\Core\Markdown::wordCount($editorBody);
+$postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
 ?>
 <div class="writing-editor" id="writing-editor" data-theme="light">
     <form id="editor-form" method="post" enctype="multipart/form-data" data-user-id="<?= (int)($_SESSION['user_id'] ?? 0) ?>" data-post-id="<?= (int)($post['id'] ?? 0) ?>" data-saved="<?= ($_GET['saved'] ?? '') === '1' ? '1' : '0' ?>">
@@ -161,7 +166,13 @@ declare(strict_types=1);
         <p class="editor-schedule-status" id="editor-schedule-status" data-scheduled-at="<?= (int)($post['scheduled_at'] ?? 0) ?>" role="status" aria-live="polite" hidden></p>
         <button id="restore-draft" type="button" hidden>Restore local draft</button>
         <div class="editor-grid" id="editor-grid">
-            <textarea id="editor-body" name="body_markdown" aria-label="Post in Markdown" required autofocus placeholder="Just start writing… &#10;&#10;The first heading (# to ####) becomes the title.&#10;Use &lt;!--more--&gt; to determine where the preview ends in the overview."><?= \Inklet\Core\Security::e($post['body_markdown']??'') ?></textarea>
+            <div class="editor-writing-panel" id="editor-writing-panel">
+                <textarea id="editor-body" name="body_markdown" aria-label="Post in Markdown" required autofocus placeholder="Just start writing… &#10;&#10;The first heading (# to ####) becomes the title.&#10;Use &lt;!--more--&gt; to determine where the preview ends in the overview."><?= \Inklet\Core\Security::e($editorBody) ?></textarea>
+                <p class="editor-word-counter muted" id="editor-word-counter" aria-live="off">
+                    <span id="editor-word-count-value"><?= number_format($editorWordCount) ?></span> words
+                    <?php if ($postWordGoal > 0): ?><span class="editor-word-goal"> · target <?= number_format($postWordGoal) ?></span><?php endif; ?>
+                </p>
+            </div>
             <section id="preview-panel" aria-label="Post preview" hidden><div id="editor-preview" class="post-body" aria-live="polite"></div></section>
         </div>
         <p id="editor-status" class="muted" role="status" aria-live="polite"></p>

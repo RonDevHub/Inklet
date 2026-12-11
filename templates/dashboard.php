@@ -69,8 +69,15 @@ declare(strict_types=1);
     <p class="writing-stats__legend"><span>Fewer words</span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>More words</span></p>
 </section>
 <p><a href="/dashboard/transfer">Importing and exporting posts</a></p>
+<section class="dashboard-posts" aria-labelledby="dashboard-posts-heading">
+    <div class="dashboard-posts__heading">
+        <div>
+            <h2 id="dashboard-posts-heading">Your posts</h2>
+            <p class="muted">Manage drafts, published articles, and scheduled posts.</p>
+        </div>
+    </div>
 <div class="dashboard-post-controls">
-    <nav aria-label="Filter posts">
+    <nav class="dashboard-filters" aria-label="Filter posts">
         <?php foreach (['all' => 'All', 'draft' => 'Draft', 'views' => 'Views', 'published' => 'Published'] as $filterKey => $filterLabel): ?>
             <?php $filterParams = $filterKey === 'all' ? [] : ['filter' => $filterKey]; ?>
             <?php if ($searchTerm !== ''): $filterParams['q'] = $searchTerm; endif; ?>
@@ -97,11 +104,18 @@ declare(strict_types=1);
     </form>
 </div>
 <div class="post-list">
-    <?php if ($searchTerm !== '' && $posts === []): ?><p>No posts found.</p><?php endif; ?>
+    <?php if ($posts === []): ?>
+        <div class="post-list__empty">
+            <strong><?= $searchTerm !== '' ? 'No posts found' : 'No posts to show' ?></strong>
+            <p><?= $searchTerm !== '' ? 'Try another search or clear the current filters.' : 'Write your first post to get started.' ?></p>
+            <?php if ($searchTerm === '' && $filter === 'all'): ?><a class="button" href="/editor">Write a new post</a><?php endif; ?>
+        </div>
+    <?php endif; ?>
     <?php foreach ($posts as $post): ?>
         <?php
         $mastodonRows = [];
         $canQueue = false;
+        $postStatus = $post['status'] === 'published' ? 'published' : 'draft';
         if ($post['status'] === 'published' && $mastodonAccounts !== []) {
             foreach ($mastodonAccounts as $account) {
                 $job = $mastodonOutbox[(int)$post['id']][(int)$account['id']] ?? null;
@@ -119,18 +133,24 @@ declare(strict_types=1);
             }
         }
         ?>
-        <article class="post-card">
+        <article class="post-card post-card--<?= $postStatus ?>">
             <header class="post-card__header">
-                <div class="post-card__title-group">
-                    <label><input style="width:auto;margin:0" type="checkbox" name="post_ids[]" value="<?= (int)$post['id'] ?>" form="bulk-delete-form" aria-label="Select <?= \Inklet\Core\Security::e($post['title']) ?> for deletion"></label>
-                    <strong class="post-card__title"><?= \Inklet\Core\Security::e($post['title']) ?></strong>
-                    <span class="post-card__badge"><?= \Inklet\Core\Security::e($post['status']) ?></span>
-                    <?php if (!empty($post['scheduled_at'])): ?><span class="post-card__badge">Scheduled</span><?php endif; ?>
-                    <span class="post-card__badge"><?= (int)$post['view_count'] ?> <?= (int)$post['view_count'] === 1 ? 'view' : 'views' ?></span>
+                <div class="post-card__main">
+                    <div class="post-card__title-row">
+                        <label class="post-card__select">
+                            <input type="checkbox" name="post_ids[]" value="<?= (int)$post['id'] ?>" form="bulk-delete-form" aria-label="Select <?= \Inklet\Core\Security::e($post['title']) ?> for deletion">
+                        </label>
+                        <strong class="post-card__title"><?= \Inklet\Core\Security::e($post['title']) ?></strong>
+                    </div>
+                    <div class="post-card__facts">
+                        <span class="post-card__badge post-card__badge--<?= $postStatus ?>"><?= \Inklet\Core\Security::e($post['status']) ?></span>
+                        <?php if (!empty($post['scheduled_at'])): ?><span class="post-card__badge post-card__badge--scheduled">Scheduled</span><?php endif; ?>
+                        <span class="post-card__fact"><?= number_format((int)$post['view_count']) ?> <?= (int)$post['view_count'] === 1 ? 'view' : 'views' ?></span>
+                        <span class="post-card__fact"><time datetime="<?= \Inklet\Core\Security::e(gmdate(DATE_ATOM, (int)$post['updated_at'])) ?>">Updated <?= \Inklet\Core\Security::e(date('M j, Y', (int)$post['updated_at'])) ?></time></span>
+                    </div>
                 </div>
-
                 <div class="post-card__actions">
-                    <a href="/editor/<?= (int)$post['id'] ?>" class="post-card__link">Edit</a>
+                    <a href="/editor/<?= (int)$post['id'] ?>" class="post-card__link post-card__link--edit">Edit</a>
                     <form method="post" action="/delete/<?= (int)$post['id'] ?>" class="post-card__inline-form">
                         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                         <button type="submit" class="post-card__link post-card__link--danger">Delete</button>
@@ -139,7 +159,7 @@ declare(strict_types=1);
             </header>
 
             <?php if ($mastodonRows !== [] || $canQueue): ?>
-                <div class="post-card__meta">
+                <div class="post-card__meta" role="group" aria-label="Mastodon publishing">
                     <?php foreach ($mastodonRows as $row): ?>
                         <p class="post-card__mastodon-row">
                             <span>Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?> <small>(<?= \Inklet\Core\Security::e($row['account']['instance_url']) ?>)</small></span>
@@ -163,7 +183,7 @@ declare(strict_types=1);
 </div>
 
 <?php if ($pages > 1): ?>
-    <nav aria-label="Beitragsseiten" style="margin-top: 0.75rem;">
+    <nav class="dashboard-pagination" aria-label="Post pages">
         <?php $previousParams = ['page' => $page - 1]; ?>
         <?php $nextParams = ['page' => $page + 1]; ?>
         <?php if ($filter !== 'all'): $previousParams['filter'] = $filter; $nextParams['filter'] = $filter; endif; ?>
@@ -173,3 +193,5 @@ declare(strict_types=1);
         <?php if ($page < $pages): ?><a href="/dashboard?<?= \Inklet\Core\Security::e(http_build_query($nextParams)) ?>">Next page →</a><?php endif; ?>
     </nav>
 <?php endif; ?>
+</section>
+<p class="sr-only" id="dashboard-navigation-status" aria-live="polite"></p>
