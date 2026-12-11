@@ -7,4 +7,5 @@
 
 
 ### Bugfix
+- Fixed daily writing statistics to track net published-word growth, so later deletions cancel earlier additions instead of leaving inflated totals.
 
