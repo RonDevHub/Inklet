@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace Inklet\Controllers;
 use Inklet\Core\Database;
 use Inklet\Core\Markdown;
+use Inklet\Core\PostSearch;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
@@ -26,8 +27,15 @@ final class DashboardController {
         if (!is_string($filter) || !in_array($filter, ['all', 'draft', 'views', 'published'], true)) {
             $filter = 'all';
         }
+        $searchTerm = $_GET['q'] ?? '';
+        $searchTerm = is_string($searchTerm) ? mb_substr(trim($searchTerm), 0, 100) : '';
         $countSql = 'SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
         $countParams = [(int)$u['id']];
+        if ($searchTerm !== '') {
+            [$searchCondition, $searchParams] = PostSearch::condition($pdo, $searchTerm);
+            $countSql .= $searchCondition;
+            array_push($countParams, ...$searchParams);
+        }
         if ($filter === 'draft' || $filter === 'published') {
             $countSql .= ' AND p.status=?';
             $countParams[] = $filter;
@@ -43,6 +51,10 @@ final class DashboardController {
                     LEFT JOIN post_view_counts pvc ON pvc.post_id=p.id
                     JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
         $postParams = [(int)$u['id']];
+        if ($searchTerm !== '') {
+            $postSql .= $searchCondition;
+            array_push($postParams, ...$searchParams);
+        }
         if ($filter === 'draft' || $filter === 'published') {
             $postSql .= ' AND p.status=?';
             $postParams[] = $filter;
@@ -170,6 +182,7 @@ final class DashboardController {
             'page' => $page,
             'pages' => $pages,
             'filter' => $filter,
+            'searchTerm' => $searchTerm,
             'mastodonAccounts' => $accounts,
             'mastodonOutbox' => $outbox,
             'writingStats' => $writingStats,
