@@ -9,6 +9,8 @@
     const previewModeIcon = document.getElementById('editor-mode-icon-preview');
     const previewPanel = document.getElementById('preview-panel');
     const editorGrid = document.getElementById('editor-grid');
+    const writingPanel = document.getElementById('editor-writing-panel');
+    const wordCountValue = document.getElementById('editor-word-count-value');
     const editor = document.getElementById('writing-editor');
     const publishButton = document.getElementById('editor-publish');
     const publishMenu = document.getElementById('editor-publish-menu');
@@ -21,7 +23,8 @@
     const themeLightIcon = document.getElementById('editor-theme-icon-light');
     const themeDarkIcon = document.getElementById('editor-theme-icon-dark');
     if (!form || !body || !preview || !status || !restoreButton || !modeToggle || !writeModeIcon
-        || !previewModeIcon || !previewPanel || !editorGrid || !themeToggle || !themeLightIcon || !themeDarkIcon) return;
+        || !previewModeIcon || !previewPanel || !editorGrid || !writingPanel || !wordCountValue
+        || !themeToggle || !themeLightIcon || !themeDarkIcon) return;
 
     const key = `inklet-editor:${form.dataset.userId}:${window.location.pathname}`;
     const pendingKey = `inklet-editor-pending:${form.dataset.userId}`;
@@ -47,6 +50,9 @@
     const matchesSavedContent = (draft) => matchesFields(draft, contentFields);
     let previewSequence = 0;
     let previewTimer;
+    let wordCountSequence = 0;
+    let wordCountTimer;
+    let lastWordCountSource = body.value;
     let saveTimer;
     const setIconHidden = (icon, hidden) => {
         if (hidden) icon.setAttribute('hidden', '');
@@ -103,14 +109,52 @@
     tagsInput.addEventListener('input', updateTagButtons);
     updateTagButtons();
 
+    const setWordCount = (count) => {
+        wordCountValue.textContent = new Intl.NumberFormat().format(count);
+    };
+    const updateWordCount = (source) => {
+        const sequence = ++wordCountSequence;
+        window.clearTimeout(wordCountTimer);
+        wordCountTimer = window.setTimeout(async () => {
+            const data = new URLSearchParams();
+            data.set('_csrf', form.elements.namedItem('_csrf').value);
+            data.set('body_markdown', source);
+            data.set('word_count_only', '1');
+            try {
+                const response = await fetch('/editor/preview', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'},
+                    body: data.toString(),
+                    credentials: 'same-origin'
+                });
+                const result = await response.json();
+                if (sequence !== wordCountSequence) return;
+                if (!response.ok) throw new Error(result.error || 'Word count could not be updated.');
+                if (!Number.isSafeInteger(result.word_count) || result.word_count < 0) {
+                    throw new Error('Word count could not be updated.');
+                }
+                setWordCount(result.word_count);
+                lastWordCountSource = source;
+            } catch (error) {
+                if (sequence === wordCountSequence) status.textContent = error.message;
+            }
+        }, 300);
+    };
     const updatePreview = () => {
+        const source = body.value;
+        if (previewPanel.hidden) {
+            if (source !== lastWordCountSource) updateWordCount(source);
+        } else {
+            window.clearTimeout(wordCountTimer);
+            wordCountSequence++;
+        }
         const sequence = ++previewSequence;
         window.clearTimeout(previewTimer);
         if (previewPanel.hidden) return;
         previewTimer = window.setTimeout(async () => {
             const data = new URLSearchParams();
             data.set('_csrf', form.elements.namedItem('_csrf').value);
-            data.set('body_markdown', body.value);
+            data.set('body_markdown', source);
             try {
                 const response = await fetch('/editor/preview', {
                     method: 'POST',
@@ -121,6 +165,11 @@
                 const result = await response.json();
                 if (sequence !== previewSequence) return;
                 if (!response.ok) throw new Error(result.error || 'Preview could not be loaded.');
+                if (!Number.isSafeInteger(result.word_count) || result.word_count < 0) {
+                    throw new Error('Word count could not be updated.');
+                }
+                setWordCount(result.word_count);
+                lastWordCountSource = source;
                 preview.innerHTML = result.html;
             } catch (error) {
                 if (sequence === previewSequence) status.textContent = error.message;
@@ -130,6 +179,7 @@
 
     const setPreviewMode = (enabled) => {
         previewPanel.hidden = !enabled;
+        writingPanel.hidden = enabled;
         body.hidden = enabled;
         modeToggle.setAttribute('aria-pressed', String(enabled));
         modeToggle.setAttribute('aria-label', enabled ? 'Switch to writing mode' : 'Switch to preview mode');
