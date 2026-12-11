@@ -33,6 +33,12 @@ echo "Code is displayed as code";
 
 [^source]: The footnote text can use **Markdown** and [links](https://example.org).</code></pre>
     <p>Footnotes are numbered automatically and include links back to each reference. They appear at the end of the post by default. Blog owners can enable side notes on wide screens under <strong>Settings → Blog Design</strong>; on smaller screens they remain at the end.</p>
+    <h2>Sources and citations</h2>
+    <pre><code>A claim can cite a source[@weber2024]. A source can also appear only in the bibliography.
+
+[@weber2024]: Max Weber, **Economy and Society**, [publisher](https://example.org)
+[@other2021]: Anna Müller, *Another Source*, 2021</code></pre>
+    <p>Every source definition appears in the automatically generated “Quellen” list, whether or not it is cited in the text. In-text citations are numbered and link to their entries; repeated citations link to the same entry. Source descriptions support Markdown formatting and links.</p>
     <h2>Images</h2>
     <p>Markdown images can point to external HTTPS images or to images under "Settings → Blog Design":</p>
     <pre><code>![Description](https://example.org/image.jpg)

@@ -242,8 +242,14 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .post-body .footnotes{margin-top:2rem;padding-top:1rem;border-top:1px solid rgba(128,128,128,.35);font-size:.95rem}
 .post-body .footnotes ol{padding-left:1.5rem}
 .post-body .footnotes li{margin:.5rem 0}
+.post-body .sources{margin-top:2rem;padding-top:1rem;border-top:1px solid rgba(128,128,128,.35);font-size:.95rem}
+.post-body .sources h2{font-size:1.25rem}
+.post-body .sources ol{padding-left:1.5rem}
+.post-body .sources li{margin:.5rem 0}
 .post-body .footnote-reference{white-space:nowrap}
 .post-body .footnote-backref{margin-left:.25rem;text-decoration:none}
+.post-body .source-reference{white-space:nowrap}
+.post-body .source-backref{margin-left:.25rem;text-decoration:none}
 .post-body .footnote-link-sidenote{display:none}
 .post-body .footnote-sidenote{display:none}
 @media(min-width:1280px){
