@@ -29,7 +29,7 @@ Inklet is a minimal, privacy-focused Markdown blogging platform for PHP 8.2+, PD
 
 The CI job also runs the MariaDB migration checks. To run them locally, set `MYSQL_TEST_HOST`, `MYSQL_TEST_PORT`, `MYSQL_TEST_USER`, and `MYSQL_TEST_PASSWORD`, then run `php tests/mysql-migrations.php`. The account must be allowed to create and drop databases; the test uses a newly generated, isolated schema and removes it afterward.
 
-No CLI database setup is required for normal first launch. Optional CLI alternatives are `php bin/migrate.php` for manual migrations and `php bin/create-admin.php admin@example.org 'Ein-langes-sicheres-Passwort'` for administrator creation.
+No CLI database setup is required for normal first launch. Optional CLI alternatives are `php bin/migrate.php` for manual migrations and `php bin/create-admin.php admin@example.org 'A-long-secure-password'` for administrator creation.
 
 The first-run form requires the secret `SETUP_TOKEN`; never share it or send it over an unencrypted connection. Keep a new instance private until setup is complete, then rotate or remove the token from the environment. The token is only needed for initial setup.
 
