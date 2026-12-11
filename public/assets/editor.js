@@ -4,6 +4,8 @@
     const preview = document.getElementById('editor-preview');
     const status = document.getElementById('editor-status');
     const restoreButton = document.getElementById('restore-draft');
+    const localDraftNotice = document.getElementById('editor-local-draft-notice');
+    const dismissLocalDraftButton = document.getElementById('dismiss-local-draft');
     const modeToggle = document.getElementById('editor-mode-toggle');
     const writeModeIcon = document.getElementById('editor-mode-icon-write');
     const previewModeIcon = document.getElementById('editor-mode-icon-preview');
@@ -22,15 +24,22 @@
     const themeToggle = document.getElementById('editor-theme-toggle');
     const themeLightIcon = document.getElementById('editor-theme-icon-light');
     const themeDarkIcon = document.getElementById('editor-theme-icon-dark');
+    const toolbar = document.getElementById('editor-toolbar');
+    const toolbarToggle = document.getElementById('editor-toolbar-toggle');
     if (!form || !body || !preview || !status || !restoreButton || !modeToggle || !writeModeIcon
         || !previewModeIcon || !previewPanel || !editorGrid || !writingPanel || !wordCountValue
         || !themeToggle || !themeLightIcon || !themeDarkIcon) return;
 
-    const key = `inklet-editor:${form.dataset.userId}:${window.location.pathname}`;
+    let key = `inklet-editor:${form.dataset.userId}:${window.location.pathname}`;
     const pendingKey = `inklet-editor-pending:${form.dataset.userId}`;
     const fields = ['title', 'excerpt', 'tags', 'body_markdown', 'status', 'editor_media_ids', 'editor_media_data', 'editor_token'];
     const contentFields = ['title', 'excerpt', 'tags', 'body_markdown', 'status'];
     const values = () => Object.fromEntries(fields.map((name) => [name, form.elements.namedItem(name).value]));
+    let autosaveDirty = false;
+    let lastAutosavedSnapshot = JSON.stringify(values());
+    let autosaveInterval = null;
+    let autosaveInProgress = false;
+    let isSubmitting = false;
     const setValues = (draft) => fields.forEach((name) => {
         if (typeof draft[name] === 'string') form.elements.namedItem(name).value = draft[name];
     });
@@ -58,6 +67,21 @@
         if (hidden) icon.setAttribute('hidden', '');
         else icon.removeAttribute('hidden');
     };
+
+    if (toolbar && toolbarToggle) {
+        const setToolbarExpanded = (expanded) => {
+            toolbar.classList.toggle('is-collapsed', !expanded);
+            toolbarToggle.setAttribute('aria-expanded', String(expanded));
+            toolbarToggle.setAttribute('aria-label', expanded ? 'Hide editing tools' : 'Show editing tools');
+            toolbarToggle.title = expanded ? 'Hide editing tools' : 'Show editing tools';
+        };
+        const startCollapsed = typeof window.matchMedia === 'function'
+            && window.matchMedia('(max-width: 700px)').matches;
+        setToolbarExpanded(!startCollapsed);
+        toolbarToggle.addEventListener('click', () => {
+            setToolbarExpanded(toolbarToggle.getAttribute('aria-expanded') !== 'true');
+        });
+    }
 
     if (editor) {
         const applyTheme = (theme) => {
@@ -306,12 +330,23 @@
     });
 
     const saveDraft = (immediate = false, announce = true) => {
+        const statusField = form.elements.namedItem('status');
+        const scheduledAt = Number(scheduleStatus && scheduleStatus.dataset.scheduledAt || 0);
+        const autosaveEligible = !isSubmitting && statusField.value === 'draft' && scheduledAt === 0;
+        if (autosaveEligible) {
+            autosaveDirty = true;
+            if (autosaveInterval === null && typeof window.setInterval === 'function') {
+                autosaveInterval = window.setInterval(autoSaveDraft, 120000);
+            }
+        }
         window.clearTimeout(saveTimer);
         const persist = () => {
             try {
                 sessionStorage.setItem(key, JSON.stringify(values()));
                 if (announce) {
-                    status.textContent = 'Temporarily stored for this browser session. Please save as a draft to secure the post permanently.';
+                    status.textContent = autosaveEligible
+                        ? 'Changes temporarily saved in this browser.'
+                        : 'Temporarily stored in this browser; save the post to keep your changes.';
                 }
             } catch (error) {
                 if (announce) status.textContent = 'Local caching is not available in this browser.';
@@ -336,6 +371,115 @@
     let mediaEntries = [];
     let mediaUploadInProgress = false;
     let uploadProgressHideTimer = null;
+    const autoSaveDraft = async () => {
+        const statusField = form.elements.namedItem('status');
+        const scheduledAt = Number(scheduleStatus && scheduleStatus.dataset.scheduledAt || 0);
+        if (!autosaveDirty || autosaveInProgress || mediaUploadInProgress || statusField.value !== 'draft'
+            || scheduledAt > 0 || !body.value.trim()) {
+            return;
+        }
+
+        const snapshot = JSON.stringify(values());
+        if (snapshot === lastAutosavedSnapshot) {
+            autosaveDirty = false;
+            if (autosaveInterval !== null) {
+                window.clearInterval(autosaveInterval);
+                autosaveInterval = null;
+            }
+            return;
+        }
+
+        status.textContent = 'Saving draft automatically…';
+        const requestData = new FormData(form);
+        requestData.set('action', 'autosave');
+        requestData.set('status', 'draft');
+        autosaveInProgress = true;
+        try {
+            const response = await fetch(window.location.href, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: requestData,
+                credentials: 'same-origin'
+            });
+            if (response.redirected) {
+                throw new Error('Your login may have expired. Reload the editor and try again.');
+            }
+            const responseText = await response.text();
+            let result;
+            try {
+                result = JSON.parse(responseText);
+            } catch (error) {
+                if (response.status === 419) {
+                    throw new Error('Your editor session expired. Reload the page before trying to save again.');
+                }
+                throw new Error('The server could not confirm the save. Your local recovery copy is still available.');
+            }
+            if (!result || typeof result !== 'object') {
+                throw new Error('The server could not confirm the save. Your local recovery copy is still available.');
+            }
+            if (!response.ok) {
+                throw new Error(typeof result.error === 'string' ? result.error : 'Automatic draft save failed.');
+            }
+            if (!Number.isSafeInteger(result.post_id) || result.post_id < 1) {
+                throw new Error('Automatic draft save returned an invalid post ID.');
+            }
+
+            if (String(result.post_id) !== form.dataset.postId) {
+                const previousKey = key;
+                form.dataset.postId = String(result.post_id);
+                window.history.replaceState(null, '', `/editor/${result.post_id}`);
+                key = `inklet-editor:${form.dataset.userId}:${window.location.pathname}`;
+                try {
+                    const cachedDraft = sessionStorage.getItem(previousKey);
+                    if (cachedDraft !== null) sessionStorage.setItem(key, cachedDraft);
+                    sessionStorage.removeItem(previousKey);
+                } catch (error) {
+                    status.textContent = 'The draft was saved, but its local recovery copy could not be moved.';
+                }
+            }
+
+            lastAutosavedSnapshot = snapshot;
+            autosaveDirty = JSON.stringify(values()) !== snapshot;
+            const savedAt = Number.isSafeInteger(result.updated_at) && result.updated_at > 0
+                ? new Date(result.updated_at * 1000)
+                : new Date();
+            const savedLabel = savedAt.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+            const lastSaved = document.getElementById('editor-last-saved');
+            if (lastSaved) {
+                const timestamp = savedAt.toLocaleString('de-DE', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit'
+                });
+                lastSaved.textContent = `Last saved: ${timestamp}`;
+            }
+            if (!autosaveDirty) {
+                window.clearTimeout(saveTimer);
+                try {
+                    sessionStorage.removeItem(key);
+                    status.textContent = `Draft saved automatically at ${savedLabel}.`;
+                } catch (error) {
+                    status.textContent = 'Draft saved automatically; the local recovery copy could not be cleared.';
+                }
+                if (autosaveInterval !== null) {
+                    window.clearInterval(autosaveInterval);
+                    autosaveInterval = null;
+                }
+            } else {
+                status.textContent = 'A draft version was saved; newer changes will be saved automatically.';
+            }
+        } catch (error) {
+            status.textContent = `Automatic save failed: ${error.message}`;
+        } finally {
+            autosaveInProgress = false;
+        }
+    };
     const displayedMediaIds = new Set(
         mediaList ? [...mediaList.querySelectorAll('.editor-media-item')].map((item) => item.dataset.mediaId) : []
     );
@@ -768,12 +912,14 @@
             if (matchesCurrent(draft)) {
                 sessionStorage.removeItem(key);
             } else {
-                restoreButton.hidden = false;
+                if (localDraftNotice) localDraftNotice.hidden = false;
+                else restoreButton.hidden = false;
                 restoreButton.addEventListener('click', () => {
                     setValues(draft);
                     loadMediaEntries();
                     updateTagButtons();
-                    restoreButton.hidden = true;
+                    if (localDraftNotice) localDraftNotice.hidden = true;
+                    else restoreButton.hidden = true;
                     updatePreview();
                     saveDraft();
                 }, {once: true});
@@ -781,6 +927,17 @@
         }
     } catch (error) {
         status.textContent = 'The saved local draft could not be read.';
+    }
+
+    if (dismissLocalDraftButton) {
+        dismissLocalDraftButton.addEventListener('click', () => {
+            try {
+                sessionStorage.removeItem(key);
+                if (localDraftNotice) localDraftNotice.hidden = true;
+            } catch (error) {
+                status.textContent = 'The local draft could not be dismissed.';
+            }
+        });
     }
 
     form.addEventListener('input', () => {
@@ -810,6 +967,11 @@
             form.elements.namedItem('status').value = 'draft';
         } else if (action === 'published') {
             form.elements.namedItem('status').value = 'published';
+        }
+        isSubmitting = true;
+        if (autosaveInterval !== null) {
+            window.clearInterval(autosaveInterval);
+            autosaveInterval = null;
         }
         saveDraft(true);
         try {
