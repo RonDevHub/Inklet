@@ -186,6 +186,74 @@
         if (!enabled) body.focus();
     });
     body.addEventListener('invalid', () => setPreviewMode(false));
+    const isInsideFencedCode = (source, lineStart) => {
+        let fenceCharacter = '';
+        let fenceLength = 0;
+        for (const line of source.slice(0, lineStart).split('\n')) {
+            const fence = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+            if (!fenceCharacter) {
+                if (fence && (fence[1][0] !== '`' || !fence[2].includes('`'))) {
+                    fenceCharacter = fence[1][0];
+                    fenceLength = fence[1].length;
+                }
+            } else if (fence
+                && fence[1][0] === fenceCharacter
+                && fence[1].length >= fenceLength
+                && fence[2].trim() === '') {
+                fenceCharacter = '';
+                fenceLength = 0;
+            }
+        }
+        return fenceCharacter !== '';
+    };
+    body.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+
+        const source = body.value;
+        const start = body.selectionStart ?? source.length;
+        const end = body.selectionEnd ?? start;
+        if (source.slice(start, end).includes('\n')) return;
+        const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+        const lineEnd = source.indexOf('\n', start);
+        const line = source.slice(lineStart, lineEnd < 0 ? source.length : lineEnd);
+        if (isInsideFencedCode(source, lineStart)) return;
+
+        let continuation = '';
+        let content = '';
+        let markerLength = 0;
+        let match = line.match(/^([ \t]*)([-+*])([ \t]+)\[([ xX])\](?:[ \t]+(.*))?$/);
+        if (match) {
+            continuation = `${match[1]}${match[2]} [ ] `;
+            content = match[5] || '';
+            markerLength = line.length - content.length;
+        } else if ((match = line.match(/^([ \t]*)(\d+)([.)])([ \t]+)(.*)$/))) {
+            const number = Number(match[2]);
+            if (!Number.isSafeInteger(number) || number >= Number.MAX_SAFE_INTEGER) return;
+            continuation = `${match[1]}${number + 1}${match[3]}${match[4]}`;
+            content = match[5];
+            markerLength = line.length - content.length;
+        } else if ((match = line.match(/^([ \t]*)([-+*])([ \t]+)(.*)$/))) {
+            continuation = `${match[1]}${match[2]}${match[3]}`;
+            content = match[4];
+            markerLength = line.length - content.length;
+        } else {
+            return;
+        }
+        if (start < lineStart + markerLength) return;
+
+        event.preventDefault();
+        if (content.trim() === '') {
+            const afterLine = lineEnd < 0 ? source.length : lineEnd;
+            body.value = source.slice(0, lineStart) + source.slice(afterLine);
+            body.setSelectionRange(lineStart, lineStart);
+        } else {
+            body.value = source.slice(0, start) + '\n' + continuation + source.slice(end);
+            const caret = start + 1 + continuation.length;
+            body.setSelectionRange(caret, caret);
+        }
+        updatePreview();
+        saveDraft(true);
+    });
 
     const saveDraft = (immediate = false, announce = true) => {
         window.clearTimeout(saveTimer);
