@@ -13,7 +13,12 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
         <input type="hidden" id="editor-media-ids" name="editor_media_ids" value="<?= \Inklet\Core\Security::e($editorMediaIds ?? '') ?>">
         <input type="hidden" id="editor-media-data" name="editor_media_data" value="<?= \Inklet\Core\Security::e($editorMediaData ?? '') ?>">
         <input type="hidden" name="status" value="<?= \Inklet\Core\Security::e($post['status'] ?? 'draft') ?>">
-        <div class="editor-toolbar" aria-label="Editor Tools">
+        <div class="editor-toolbar" id="editor-toolbar" aria-label="Editor Tools">
+            <button id="editor-toolbar-toggle" class="editor-toolbar-toggle" type="button" aria-expanded="true" aria-controls="editor-toolbar-tools" aria-label="Hide editing tools" title="Hide editing tools">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>Tools</span>
+            </button>
+            <div class="editor-toolbar-tools" id="editor-toolbar-tools">
             <div class="editor-tool-group" role="group" aria-label="Editor theme">
                 <button id="editor-theme-toggle" class="editor-icon" type="button" aria-label="Switch to dark editor theme" title="Switch to dark editor theme" aria-pressed="false">
                     <svg id="editor-theme-icon-light" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -130,14 +135,15 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                     <textarea id="editor-excerpt" name="excerpt" maxlength="1000" style="min-height:6rem"><?= \Inklet\Core\Security::e($post['excerpt']??'') ?></textarea>
                 </div>
             </details>
+            </div>
             <div class="editor-save-actions" role="group" aria-label="Post actions">
                 <?php $defaultAction = !empty($post['scheduled_at']) ? 'schedule' : (($post['status'] ?? 'draft') === 'published' ? 'published' : 'draft'); ?>
                 <button class="editor-default-submit" type="submit" name="action" value="<?= \Inklet\Core\Security::e($defaultAction) ?>" aria-hidden="true" tabindex="-1"></button>
                 <button class="editor-toolbar-action editor-save-draft-action" id="editor-save-draft" type="submit" name="action" value="draft" aria-label="Save as draft" title="Save as draft">
                     <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M64 80c-8.8 0-16 7.2-16 16l0 320c0 8.8 7.2 16 16 16l320 0c8.8 0 16-7.2 16-16l0-242.7c0-4.2-1.7-8.3-4.7-11.3L320 86.6 320 176c0 17.7-14.3 32-32 32l-160 0c-17.7 0-32-14.3-32-32l0-96-32 0zm80 0l0 80 128 0 0-80-128 0zM0 96C0 60.7 28.7 32 64 32l242.7 0c17 0 33.3 6.7 45.3 18.7L429.3 128c12 12 18.7 28.3 18.7 45.3L448 416c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96zM160 320a64 64 0 1 1 128 0 64 64 0 1 1 -128 0z"/></svg>
                     <span>Save draft</span>
-                    <span class="editor-last-saved" id="editor-last-saved">
-                        Last saved: <?= isset($post['updated_at']) ? date('d.m.Y H:i', (int)$post['updated_at']) : 'Not saved yet' ?>
+                    <span class="editor-last-saved" id="editor-last-saved" aria-live="polite" aria-atomic="true">
+                        Last saved: <?= isset($post['updated_at']) ? date('d.m.Y H:i:s', (int)$post['updated_at']) : 'Not saved yet' ?>
                     </span>
                 </button>
                 <div class="editor-publish-control">
@@ -164,7 +170,15 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
         </div>
         <?php if(!empty($error)): ?><p class="error" role="alert"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
         <p class="editor-schedule-status" id="editor-schedule-status" data-scheduled-at="<?= (int)($post['scheduled_at'] ?? 0) ?>" role="status" aria-live="polite" hidden></p>
-        <button id="restore-draft" type="button" hidden>Restore local draft</button>
+        <div class="editor-local-draft-notice" id="editor-local-draft-notice" role="region" aria-label="Local draft recovery" hidden>
+            <span>Unsaved changes from an earlier session are available.</span>
+            <div class="editor-local-draft-actions">
+                <button id="restore-draft" type="button">Restore local draft</button>
+                <button id="dismiss-local-draft" class="editor-dismiss-local-draft" type="button" aria-label="Discard local draft" title="Discard local draft">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+        </div>
         <div class="editor-grid" id="editor-grid">
             <div class="editor-writing-panel" id="editor-writing-panel">
                 <textarea id="editor-body" name="body_markdown" aria-label="Post in Markdown" required autofocus placeholder="Just start writing… &#10;&#10;The first heading (# to ####) becomes the title.&#10;Use &lt;!--more--&gt; to determine where the preview ends in the overview."><?= \Inklet\Core\Security::e($editorBody) ?></textarea>

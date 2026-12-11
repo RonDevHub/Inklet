@@ -429,6 +429,71 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .editor-tags{justify-content:flex-start}.editor-tag{font-size:.9rem}.editor-actions{justify-content:flex-start}
 .editor-tag[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px}
 .writing-editor pre{background:var(--surface)}.writing-editor :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.writing-editor{--paper:#f1f5f1;--surface:#fffefa;--ink:#293732;--border:#d4dfd8;--accent:#3f7565;background:var(--paper)}
+.writing-editor[data-theme="dark"]{--paper:#252f31;--surface:#303b3d;--ink:#e7eee9;--border:#536361;--accent:#a9d2bf}
+.writing-editor form{min-height:100vh;min-height:100dvh}
+.editor-toolbar{position:sticky;top:0;z-index:20;gap:.25rem;padding:.35rem clamp(.65rem,2vw,1.4rem);border-bottom-color:color-mix(in srgb,var(--border) 78%,transparent);background:color-mix(in srgb,var(--paper) 91%,transparent);backdrop-filter:blur(14px)}
+.editor-toolbar-tools{display:flex;align-items:center;gap:.25rem;flex:1;min-width:0;flex-wrap:wrap}
+.editor-toolbar.is-collapsed .editor-toolbar-tools{display:none}
+.editor-toolbar-toggle{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;flex:none;min-height:2.55rem;padding:.35rem .65rem;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit;font-size:.75rem;cursor:pointer}
+.editor-toolbar-toggle svg{width:1rem;height:1rem;transition:transform .15s ease}
+.editor-toolbar-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.editor-toolbar-toggle:hover{background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.editor-tool-group{gap:.2rem}
+.editor-tool-group+.editor-tool-group{padding-left:.3rem}
+.writing-editor .editor-icon{width:2.55rem;height:2.55rem;padding:.55rem;border-radius:9px}
+.editor-icon svg{width:1.2rem;height:1.2rem}
+.writing-editor .editor-icon:hover,.writing-editor .editor-icon[aria-pressed="true"],.editor-options[open] summary,.editor-hashtag-options[open] summary,.editor-media-options[open] summary,.editor-gif-options[open] summary,.editor-draft-share-options[open] summary{background:color-mix(in srgb,var(--accent) 10%,var(--surface))}
+.editor-options-panel{max-height:calc(100vh - 4.5rem);max-height:calc(100dvh - 4.5rem);padding:1rem;border-radius:12px;box-shadow:0 16px 40px #0003}
+.editor-save-actions{gap:.25rem}
+.editor-toolbar-action{height:2.55rem;min-height:2.55rem;flex-direction:row;gap:.38rem;padding:.35rem .62rem;border-radius:9px;font-size:.78rem}
+.editor-toolbar-action svg{width:1.15rem;height:1.15rem}
+.editor-save-draft-action{display:grid;grid-template-columns:1.1rem auto;grid-template-rows:auto auto;justify-items:start;column-gap:.4rem;height:auto;min-height:2.55rem;line-height:1.05}
+.editor-save-draft-action svg{grid-row:1 / span 2}
+.editor-last-saved{grid-column:2;grid-row:2;margin:0;font-size:.58rem;line-height:1}
+.editor-publish-menu{border-radius:12px}
+.editor-grid{align-items:stretch;background:var(--paper)}
+.editor-grid .editor-writing-panel,.editor-grid section{width:100%;min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);margin-inline:auto}
+.editor-grid .editor-writing-panel{max-width:none;padding:0}
+.editor-grid textarea,.editor-grid section{padding:clamp(1.1rem,4vh,2.4rem) clamp(.85rem,4vw,2rem);font-size:clamp(1rem,1.25vw,1.08rem);line-height:1.85}
+.editor-grid textarea{min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);padding-bottom:4.5rem;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 6px 24px rgba(27,48,38,.055);resize:none}
+.editor-grid textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+.editor-grid section{max-width:84ch;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 6px 24px rgba(27,48,38,.055)}
+.editor-grid .editor-writing-panel[hidden],.editor-grid textarea[hidden],.editor-grid section[hidden]{display:none}
+.editor-word-counter{right:.9rem;bottom:.85rem;padding:.22rem .58rem;border-color:color-mix(in srgb,var(--border) 90%,transparent);background:color-mix(in srgb,var(--surface) 92%,transparent);font-size:.72rem;opacity:.78}
+.writing-editor #editor-status:not(:empty),.writing-editor .error,.editor-schedule-status{max-width:84ch;margin:.4rem auto;padding-inline:.75rem}
+.writing-editor #editor-status:empty{display:none}
+.editor-schedule-status{font-size:.78rem}
+.editor-local-draft-notice{display:flex;align-items:center;justify-content:space-between;gap:.7rem;width:min(84ch,calc(100% - 1.5rem));margin:.45rem auto;padding:.45rem .6rem;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--accent) 7%,var(--surface));font-size:.8rem}
+.editor-local-draft-notice[hidden]{display:none}
+.editor-local-draft-actions{display:flex;align-items:center;gap:.35rem;flex:none}
+.writing-editor .editor-local-draft-actions button{min-height:2.1rem;padding:.3rem .6rem;border-radius:7px;font-size:.75rem}
+.writing-editor .editor-local-draft-actions .editor-dismiss-local-draft{display:inline-flex;align-items:center;justify-content:center;width:2.1rem;padding:.35rem;border:1px solid var(--border);background:transparent;color:var(--ink)}
+.editor-dismiss-local-draft svg{width:1rem;height:1rem}
+@media(max-width:700px){
+    .editor-toolbar{gap:.15rem;padding:.35rem .5rem}
+    .editor-toolbar-toggle{min-height:2.3rem;padding:.3rem .55rem}
+    .editor-toolbar-toggle{order:0}
+    .editor-save-actions{order:1;margin-left:auto}
+    .editor-dashboard-icon{order:2}
+    .editor-toolbar-tools{order:3;flex:1 0 100%;width:100%;flex-wrap:nowrap;gap:.2rem;overflow-x:auto;padding:.2rem .35rem .35rem;border:1px solid var(--border);border-radius:11px;background:color-mix(in srgb,var(--surface) 88%,transparent);scrollbar-width:thin}
+    .editor-toolbar-tools>*{flex:0 0 auto}
+    .editor-toolbar-tools .editor-options{margin-left:0}
+    .editor-toolbar-tools::-webkit-scrollbar{height:4px}
+    .editor-toolbar-tools::-webkit-scrollbar-thumb{border-radius:4px;background:var(--border)}
+    .editor-tool-group+.editor-tool-group{border-left:0;padding-left:0}
+    .writing-editor .editor-icon{width:2.3rem;height:2.3rem;padding:.45rem}
+    .editor-toolbar-action{height:2.3rem;min-height:2.3rem;padding:.3rem .48rem;font-size:.72rem}
+    .editor-save-draft-action{height:auto;min-height:2.3rem}
+    .editor-options{margin-left:0}
+    .editor-grid .editor-writing-panel,.editor-grid section{min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem)}
+    .editor-grid textarea{min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);padding:1.1rem .9rem 4rem;font-size:1rem;line-height:1.75}
+    .editor-grid section{padding:1rem}
+    .editor-word-counter{right:.65rem;bottom:.65rem}
+    .editor-local-draft-notice{align-items:flex-start;flex-direction:column}
+    .editor-local-draft-actions{align-self:flex-end}
+}
+@media(prefers-reduced-motion:reduce){.editor-toolbar-toggle svg{transition:none}}
 <?php endif; ?>
 </style>
 <?= $head_code ?? '' ?>
@@ -464,7 +529,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 <?= $footer_code ?? '' ?>
 <?= setting('admin_footer_code', '') ?>
 <?php if ($name === 'admin'): ?><script src="/assets/admin-tabs.js" defer></script><?php endif; ?>
-<?php if ($name === 'editor'): ?><script src="/assets/editor.js" defer></script><?php endif; ?>
+<?php if ($name === 'editor'): ?><script src="/assets/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/editor.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'blog_settings'): ?><script src="/assets/blog-settings.js" defer></script><?php endif; ?>
 <?php if ($name === 'dashboard'): ?><script src="/assets/dashboard.js" defer></script><?php endif; ?>
 <?php if ($name === 'post'): ?><script src="/assets/reading-progress.js" defer></script><?php endif; ?>
