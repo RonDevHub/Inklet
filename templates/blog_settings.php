@@ -52,6 +52,9 @@ foreach ($themeDefaultColors as $field => $themeValues) {
     <textarea id="blog_signature" name="signature" maxlength="2000"><?= \Inklet\Core\Security::e($blogSignature ?? '') ?></textarea>
     <label><input style="width:auto" type="checkbox" name="show_view_count" value="1" <?= !empty($showViewCount) ? 'checked' : '' ?>> Show post view counts publicly</label>
     <label><input style="width:auto" type="checkbox" name="footnote_margin_notes" value="1" <?= !empty($footnoteMarginNotes) ? 'checked' : '' ?>> Show Markdown footnotes as side notes on wide screens</label>
+    <label for="post_word_goal">Word goal per post (optional)</label>
+    <input id="post_word_goal" name="post_word_goal" type="number" min="0" max="100000" step="1" value="<?= (int)($postWordGoal ?? 0) ?: '' ?>">
+    <small>Leave blank or set 0 to show only the current word count in the editor.</small>
     <label for="blog_theme">Color scheme</label>
     <select id="blog_theme" name="theme">
         <?php foreach (['paper' => 'Paper', 'midnight' => 'Midnight', 'forest' => 'Forest', 'rose' => 'Rose', 'ocean' => 'Ocean', 'arctic' => 'Arctic', 'nord' => 'Nord', 'sunset' => 'Sunset', 'volcano' => 'Volcano', 'lavender' => 'Lavender', 'dracula' => 'Dracula', 'emerald' => 'Emerald', 'matrix' => 'Matrix', 'gold' => 'Gold', 'gruvbox' => 'Gruvbox', 'monokai' => 'Monokai', 'tokyonight' => 'Tokyonight', 'cyberpunk' => 'Cyberpunk', 'neon' => 'Neon', 'parchment' => 'Parchment', 'carbon' => 'Carbon'] as $theme => $label): ?>

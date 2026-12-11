@@ -5,6 +5,7 @@ namespace Inklet\Controllers;
 use Inklet\Core\App;
 use Inklet\Core\Database;
 use Inklet\Core\Markdown;
+use Inklet\Core\PostSearch;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
@@ -19,6 +20,7 @@ final class BlogController {
         int $offset = 0,
         ?string $tagName = null
     ): array {
+        $pdo = Database::connection();
         $sql = "SELECT DISTINCT p.*, b.title AS blog_title, b.slug AS blog_slug
                 FROM posts p JOIN blogs b ON b.id = p.blog_id";
         $params = [];
@@ -27,9 +29,9 @@ final class BlogController {
         }
         $sql .= " WHERE p.status = 'published'";
         if ($search !== null && $search !== '') {
-            $sql .= ' AND (p.title LIKE ? OR p.excerpt LIKE ? OR p.body_markdown LIKE ?)';
-            $needle = '%' . $search . '%';
-            array_push($params, $needle, $needle, $needle);
+            [$searchCondition, $searchParams] = PostSearch::condition($pdo, $search);
+            $sql .= $searchCondition;
+            array_push($params, ...$searchParams);
         }
         if ($blogSlug !== null) {
             $sql .= ' AND b.slug = ?';
@@ -46,7 +48,7 @@ final class BlogController {
         $sql .= ' ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?';
         $params[] = $limit;
         $params[] = $offset;
-        $query = Database::connection()->prepare($sql);
+        $query = $pdo->prepare($sql);
         foreach ($params as $index => $value) {
             $query->bindValue($index + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
         }
@@ -371,9 +373,13 @@ final class BlogController {
     public function search(): void {
         $term = $_GET['q'] ?? '';
         $term = is_string($term) ? mb_substr(trim($term), 0, 100) : '';
-        $blogSlug = $_GET['blog'] ?? null;
-        $blogSlug = is_string($blogSlug) && preg_match('/^[a-z0-9-]+$/', $blogSlug) ? $blogSlug : null;
-        View::render('search', ['posts' => $this->posts($term, $blogSlug), 'term' => $term, 'blogSlug' => $blogSlug]);
+        $blogScopeProvided = array_key_exists('blog', $_GET);
+        $rawBlogSlug = $_GET['blog'] ?? null;
+        $validBlogScope = !$blogScopeProvided
+            || (is_string($rawBlogSlug) && preg_match('/^[a-z0-9-]+$/', $rawBlogSlug) === 1);
+        $blogSlug = $validBlogScope && is_string($rawBlogSlug) ? $rawBlogSlug : null;
+        $posts = $term === '' || !$validBlogScope ? [] : $this->posts($term, $blogSlug);
+        View::render('search', ['posts' => $posts, 'term' => $term, 'blogSlug' => $blogSlug]);
     }
 
     public function tag(string $slug): void {

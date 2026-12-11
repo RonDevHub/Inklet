@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace Inklet\Controllers;
 use Inklet\Core\Database;
 use Inklet\Core\Markdown;
+use Inklet\Core\PostSearch;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
@@ -10,6 +11,7 @@ use Inklet\Services\MastodonOutbox;
 use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
 use Inklet\Services\MediaUploads;
+use Inklet\Services\WritingActivity;
 use PDO;
 final class DashboardController {
     private function user(): array {
@@ -17,6 +19,7 @@ final class DashboardController {
         $q=Database::connection()->prepare('SELECT * FROM users WHERE id=?'); $q->execute([$_SESSION['user_id']]); $u=$q->fetch();
         if(!$u || $u['status']!=='active'){session_destroy();header('Location: /login');exit;} return $u;
     }
+
     public function index(): void {
         $u=$this->user();
         $pdo = Database::connection();
@@ -24,8 +27,15 @@ final class DashboardController {
         if (!is_string($filter) || !in_array($filter, ['all', 'draft', 'views', 'published'], true)) {
             $filter = 'all';
         }
+        $searchTerm = $_GET['q'] ?? '';
+        $searchTerm = is_string($searchTerm) ? mb_substr(trim($searchTerm), 0, 100) : '';
         $countSql = 'SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
         $countParams = [(int)$u['id']];
+        if ($searchTerm !== '') {
+            [$searchCondition, $searchParams] = PostSearch::condition($pdo, $searchTerm);
+            $countSql .= $searchCondition;
+            array_push($countParams, ...$searchParams);
+        }
         if ($filter === 'draft' || $filter === 'published') {
             $countSql .= ' AND p.status=?';
             $countParams[] = $filter;
@@ -41,6 +51,10 @@ final class DashboardController {
                     LEFT JOIN post_view_counts pvc ON pvc.post_id=p.id
                     JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
         $postParams = [(int)$u['id']];
+        if ($searchTerm !== '') {
+            $postSql .= $searchCondition;
+            array_push($postParams, ...$searchParams);
+        }
         if ($filter === 'draft' || $filter === 'published') {
             $postSql .= ' AND p.status=?';
             $postParams[] = $filter;
@@ -77,6 +91,9 @@ final class DashboardController {
         $blogSlug = $blog === false ? null : $blog['slug'];
         $blogTimezone = new \DateTimeZone($blog === false ? 'UTC' : (string)$blog['timezone']);
         $today = new \DateTimeImmutable('today', $blogTimezone);
+        $writingActivityStartDate = $blog === false
+            ? null
+            : WritingActivity::trackingStartDate($pdo, $blogTimezone);
         $rangeStart = $today->modify('-12 months');
         $calendarStart = $rangeStart->modify('-' . (int)$rangeStart->format('w') . ' days');
         $writingStats = [
@@ -101,10 +118,32 @@ final class DashboardController {
                 $updatedDate = (new \DateTimeImmutable('@' . (int)$publishedPost['updated_at']))
                     ->setTimezone($blogTimezone);
                 $dateKey = $updatedDate->format('Y-m-d');
-                if ($dateKey >= $rangeStart->format('Y-m-d') && $dateKey <= $today->format('Y-m-d')) {
+                if ($dateKey >= $rangeStart->format('Y-m-d') && $dateKey <= $today->format('Y-m-d')
+                    && $dateKey < $writingActivityStartDate) {
                     $dailyWordCounts[$dateKey] = ($dailyWordCounts[$dateKey] ?? 0) + $words;
                 }
             }
+            $activityQuery = $pdo->prepare(
+                'SELECT activity_date,words_written FROM writing_daily_totals
+                 WHERE blog_id=? AND activity_date>=? AND activity_date<=?'
+            );
+            $activityQuery->execute([
+                (int)$blog['id'],
+                $rangeStart->format('Y-m-d'),
+                $today->format('Y-m-d'),
+            ]);
+            foreach ($activityQuery->fetchAll() as $activity) {
+                $dateKey = (string)$activity['activity_date'];
+                $dailyWordCounts[$dateKey] = ($dailyWordCounts[$dateKey] ?? 0) + (int)$activity['words_written'];
+            }
+            $todayKey = $today->format('Y-m-d');
+            $todayWords = WritingActivity::recordPublishedWords(
+                $pdo,
+                (int)$blog['id'],
+                $todayKey,
+                $writingStats['words_total']
+            );
+            $dailyWordCounts[$todayKey] = $todayWords;
         }
         $writingStats['words_today'] = $dailyWordCounts[$today->format('Y-m-d')] ?? 0;
         $heatmapWeeks = [];
@@ -143,6 +182,7 @@ final class DashboardController {
             'page' => $page,
             'pages' => $pages,
             'filter' => $filter,
+            'searchTerm' => $searchTerm,
             'mastodonAccounts' => $accounts,
             'mastodonOutbox' => $outbox,
             'writingStats' => $writingStats,
@@ -176,9 +216,11 @@ final class DashboardController {
         $availableTagsQuery = $pdo->prepare('SELECT name FROM tags WHERE blog_id=? ORDER BY name');
         $availableTagsQuery->execute([(int)$blog['id']]);
         $availableTags = $availableTagsQuery->fetchAll(\PDO::FETCH_COLUMN);
-        $blogMetadata = $pdo->prepare('SELECT signature FROM blog_metadata WHERE blog_id=?');
+        $blogMetadata = $pdo->prepare('SELECT signature,post_word_goal FROM blog_metadata WHERE blog_id=?');
         $blogMetadata->execute([(int)$blog['id']]);
-        $blogSignature = $blogMetadata->fetchColumn();
+        $blogMetadataRow = $blogMetadata->fetch(PDO::FETCH_ASSOC) ?: [];
+        $blogSignature = $blogMetadataRow['signature'] ?? false;
+        $postWordGoal = max(0, min(100000, (int)($blogMetadataRow['post_word_goal'] ?? 0)));
         if((int)$id>0){
             $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Nicht gefunden');}
             $draftShareActive = $post['status'] === 'draft' && DraftSharing::hasActiveLink((int)$post['id']);
@@ -220,6 +262,17 @@ final class DashboardController {
             $manualTags=is_string($tagInput)?array_values(array_unique(array_filter(array_map('trim',explode(',',$tagInput))))):[];
             $tags=array_values(array_unique(array_merge($manualTags, Markdown::hashtags($body))));
             $action = $_POST['action'] ?? $_POST['status'] ?? 'draft';
+            $isAutosave = $action === 'autosave';
+            $respondAutosaveError = static function (string $message, int $statusCode = 422): void {
+                http_response_code($statusCode);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['error' => $message], JSON_THROW_ON_ERROR);
+            };
+            if ($isAutosave && $post !== null
+                && ($post['status'] !== 'draft' || !empty($post['scheduled_at']))) {
+                $respondAutosaveError('Automatic saving is only available for unscheduled drafts.', 409);
+                return;
+            }
             $status = $action === 'published' ? 'published' : 'draft';
             $scheduledAt = null;
             $now = time();
@@ -239,7 +292,7 @@ final class DashboardController {
                         'status' => 'draft',
                     ]);
                     $postTags = $tags;
-                    View::render('editor', compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
+                    View::render('editor', compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
                     return;
                 }
             }
@@ -247,29 +300,69 @@ final class DashboardController {
             try {
                 $mediaIds = self::parseEditorMediaIds($editorMediaIds);
             } catch (MediaUploadException $e) {
+                if ($isAutosave) {
+                    $respondAutosaveError($e->getMessage());
+                    return;
+                }
                 $error=$e->getMessage();
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if (count($attachments) + count($mediaIds) > 4) {
+                if ($isAutosave) {
+                    $respondAutosaveError('Invalid media selection.');
+                    return;
+                }
                 $error='Invalid media selection.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if(strlen($excerpt)>1000 || count($manualTags)>10 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
+                if ($isAutosave) {
+                    $respondAutosaveError('The excerpt, tags, or tag count exceeds the allowed limits.');
+                    return;
+                }
                 $error='Der Auszug darf höchstens 1.000 Zeichen und jeder Tag höchstens 100 Zeichen lang sein; maximal zehn Tags sind erlaubt.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
-            if(trim($body)===''){ $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;}
+            if(trim($body)===''){
+                if ($isAutosave) {
+                    $respondAutosaveError('Please write a post first.');
+                    return;
+                }
+                $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+            }
+            $blogTimezone = new \DateTimeZone((string)$blog['timezone']);
+            $activityStartDate = WritingActivity::trackingStartDate($pdo, $blogTimezone);
+            $oldPublishedWords = $post !== null && $post['status'] === 'published'
+                ? Markdown::wordCount(Markdown::postBody($post))
+                : 0;
+            $newPublishedWords = $status === 'published'
+                ? Markdown::wordCount(Markdown::postBody(['title' => $title, 'body_markdown' => $body]))
+                : 0;
+            $legacyActivityDate = null;
+            if ($post !== null && $post['status'] === 'published') {
+                $oldActivityDate = (new \DateTimeImmutable('@' . (int)$post['updated_at']))
+                    ->setTimezone($blogTimezone)
+                    ->format('Y-m-d');
+                if ($oldActivityDate < $activityStartDate && $oldPublishedWords > 0) {
+                    $legacyActivityDate = $oldActivityDate;
+                }
+            }
             $slug=$post
                 ? (string)$post['slug']
                 : unique_post_slug($title,$pdo,(int)$blog['id'],$post?(int)$post['id']:null);
             try{
                 $pdo->beginTransaction();
+                $publishedWordsBefore = WritingActivity::publishedWordCount($pdo, (int)$blog['id']);
+                $activityDate = (new \DateTimeImmutable('@' . $now))
+                    ->setTimezone($blogTimezone)
+                    ->format('Y-m-d');
+                WritingActivity::ensureDailyBaseline($pdo, (int)$blog['id'], $activityDate, $publishedWordsBefore);
                 if($post){
                     $s=$pdo->prepare('UPDATE posts SET title=?,slug=?,excerpt=?,body_markdown=?,status=?,updated_at=?,published_at=CASE WHEN ? = \'published\' AND published_at IS NULL THEN ? ELSE published_at END WHERE id=? AND blog_id=?');
                     $s->execute([$title,$slug,$excerpt,$body,$status,$now,$status,$now,$post['id'],$blog['id']]);
@@ -313,9 +406,26 @@ final class DashboardController {
                 if ($status === 'published') {
                     DraftSharing::revoke($postId);
                 }
+                if ($legacyActivityDate !== null) {
+                    WritingActivity::addHistoricalWords(
+                        $pdo,
+                        (int)$blog['id'],
+                        $legacyActivityDate,
+                        $oldPublishedWords
+                    );
+                }
+                $publishedWordsAfter = max(
+                    0,
+                    $publishedWordsBefore - $oldPublishedWords + $newPublishedWords
+                );
+                WritingActivity::recordPublishedWords($pdo, (int)$blog['id'], $activityDate, $publishedWordsAfter);
                 $pdo->commit();
             }catch(MediaUploadException $e){
                 if($pdo->inTransaction())$pdo->rollBack();
+                if ($isAutosave) {
+                    $respondAutosaveError($e->getMessage());
+                    return;
+                }
                 $post = array_merge($post ?? [], [
                     'title' => $title,
                     'excerpt' => $excerpt,
@@ -324,15 +434,25 @@ final class DashboardController {
                 ]);
                 $postTags = $tags;
                 $error = $e->getMessage();
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
+                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
                 return;
             }catch(\Throwable $e){
                 if($pdo->inTransaction())$pdo->rollBack();
+                if ($isAutosave) {
+                    error_log('Editor autosave failed (' . get_class($e) . '): ' . $e->getMessage());
+                    $respondAutosaveError('The draft could not be saved because of a server error.', 500);
+                    return;
+                }
                 throw $e;
+            }
+            if ($isAutosave) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['post_id' => $postId, 'updated_at' => $now], JSON_THROW_ON_ERROR);
+                return;
             }
             header('Location: /editor/'.$postId.'?saved=1' . ($scheduledAt === null ? '' : '&scheduled=1'));return;
         }
-        View::render('editor',compact('post','blog','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
+        View::render('editor',compact('post','blog','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
     }
 
     public function draftShare(string $id): void {
@@ -762,11 +882,13 @@ final class DashboardController {
              FROM blogs b LEFT JOIN blog_metadata bm ON bm.blog_id=b.id WHERE b.user_id=?'
         );
         $marginNotesQuery->execute([(int)$user['id']]);
+        $html = Markdown::render($source, false, (bool)$marginNotesQuery->fetchColumn());
+        $response = ['word_count' => Markdown::wordCount($source)];
+        if (($_POST['word_count_only'] ?? '') !== '1') {
+            $response['html'] = $html;
+        }
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(
-            ['html' => Markdown::render($source, false, (bool)$marginNotesQuery->fetchColumn())],
-            JSON_HEX_TAG | JSON_THROW_ON_ERROR
-        );
+        echo json_encode($response, JSON_HEX_TAG | JSON_THROW_ON_ERROR);
     }
 
 }

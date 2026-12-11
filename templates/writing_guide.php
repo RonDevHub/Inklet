@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <article>
     <h1>Writing Instructions</h1>
-    <p>Posts and blog signatures are written using Markdown. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
+    <p>Posts and blog signatures are written using Markdown. A subtle live word count appears in the writing pane; you can set an optional per-post word goal under <strong>Settings → Blog Design</strong>. You can show the live preview and switch between a light and a soft dark editor theme. HTML is cleaned up: Only the image and text format tags listed below are allowed; any attributes and scripts are removed.</p>
     <h2>Headings and Text</h2>
     <pre><code># Headings 1
 ## Headings 2
@@ -19,6 +19,9 @@ A normal paragraph. Leave a blank line for a new paragraph.
 2. Second step
 
 &gt; An indented quote</code></pre>
+    <p>Use task lists for clickable checkboxes. Press Enter at the end of a list item to continue; press Enter on an empty item to leave the list.</p>
+    <pre><code>- [ ] An open task
+- [x] A completed task</code></pre>
     <h2>Links and Code</h2>
     <pre><code>[Inklet](https://example.org)
 
@@ -33,6 +36,12 @@ echo "Code is displayed as code";
 
 [^source]: The footnote text can use **Markdown** and [links](https://example.org).</code></pre>
     <p>Footnotes are numbered automatically and include links back to each reference. They appear at the end of the post by default. Blog owners can enable side notes on wide screens under <strong>Settings → Blog Design</strong>; on smaller screens they remain at the end.</p>
+    <h2>Sources and citations</h2>
+    <pre><code>A claim can cite a source[@weber2024]. A source can also appear only in the bibliography.
+
+[@weber2024]: Max Weber, **Economy and Society**, [publisher](https://example.org)
+[@other2021]: Anna Müller, *Another Source*, 2021</code></pre>
+    <p>Every source definition appears in the automatically generated “Quellen” list, whether or not it is cited in the text. In-text citations are numbered and link to their entries; repeated citations link to the same entry. Source descriptions support Markdown formatting and links.</p>
     <h2>Images</h2>
     <p>Markdown images can point to external HTTPS images or to images under "Settings → Blog Design":</p>
     <pre><code>![Description](https://example.org/image.jpg)

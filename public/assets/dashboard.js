@@ -1,21 +1,69 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const form = document.querySelector('#bulk-delete-form');
-    if (!form) {
-        return;
-    }
+    const navigationStatus = document.querySelector('#dashboard-navigation-status');
+    let navigationSequence = 0;
 
-    const checkboxes = Array.from(document.querySelectorAll(
-        'input[name="post_ids[]"][form="bulk-delete-form"]'
-    ));
-    const updateDeleteButton = () => {
-        form.hidden = !checkboxes.some((checkbox) => checkbox.checked);
+    const visitDashboard = async (target, updateHistory = true) => {
+        const currentSection = document.querySelector('.dashboard-posts');
+        if (!currentSection) return;
+
+        const sequence = ++navigationSequence;
+        const url = new URL(target, window.location.href);
+        currentSection.setAttribute('aria-busy', 'true');
+        if (navigationStatus) navigationStatus.textContent = 'Loading posts…';
+
+        try {
+            const response = await fetch(url.href, {
+                method: 'GET',
+                headers: {
+                    'Accept': 'text/html',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                credentials: 'same-origin'
+            });
+            if (!response.ok) throw new Error('Dashboard request failed.');
+
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const nextSection = page.querySelector('.dashboard-posts');
+            if (!nextSection) throw new Error('Dashboard content could not be loaded.');
+            if (sequence !== navigationSequence) return;
+
+            currentSection.replaceWith(nextSection);
+            if (updateHistory) window.history.pushState({dashboard: true}, '', url.href);
+            if (navigationStatus) navigationStatus.textContent = 'Posts updated.';
+        } catch (error) {
+            if (sequence !== navigationSequence) return;
+            currentSection.removeAttribute('aria-busy');
+            if (navigationStatus) navigationStatus.textContent = 'Could not update posts. Loading the page instead.';
+            window.location.assign(url.href);
+        }
     };
-    checkboxes.forEach((checkbox) => {
-        checkbox.addEventListener('change', updateDeleteButton);
-    });
-    updateDeleteButton();
 
-    form.addEventListener('submit', (event) => {
+    document.addEventListener('click', (event) => {
+        const link = event.target.closest(
+            '.dashboard-post-controls nav a, .dashboard-search a, .dashboard-pagination a'
+        );
+        if (!link || event.defaultPrevented || event.button !== 0
+            || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+            || (link.target && link.target !== '_self')) {
+            return;
+        }
+
+        const url = new URL(link.href, window.location.href);
+        if (url.origin !== window.location.origin) return;
+        event.preventDefault();
+        return visitDashboard(url.href);
+    });
+
+    document.addEventListener('submit', (event) => {
+        const form = event.target;
+        if (form.matches('.dashboard-search')) {
+            event.preventDefault();
+            const url = new URL(form.action, window.location.href);
+            url.search = new URLSearchParams(new FormData(form)).toString();
+            return visitDashboard(url.href);
+        }
+
+        if (form.id !== 'bulk-delete-form') return;
         const selected = document.querySelectorAll(
             'input[name="post_ids[]"][form="bulk-delete-form"]:checked'
         );
@@ -25,8 +73,17 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const message = form.dataset.confirmMessage.replace('{count}', String(selected.length));
-        if (!window.confirm(message)) {
-            event.preventDefault();
-        }
+        if (!window.confirm(message)) event.preventDefault();
     });
+
+    document.addEventListener('change', (event) => {
+        if (!event.target.matches('input[name="post_ids[]"][form="bulk-delete-form"]')) return;
+        const form = document.querySelector('#bulk-delete-form');
+        if (!form) return;
+        form.hidden = document.querySelector(
+            'input[name="post_ids[]"][form="bulk-delete-form"]:checked'
+        ) === null;
+    });
+
+    window.addEventListener('popstate', () => visitDashboard(window.location.href, false));
 });
