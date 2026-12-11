@@ -22,11 +22,14 @@ final class BlogSettingsController {
             http_response_code(409);
             exit('No blog has been set up for this account.');
         }
-        $metadataQuery = $pdo->prepare('SELECT signature,footnote_margin_notes FROM blog_metadata WHERE blog_id=?');
+        $metadataQuery = $pdo->prepare(
+            'SELECT signature,footnote_margin_notes,post_word_goal FROM blog_metadata WHERE blog_id=?'
+        );
         $metadataQuery->execute([(int)$blog['id']]);
         $metadata = $metadataQuery->fetch() ?: [];
         $blogSignature = (string)($metadata['signature'] ?? '');
         $footnoteMarginNotes = (bool)($metadata['footnote_margin_notes'] ?? false);
+        $postWordGoal = (int)($metadata['post_word_goal'] ?? 0);
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
         $viewSettingQuery->execute([(int)$blog['id']]);
         $showViewCount = (bool)$viewSettingQuery->fetchColumn();
@@ -39,15 +42,21 @@ final class BlogSettingsController {
             $signature = trim($this->postString('signature'));
             $showViewCount = $this->postString('show_view_count') === '1';
             $footnoteMarginNotes = $this->postString('footnote_margin_notes') === '1';
+            $wordGoalInput = $this->postString('post_word_goal', (string)$postWordGoal);
+            $validatedWordGoal = $wordGoalInput === ''
+                ? 0
+                : filter_var($wordGoalInput, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100000]]);
             $theme = $this->postString('theme', 'paper');
             $accent = $this->optionalColor('accent_color');
             $background = $this->optionalColor('background_color');
             $text = $this->optionalColor('text_color');
             if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000 || mb_strlen($signature) > 2000
                 || !in_array($theme, self::THEMES, true)
+                || $validatedWordGoal === false
                 || $accent === false || $background === false || $text === false) {
                 $error = 'Please check the blog title, description, design, and colors.';
             } else {
+                $postWordGoal = (int)$validatedWordGoal;
                 $update = $pdo->prepare(
                     'UPDATE blogs SET title=?,description=?,theme=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
                 );
@@ -63,16 +72,19 @@ final class BlogSettingsController {
                 ]);
                 $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
                 $signatureSql = $driver === 'sqlite'
-                    ? 'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes) VALUES(?,?,?)
+                    ? 'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes,post_word_goal) VALUES(?,?,?,?)
                        ON CONFLICT(blog_id) DO UPDATE SET signature=excluded.signature,
-                           footnote_margin_notes=excluded.footnote_margin_notes'
-                    : 'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes) VALUES(?,?,?)
+                           footnote_margin_notes=excluded.footnote_margin_notes,
+                           post_word_goal=excluded.post_word_goal'
+                    : 'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes,post_word_goal) VALUES(?,?,?,?)
                        ON DUPLICATE KEY UPDATE signature=VALUES(signature),
-                           footnote_margin_notes=VALUES(footnote_margin_notes)';
+                           footnote_margin_notes=VALUES(footnote_margin_notes),
+                           post_word_goal=VALUES(post_word_goal)';
                 $pdo->prepare($signatureSql)->execute([
                     (int)$blog['id'],
                     $signature,
                     $footnoteMarginNotes ? 1 : 0,
+                    $postWordGoal,
                 ]);
                 $viewSettingSql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
                     ? 'INSERT INTO blog_view_settings(blog_id,show_view_count) VALUES(?,?)
@@ -113,6 +125,7 @@ final class BlogSettingsController {
             'blogSignature' => $blogSignature,
             'showViewCount' => $showViewCount,
             'footnoteMarginNotes' => $footnoteMarginNotes,
+            'postWordGoal' => $postWordGoal,
             'images' => $images,
             'error' => $error,
             'saved' => ($_GET['saved'] ?? '') === '1',
