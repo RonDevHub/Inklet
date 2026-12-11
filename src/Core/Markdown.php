@@ -11,7 +11,7 @@ final class Markdown {
     private const ALLOWED_TAGS = [
         'a', 'audio', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'hr', 'img', 'li', 'ol', 'p', 'pre', 's', 'section', 'span', 'strong', 'sub', 'sup', 'table', 'tbody',
-        'td', 'th', 'thead', 'tr', 'ul', 'ins',
+        'td', 'th', 'thead', 'tr', 'ul', 'ins', 'input',
     ];
 
     public static function splitMore(string $source): array {
@@ -712,9 +712,64 @@ final class Markdown {
                 $parent->removeChild($child);
                 continue;
             }
+            if ($tag === 'li') {
+                self::convertTaskListItem($child);
+            }
             self::sanitizeAttributes($child, $tag);
             self::sanitizeChildren($child, $allowedTags);
         }
+    }
+
+    private static function convertTaskListItem(DOMElement $item): void {
+        $content = $item->firstChild;
+        if ($content instanceof DOMElement && strtolower($content->tagName) === 'p') {
+            $container = $content;
+        } else {
+            $container = $item;
+        }
+        $text = $container->firstChild;
+        if (!$text instanceof \DOMText
+            || preg_match('/^\[([ xX])\](?:[ \t]+|$)/', $text->nodeValue, $match) !== 1) {
+            return;
+        }
+
+        $checked = strtolower($match[1]) === 'x';
+        $text->nodeValue = substr($text->nodeValue, strlen($match[0]));
+        if ($text->nodeValue === '') {
+            $container->removeChild($text);
+        }
+
+        $checkbox = $item->ownerDocument->createElement('input');
+        $checkbox->setAttribute('type', 'checkbox');
+        $checkbox->setAttribute('class', 'task-list-checkbox');
+        $checkbox->setAttribute('aria-label', $checked ? 'Task completed' : 'Mark task complete');
+        if ($checked) {
+            $checkbox->setAttribute('checked', 'checked');
+        }
+        $container->insertBefore($checkbox, $container->firstChild);
+        if ($container->childNodes->length > 1) {
+            $container->insertBefore($item->ownerDocument->createTextNode(' '), $checkbox->nextSibling);
+        }
+        if ($checked) {
+            $contentNode = $checkbox->nextSibling;
+            if ($contentNode instanceof \DOMText && $contentNode->nodeValue === ' ') {
+                $contentNode = $contentNode->nextSibling;
+            }
+            $strikethrough = $item->ownerDocument->createElement('del');
+            while ($contentNode !== null) {
+                if ($contentNode instanceof DOMElement
+                    && in_array(strtolower($contentNode->tagName), ['blockquote', 'ol', 'p', 'pre', 'table', 'ul'], true)) {
+                    break;
+                }
+                $nextNode = $contentNode->nextSibling;
+                $strikethrough->appendChild($contentNode);
+                $contentNode = $nextNode;
+            }
+            if ($strikethrough->hasChildNodes()) {
+                $container->insertBefore($strikethrough, $contentNode);
+            }
+        }
+        $item->setAttribute('class', trim($item->getAttribute('class') . ' task-list-item'));
     }
 
     private static function sanitizeAttributes(DOMElement $element, string $tag): void {
@@ -722,6 +777,7 @@ final class Markdown {
             'a' => ['href', 'title', 'class'],
             'audio' => ['controls', 'src'],
             'img' => ['src', 'alt', 'title', 'width', 'height'],
+            'input' => ['type', 'checked', 'class', 'aria-label'],
             'li', 'span' => ['class', 'id'],
             'section' => ['class'],
             default => [],
@@ -737,6 +793,7 @@ final class Markdown {
                 'footnote-backref', 'footnote-link-endnote', 'footnote-link-sidenote', 'inline-hashtag',
                 'footnote-margin', 'footnote-reference', 'footnote-sidenote',
                 'footnotes', 'footnotes-margin', 'source-backref', 'source-citation', 'source-reference', 'sources',
+                'task-list-checkbox', 'task-list-item',
             ];
             $classes = preg_split('/\s+/', trim($element->getAttribute('class')));
             $classes = array_values(array_intersect($classes, $allowedClasses));
@@ -753,6 +810,10 @@ final class Markdown {
         if ($tag === 'a' && $element->hasAttribute('href')
             && !self::isSafeLink($element->getAttribute('href'))) {
             $element->removeAttribute('href');
+        }
+        if ($tag === 'input' && $element->getAttribute('type') !== 'checkbox') {
+            $element->parentNode?->removeChild($element);
+            return;
         }
         if ($tag === 'img' && (!$element->hasAttribute('src')
             || !self::isSafeImageSource($element->getAttribute('src')))) {

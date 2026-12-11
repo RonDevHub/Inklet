@@ -63,7 +63,7 @@ final class Migrator {
                     if ($sql === false) {
                         throw new RuntimeException('Unable to read database migration: ' . $version);
                     }
-                    foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
+                    foreach (self::splitStatements($sql) as $statement) {
                         $pdo->exec($statement);
                     }
                     $record = $pdo->prepare('INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)');
@@ -91,5 +91,35 @@ final class Migrator {
     private static function latestApplied(PDO $pdo): ?string {
         $latest = $pdo->query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')->fetchColumn();
         return $latest === false ? null : (string)$latest;
+    }
+
+    private static function splitStatements(string $sql): array {
+        $statements = [];
+        $buffer = '';
+        $inTrigger = false;
+        foreach (explode(';', $sql) as $part) {
+            $buffer .= $part;
+            if (!$inTrigger && preg_match('/^\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/i', $buffer) === 1) {
+                $inTrigger = true;
+            }
+            if ($inTrigger) {
+                if (preg_match('/\bEND\s*$/i', trim($part)) === 1) {
+                    $statements[] = trim($buffer);
+                    $buffer = '';
+                    $inTrigger = false;
+                } else {
+                    $buffer .= ';';
+                }
+                continue;
+            }
+            if (trim($buffer) !== '') {
+                $statements[] = trim($buffer);
+            }
+            $buffer = '';
+        }
+        if (trim($buffer) !== '') {
+            $statements[] = trim($buffer);
+        }
+        return $statements;
     }
 }
