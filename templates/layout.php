@@ -17,6 +17,12 @@ $siteLogo = $siteAssets['logo']['filename'] ?? null;
 if (!is_string($siteLogo) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $siteLogo) !== 1) {
     $siteLogo = null;
 }
+$blogLogo = $blogImages['logo']['filename'] ?? null;
+if (!is_string($blogLogo) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $blogLogo) !== 1) {
+    $blogLogo = null;
+}
+$headerLogo = $blogLogo ?? $siteLogo;
+$headerLogoUrl = $headerLogo === null ? '/assets/favicon.svg' : '/media/' . $headerLogo;
 $ogImage = $blogImages['og_image']['filename'] ?? $siteAssets['og_image']['filename'] ?? null;
 if (!is_string($ogImage) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $ogImage) !== 1) {
     $ogImage = null;
@@ -399,7 +405,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 </svg>
 </head><body<?= $name === 'editor' ? ' class="editor-page"' : '' ?>>
 <header>
-    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><?php if ($siteLogo !== null): ?><img src="/media/<?= \Inklet\Core\Security::e($siteLogo) ?>" alt="" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"><?php endif; ?> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong></a>
+    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong></a>
     <nav>
         <?php if (empty($setup)): ?>
             <?php if (!empty($_SESSION['user_id'])): ?>
@@ -408,7 +414,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
                 <a href="/login">Log in</a><?php if (registration_allowed()): ?><a href="/register">Register</a><?php endif; ?>
             <?php endif; ?>
             <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a><a href="/atom.xml">Atom</a>
-            <a href="/dokumentation">Writing Instructions</a>
+            
         <?php endif; ?>
     </nav>
 </header>
