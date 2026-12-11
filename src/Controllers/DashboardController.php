@@ -10,6 +10,7 @@ use Inklet\Services\MastodonOutbox;
 use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
 use Inklet\Services\MediaUploads;
+use Inklet\Services\WritingActivity;
 use PDO;
 final class DashboardController {
     private function user(): array {
@@ -17,6 +18,7 @@ final class DashboardController {
         $q=Database::connection()->prepare('SELECT * FROM users WHERE id=?'); $q->execute([$_SESSION['user_id']]); $u=$q->fetch();
         if(!$u || $u['status']!=='active'){session_destroy();header('Location: /login');exit;} return $u;
     }
+
     public function index(): void {
         $u=$this->user();
         $pdo = Database::connection();
@@ -77,6 +79,9 @@ final class DashboardController {
         $blogSlug = $blog === false ? null : $blog['slug'];
         $blogTimezone = new \DateTimeZone($blog === false ? 'UTC' : (string)$blog['timezone']);
         $today = new \DateTimeImmutable('today', $blogTimezone);
+        $writingActivityStartDate = $blog === false
+            ? null
+            : WritingActivity::trackingStartDate($pdo, $blogTimezone);
         $rangeStart = $today->modify('-12 months');
         $calendarStart = $rangeStart->modify('-' . (int)$rangeStart->format('w') . ' days');
         $writingStats = [
@@ -101,10 +106,32 @@ final class DashboardController {
                 $updatedDate = (new \DateTimeImmutable('@' . (int)$publishedPost['updated_at']))
                     ->setTimezone($blogTimezone);
                 $dateKey = $updatedDate->format('Y-m-d');
-                if ($dateKey >= $rangeStart->format('Y-m-d') && $dateKey <= $today->format('Y-m-d')) {
+                if ($dateKey >= $rangeStart->format('Y-m-d') && $dateKey <= $today->format('Y-m-d')
+                    && $dateKey < $writingActivityStartDate) {
                     $dailyWordCounts[$dateKey] = ($dailyWordCounts[$dateKey] ?? 0) + $words;
                 }
             }
+            $activityQuery = $pdo->prepare(
+                'SELECT activity_date,words_written FROM writing_daily_totals
+                 WHERE blog_id=? AND activity_date>=? AND activity_date<=?'
+            );
+            $activityQuery->execute([
+                (int)$blog['id'],
+                $rangeStart->format('Y-m-d'),
+                $today->format('Y-m-d'),
+            ]);
+            foreach ($activityQuery->fetchAll() as $activity) {
+                $dateKey = (string)$activity['activity_date'];
+                $dailyWordCounts[$dateKey] = ($dailyWordCounts[$dateKey] ?? 0) + (int)$activity['words_written'];
+            }
+            $todayKey = $today->format('Y-m-d');
+            $todayWords = WritingActivity::recordPublishedWords(
+                $pdo,
+                (int)$blog['id'],
+                $todayKey,
+                $writingStats['words_total']
+            );
+            $dailyWordCounts[$todayKey] = $todayWords;
         }
         $writingStats['words_today'] = $dailyWordCounts[$today->format('Y-m-d')] ?? 0;
         $heatmapWeeks = [];
@@ -265,11 +292,33 @@ final class DashboardController {
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if(trim($body)===''){ $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;}
+            $blogTimezone = new \DateTimeZone((string)$blog['timezone']);
+            $activityStartDate = WritingActivity::trackingStartDate($pdo, $blogTimezone);
+            $oldPublishedWords = $post !== null && $post['status'] === 'published'
+                ? Markdown::wordCount(Markdown::postBody($post))
+                : 0;
+            $newPublishedWords = $status === 'published'
+                ? Markdown::wordCount(Markdown::postBody(['title' => $title, 'body_markdown' => $body]))
+                : 0;
+            $legacyActivityDate = null;
+            if ($post !== null && $post['status'] === 'published') {
+                $oldActivityDate = (new \DateTimeImmutable('@' . (int)$post['updated_at']))
+                    ->setTimezone($blogTimezone)
+                    ->format('Y-m-d');
+                if ($oldActivityDate < $activityStartDate && $oldPublishedWords > 0) {
+                    $legacyActivityDate = $oldActivityDate;
+                }
+            }
             $slug=$post
                 ? (string)$post['slug']
                 : unique_post_slug($title,$pdo,(int)$blog['id'],$post?(int)$post['id']:null);
             try{
                 $pdo->beginTransaction();
+                $publishedWordsBefore = WritingActivity::publishedWordCount($pdo, (int)$blog['id']);
+                $activityDate = (new \DateTimeImmutable('@' . $now))
+                    ->setTimezone($blogTimezone)
+                    ->format('Y-m-d');
+                WritingActivity::ensureDailyBaseline($pdo, (int)$blog['id'], $activityDate, $publishedWordsBefore);
                 if($post){
                     $s=$pdo->prepare('UPDATE posts SET title=?,slug=?,excerpt=?,body_markdown=?,status=?,updated_at=?,published_at=CASE WHEN ? = \'published\' AND published_at IS NULL THEN ? ELSE published_at END WHERE id=? AND blog_id=?');
                     $s->execute([$title,$slug,$excerpt,$body,$status,$now,$status,$now,$post['id'],$blog['id']]);
@@ -313,6 +362,19 @@ final class DashboardController {
                 if ($status === 'published') {
                     DraftSharing::revoke($postId);
                 }
+                if ($legacyActivityDate !== null) {
+                    WritingActivity::addHistoricalWords(
+                        $pdo,
+                        (int)$blog['id'],
+                        $legacyActivityDate,
+                        $oldPublishedWords
+                    );
+                }
+                $publishedWordsAfter = max(
+                    0,
+                    $publishedWordsBefore - $oldPublishedWords + $newPublishedWords
+                );
+                WritingActivity::recordPublishedWords($pdo, (int)$blog['id'], $activityDate, $publishedWordsAfter);
                 $pdo->commit();
             }catch(MediaUploadException $e){
                 if($pdo->inTransaction())$pdo->rollBack();
