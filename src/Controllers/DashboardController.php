@@ -262,6 +262,17 @@ final class DashboardController {
             $manualTags=is_string($tagInput)?array_values(array_unique(array_filter(array_map('trim',explode(',',$tagInput))))):[];
             $tags=array_values(array_unique(array_merge($manualTags, Markdown::hashtags($body))));
             $action = $_POST['action'] ?? $_POST['status'] ?? 'draft';
+            $isAutosave = $action === 'autosave';
+            $respondAutosaveError = static function (string $message, int $statusCode = 422): void {
+                http_response_code($statusCode);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['error' => $message], JSON_THROW_ON_ERROR);
+            };
+            if ($isAutosave && $post !== null
+                && ($post['status'] !== 'draft' || !empty($post['scheduled_at']))) {
+                $respondAutosaveError('Automatic saving is only available for unscheduled drafts.', 409);
+                return;
+            }
             $status = $action === 'published' ? 'published' : 'draft';
             $scheduledAt = null;
             $now = time();
@@ -289,24 +300,42 @@ final class DashboardController {
             try {
                 $mediaIds = self::parseEditorMediaIds($editorMediaIds);
             } catch (MediaUploadException $e) {
+                if ($isAutosave) {
+                    $respondAutosaveError($e->getMessage());
+                    return;
+                }
                 $error=$e->getMessage();
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if (count($attachments) + count($mediaIds) > 4) {
+                if ($isAutosave) {
+                    $respondAutosaveError('Invalid media selection.');
+                    return;
+                }
                 $error='Invalid media selection.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if(strlen($excerpt)>1000 || count($manualTags)>10 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
+                if ($isAutosave) {
+                    $respondAutosaveError('The excerpt, tags, or tag count exceeds the allowed limits.');
+                    return;
+                }
                 $error='Der Auszug darf höchstens 1.000 Zeichen und jeder Tag höchstens 100 Zeichen lang sein; maximal zehn Tags sind erlaubt.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
-            if(trim($body)===''){ $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;}
+            if(trim($body)===''){
+                if ($isAutosave) {
+                    $respondAutosaveError('Please write a post first.');
+                    return;
+                }
+                $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+            }
             $blogTimezone = new \DateTimeZone((string)$blog['timezone']);
             $activityStartDate = WritingActivity::trackingStartDate($pdo, $blogTimezone);
             $oldPublishedWords = $post !== null && $post['status'] === 'published'
@@ -393,6 +422,10 @@ final class DashboardController {
                 $pdo->commit();
             }catch(MediaUploadException $e){
                 if($pdo->inTransaction())$pdo->rollBack();
+                if ($isAutosave) {
+                    $respondAutosaveError($e->getMessage());
+                    return;
+                }
                 $post = array_merge($post ?? [], [
                     'title' => $title,
                     'excerpt' => $excerpt,
@@ -405,7 +438,17 @@ final class DashboardController {
                 return;
             }catch(\Throwable $e){
                 if($pdo->inTransaction())$pdo->rollBack();
+                if ($isAutosave) {
+                    error_log('Editor autosave failed (' . get_class($e) . '): ' . $e->getMessage());
+                    $respondAutosaveError('The draft could not be saved because of a server error.', 500);
+                    return;
+                }
                 throw $e;
+            }
+            if ($isAutosave) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['post_id' => $postId, 'updated_at' => $now], JSON_THROW_ON_ERROR);
+                return;
             }
             header('Location: /editor/'.$postId.'?saved=1' . ($scheduledAt === null ? '' : '&scheduled=1'));return;
         }
