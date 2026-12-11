@@ -114,7 +114,7 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 
 ## Implemented
 
-- PDO access for SQLite and MariaDB/MySQL, with numbered, repeat-safe database migrations.
+- PDO access for SQLite and MariaDB/MySQL, with numbered, repeat-safe database migrations. Search uses SQLite FTS5 or MariaDB FULLTEXT indexes without external services; word-prefix searches can cover all blogs or stay scoped to the current blog, and the dashboard searches the signed-in author's posts. MariaDB's token-length limits are handled with a fallback for short and oversized words.
 - Password-based login, CSRF checks on write forms, session ID rotation, configurable rolling login-failure limits, and administrator account controls.
 - Self-service username, email, and password changes protected by the current password; administrators can create, edit, activate, suspend, reset, and delete accounts while preserving the last active administrator.
 - Optional email confirmation, resend, password-reset links, SMTP test messages, and administrator account notifications.
@@ -127,7 +127,7 @@ Verify the PHP and log paths and permissions on your host. This cron job can pro
 - Administrator service policies and trusted administrator-only CSS/head/footer code.
 - A full-page Markdown editor with light/dark themes, writing/preview modes, optional tag suggestions, drafts, publishing, and future publication scheduling in the local time zone. Dashboard daily writing activity measures the net increase in all published words since the start of the blog's local day; adding and later removing words cancels out, and the displayed value never goes below zero. The first heading from `#` to `####` becomes the title; `<!--more-->` in the text controls the overview. Existing separate titles and excerpts remain available in post options.
 - Optional private, cryptographically random links let authors share unpublished drafts for proofreading without listing them publicly. Links can be revoked or regenerated, are stored as hashes, and stop working when the draft is published.
-- Public blog archives paginated at 10 published posts per page with estimated reading times and an article reading-progress indicator, plus search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
+- Public blog archives paginated at 10 published posts per page with estimated reading times and an article reading-progress indicator, plus indexed full-text search, tag filtering, RSS 2.0, and Atom 1.0 feeds.
 - Encrypted Mastodon access-token storage, connection testing, instance character-limit checks, manual/automatic publishing, and a duplicate-safe retrying outbox worker.
 - Mastodon OAuth account linking, multiple accounts per user with an administrator-configurable limit, and post media attachments (instance support varies).
 - Content-security and browser security headers, AES-256-GCM helpers, and protected `APP_KEY` handling.
