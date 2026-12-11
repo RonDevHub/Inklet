@@ -72,9 +72,19 @@ declare(strict_types=1);
 <div class="dashboard-post-controls">
     <nav aria-label="Filter posts">
         <?php foreach (['all' => 'All', 'draft' => 'Draft', 'views' => 'Views', 'published' => 'Published'] as $filterKey => $filterLabel): ?>
-            <a href="<?= $filterKey === 'all' ? '/dashboard' : '/dashboard?filter=' . rawurlencode($filterKey) ?>" <?= $filter === $filterKey ? 'aria-current="page"' : '' ?>><?= \Inklet\Core\Security::e($filterLabel) ?></a>
+            <?php $filterParams = $filterKey === 'all' ? [] : ['filter' => $filterKey]; ?>
+            <?php if ($searchTerm !== ''): $filterParams['q'] = $searchTerm; endif; ?>
+            <?php $filterUrl = '/dashboard' . ($filterParams === [] ? '' : '?' . http_build_query($filterParams)); ?>
+            <a href="<?= \Inklet\Core\Security::e($filterUrl) ?>" <?= $filter === $filterKey ? 'aria-current="page"' : '' ?>><?= \Inklet\Core\Security::e($filterLabel) ?></a>
         <?php endforeach; ?>
     </nav>
+    <form method="get" action="/dashboard" class="dashboard-search">
+        <?php if ($filter !== 'all'): ?><input type="hidden" name="filter" value="<?= \Inklet\Core\Security::e($filter) ?>"><?php endif; ?>
+        <label class="sr-only" for="dashboard-search">Search your posts</label>
+        <input id="dashboard-search" type="search" name="q" value="<?= \Inklet\Core\Security::e($searchTerm) ?>" maxlength="100" placeholder="Search your posts">
+        <button type="submit">Search</button>
+        <?php if ($searchTerm !== ''): ?><a href="<?= \Inklet\Core\Security::e('/dashboard' . ($filter === 'all' ? '' : '?filter=' . rawurlencode($filter))) ?>">Clear</a><?php endif; ?>
+    </form>
     <form id="bulk-delete-form" method="post" action="/delete-selected" class="dashboard-bulk-delete" hidden
           data-confirm-message="Delete {count} selected posts? This cannot be undone."
           data-no-selection="Select at least one post to delete.">
@@ -87,6 +97,7 @@ declare(strict_types=1);
     </form>
 </div>
 <div class="post-list">
+    <?php if ($searchTerm !== '' && $posts === []): ?><p>No posts found.</p><?php endif; ?>
     <?php foreach ($posts as $post): ?>
         <?php
         $mastodonRows = [];
@@ -153,9 +164,12 @@ declare(strict_types=1);
 
 <?php if ($pages > 1): ?>
     <nav aria-label="Beitragsseiten" style="margin-top: 0.75rem;">
-        <?php $filterQuery = $filter === 'all' ? '' : '&amp;filter=' . rawurlencode($filter); ?>
-        <?php if ($page > 1): ?><a href="/dashboard?page=<?= $page - 1 ?><?= $filterQuery ?>">← Previous page</a><?php endif; ?>
+        <?php $previousParams = ['page' => $page - 1]; ?>
+        <?php $nextParams = ['page' => $page + 1]; ?>
+        <?php if ($filter !== 'all'): $previousParams['filter'] = $filter; $nextParams['filter'] = $filter; endif; ?>
+        <?php if ($searchTerm !== ''): $previousParams['q'] = $searchTerm; $nextParams['q'] = $searchTerm; endif; ?>
+        <?php if ($page > 1): ?><a href="/dashboard?<?= \Inklet\Core\Security::e(http_build_query($previousParams)) ?>">← Previous page</a><?php endif; ?>
         <span>Seite <?= $page ?> von <?= $pages ?></span>
-        <?php if ($page < $pages): ?><a href="/dashboard?page=<?= $page + 1 ?><?= $filterQuery ?>">Next page →</a><?php endif; ?>
+        <?php if ($page < $pages): ?><a href="/dashboard?<?= \Inklet\Core\Security::e(http_build_query($nextParams)) ?>">Next page →</a><?php endif; ?>
     </nav>
 <?php endif; ?>

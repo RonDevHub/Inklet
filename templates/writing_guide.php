@@ -19,6 +19,9 @@ A normal paragraph. Leave a blank line for a new paragraph.
 2. Second step
 
 &gt; An indented quote</code></pre>
+    <p>Use task lists for clickable checkboxes. Press Enter at the end of a list item to continue; press Enter on an empty item to leave the list.</p>
+    <pre><code>- [ ] An open task
+- [x] A completed task</code></pre>
     <h2>Links and Code</h2>
     <pre><code>[Inklet](https://example.org)
 

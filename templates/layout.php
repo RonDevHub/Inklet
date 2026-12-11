@@ -256,6 +256,8 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .post-body .footnote-backref{margin-left:.25rem;text-decoration:none}
 .post-body .source-reference{white-space:nowrap}
 .post-body .source-backref{margin-left:.25rem;text-decoration:none}
+.post-body .task-list-item{list-style:none}
+.post-body .task-list-checkbox{width:auto;margin:0 .5rem 0 0;vertical-align:middle;accent-color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;cursor:pointer}
 .post-body .footnote-link-sidenote{display:none}
 .post-body .footnote-sidenote{display:none}
 @media(min-width:1280px){
@@ -291,11 +293,16 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .dashboard-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.75rem 0}
 .dashboard-post-controls{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:.75rem 0}
 .dashboard-post-controls nav{margin:0}
+.dashboard-search{display:flex;align-items:center;gap:.4rem;flex:1;max-width:28rem;margin:0}
+.dashboard-search input{min-width:0;margin:0;padding:.45rem .65rem}
+.dashboard-search button{padding:.45rem .75rem;white-space:nowrap}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .dashboard-bulk-delete{display:flex;margin:0}
 .dashboard-bulk-delete[hidden]{display:none}
 .dashboard-delete-button{display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;padding:.45rem;border:1px solid rgba(128,128,128,.5);border-radius:5px;background:transparent;color:inherit;cursor:pointer}
 .dashboard-delete-button:hover{background:#e5484d;color:#fff}
 .dashboard-delete-button svg{display:block;width:1.35rem;height:1.35rem}
+@media(max-width:700px){.dashboard-post-controls{align-items:stretch;flex-wrap:wrap}.dashboard-search{order:3;flex-basis:100%;max-width:none}.dashboard-bulk-delete{margin-left:auto}}
 .writing-stats{margin:1.5rem 0 2rem;padding:1rem;border:1px solid rgba(128,128,128,.25);border-radius:8px;background:rgba(128,128,128,.03)}
 .writing-stats h2{margin:.1rem 0 1rem;font-size:1.45rem}
 .writing-stats h3{margin:1.5rem 0 .25rem;font-size:1rem}
