@@ -3,7 +3,7 @@
   Inklet
 </h1>
 
-<p align="center"><strong>Your own privacy-focused blog — write and publish with ease.</strong></p>
+<p align="center"><strong>Your own privacy-focused blog - write and publish with ease.</strong></p>
 
 <div align="center">
 
@@ -19,7 +19,7 @@
 
 ---
 
-Inklet is a lightweight Markdown blogging platform. Host it yourself, keep control of your content, and publish directly from the editor—without relying on an external blogging service.
+Inklet is a lightweight Markdown blogging platform. Host it yourself, keep control of your content, and publish directly from the editor-without relying on an external blogging service.
 
 **Requirements:** PHP 8.2 or newer · SQLite or MariaDB/MySQL · Docker support
 
@@ -50,7 +50,7 @@ Docker is the easiest option if your server has Docker Compose. The database, bl
 
 6. Open your blog address. On the first visit, the one-time setup page will appear. Enter the `SETUP_TOKEN`, blog name, username, email address, and a secure password.
 
-The default port is `8080`. Use HTTPS for a publicly accessible blog. Docker stores data in persistent volumes. **Do not run `docker compose down -v` if you want to keep your data**—that command also deletes the volumes.
+The default port is `8080`. Use HTTPS for a publicly accessible blog. Docker stores data in persistent volumes. **Do not run `docker compose down -v` if you want to keep your data**-that command also deletes the volumes.
 
 ## Install on shared hosting
 
