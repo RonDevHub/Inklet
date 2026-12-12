@@ -2,6 +2,7 @@
 declare(strict_types=1);
 ?>
 <h1>Mastodon accounts</h1>
+<?php require __DIR__ . '/settings_tabs.php'; ?>
 <p>Linked: <?= (int)$accountCount ?> by <?= (int)$accountLimit ?> allowed accounts. OAuth requires a valid public HTTPS site URL.</p>
 <?php if (!empty($saved)): ?><p>The Mastodon settings have been saved.</p><?php endif; ?>
 <?php if (!empty($disconnected)): ?><p>The account has been disconnected.</p><?php endif; ?>

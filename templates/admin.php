@@ -26,7 +26,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
 <?php if (($_GET['smtp_test'] ?? '') === 'sent'): ?><p>Test email sent successfully.</p><?php endif; ?>
 <?php if (($_GET['captcha_saved'] ?? '') === '1'): ?><p>Bot protection settings saved.</p><?php endif; ?>
 
-<div class="admin-tabs" role="tablist" aria-label="Administrationsbereiche">
+<div class="admin-tabs settings-tabs" role="tablist" aria-label="Administrationsbereiche">
     <button type="button" role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true" data-tab="panel-general">General</button>
     <button type="button" role="tab" id="tab-registration" aria-controls="panel-registration" aria-selected="false" data-tab="panel-registration">Registration</button>
     <button type="button" role="tab" id="tab-design" aria-controls="panel-design" aria-selected="false" data-tab="panel-design">Design &amp; Code</button>

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 ?>
 <h1>Account Settings</h1>
+<?php require __DIR__ . '/settings_tabs.php'; ?>
 <?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (!empty($saved)): ?><p>Your settings have been saved.</p><?php endif; ?>
 <form method="post" action="/settings">
@@ -19,11 +20,3 @@ declare(strict_types=1);
     <input id="current_password" name="current_password" type="password" required autocomplete="current-password">
     <button>Save changes</button>
 </form>
-<?php if ($blog): ?>
-    <h2>Blog-Design</h2>
-    <p>Manage blog titles, color schemes, and images.</p>
-    <p><a class="button" href="/settings/blog">Manage blog design</a></p>
-    <h2>Mastodon</h2>
-    <p>Connect your blog to your Mastodon account to publish posts automatically or manually.</p>
-    <p><a class="button" href="/settings/mastodon">Manage Mastodon connection</a></p>
-<?php endif; ?>
