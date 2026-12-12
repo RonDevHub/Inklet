@@ -8,7 +8,8 @@ if (!$siteAssetsProvided) {
         $siteAssets[$asset['kind']] = $asset;
     }
 }
-$blogImages = isset($images) && is_array($images) ? $images : [];
+$usesBlogDesign = in_array($name, ['blog', 'post'], true) && is_array($blog ?? null);
+$blogImages = $usesBlogDesign && isset($images) && is_array($images) ? $images : [];
 $blogFavicon = $blogImages['favicon']['filename'] ?? null;
 if (!is_string($blogFavicon) || preg_match('/^[a-f0-9]{64}\.png$/', $blogFavicon) !== 1) {
     $blogFavicon = null;
@@ -17,7 +18,7 @@ $siteLogo = $siteAssets['logo']['filename'] ?? null;
 if (!is_string($siteLogo) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $siteLogo) !== 1) {
     $siteLogo = null;
 }
-$blogLogo = $blogImages['logo']['filename'] ?? null;
+$blogLogo = $usesBlogDesign ? ($blogImages['logo']['filename'] ?? null) : null;
 if (!is_string($blogLogo) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $blogLogo) !== 1) {
     $blogLogo = null;
 }
@@ -55,22 +56,22 @@ $palettes = [
     'cyberpunk'=> ['accent' => '#ff00aa', 'background' => '#14091f', 'text' => '#f5dfff'],
     'neon' => ['accent' => '#00ff88', 'background' => '#111827', 'text' => '#e5fff4'],
 ];
-$palette = $palettes[$blog['theme'] ?? 'paper'] ?? $palettes['paper'];
+$palette = $usesBlogDesign ? ($palettes[$blog['theme'] ?? 'paper'] ?? $palettes['paper']) : $palettes['paper'];
 foreach (['accent' => 'accent_color', 'background' => 'background_color', 'text' => 'text_color'] as $color => $field) {
-    if (isset($blog[$field]) && is_string($blog[$field]) && preg_match('/^#[0-9a-fA-F]{6}$/', $blog[$field]) === 1) {
+    if ($usesBlogDesign && isset($blog[$field]) && is_string($blog[$field]) && preg_match('/^#[0-9a-fA-F]{6}$/', $blog[$field]) === 1) {
         $palette[$color] = strtolower($blog[$field]);
     }
 }
 $siteName = trim(setting('service_name', 'Inklet')) ?: 'Inklet';
-$headerTitle = is_array($blog ?? null) ? (string)$blog['title'] : $siteName;
-$brandUrl = is_array($blog ?? null) && isset($blog['slug'])
+$headerTitle = $usesBlogDesign ? (string)$blog['title'] : $siteName;
+$brandUrl = $usesBlogDesign && isset($blog['slug'])
     ? blog_path((string)$blog['slug'])
     : '/';
 $pageTitle = is_string($title ?? null)
     ? $title
     : (is_array($post ?? null)
         ? (string)$post['title'] . ' · ' . $headerTitle
-        : (is_array($blog ?? null)
+        : ($usesBlogDesign
             ? $headerTitle . ' · ' . $siteName
             : ($name === 'tag' && is_string($tag ?? null) ? 'Tag: #' . $tag . ' · ' . $siteName : $siteName)));
 $descriptionSource = 'A calm, privacy-focused platform for independent blogs.';
@@ -78,7 +79,7 @@ if (is_array($post ?? null)) {
     $descriptionSource = !empty($post['excerpt'])
         ? html_entity_decode(strip_tags((string)$post['excerpt']), ENT_QUOTES | ENT_HTML5, 'UTF-8')
         : (is_string($html ?? null) ? html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8') : '');
-} elseif (is_array($blog ?? null)) {
+} elseif ($usesBlogDesign) {
     $descriptionSource = is_string($blogDescriptionHtml ?? null)
         ? html_entity_decode(strip_tags($blogDescriptionHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8')
         : (string)($blog['description'] ?? '');
@@ -154,7 +155,7 @@ $ogImageType = match ($ogImageExtension) {
     default => null,
 };
 $manifestPath = '/manifest.webmanifest';
-if (is_array($blog ?? null) && isset($blog['slug'])) {
+if ($usesBlogDesign && isset($blog['slug'])) {
     $manifestPath .= '?blog=' . rawurlencode((string)$blog['slug']);
 }
 $structuredData = null;
@@ -204,7 +205,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 );
 ?>
 <!doctype html>
-<html lang="de">
+<html lang="de" data-design="<?= $usesBlogDesign ? 'blog' : 'instance' ?>">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= \Inklet\Core\Security::e($pageTitle) ?></title>
@@ -243,7 +244,8 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <?php if ($structuredDataJson !== null): ?><script type="application/ld+json"><?= $structuredDataJson ?></script><?php endif; ?>
 <?php endif; ?>
 <style>
-:root{font-family:ui-serif,Georgia,serif;color:<?= \Inklet\Core\Security::e($palette['text']) ?>;background:<?= \Inklet\Core\Security::e($palette['background']) ?>;line-height:1.7}*{box-sizing:border-box}body{margin:0}a{color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid #ddd}header a{text-decoration:none}h1,h2{line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid #bbb;border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:<?= \Inklet\Core\Security::e($palette['accent']) ?>;color:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:#777}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:ui-monospace,monospace}pre{overflow:auto;background:#eee;padding:1rem}.error{color:#a22}.post-body img,.post-body audio{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid #ddd;margin-top:4rem;color:#777}.reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:9999;background:rgba(128,128,128,.25);pointer-events:none}.reading-progress>span{display:block;width:0;height:100%;background:var(--reading-accent);transition:width .1s linear}@media(prefers-reduced-motion:reduce){.reading-progress>span{transition:none}}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid #bbb;border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
+:root{--accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>;--background:<?= \Inklet\Core\Security::e($palette['background']) ?>;--text:<?= \Inklet\Core\Security::e($palette['text']) ?>;--button-text:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;--surface:color-mix(in srgb,var(--background) 94%,var(--text));--border:color-mix(in srgb,var(--text) 24%,transparent);font-family:ui-serif,Georgia,serif;color:var(--text);background:var(--background);line-height:1.7;color-scheme:light}*{box-sizing:border-box}body{margin:0}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid var(--border)}header a{text-decoration:none}h1,h2{line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid var(--border);border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:var(--accent);color:var(--button-text);padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:color-mix(in srgb,var(--text) 62%,var(--background))}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:ui-monospace,monospace}pre{overflow:auto;background:var(--surface);padding:1rem}.error{color:#a22}.post-body img,.post-body audio{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid var(--border);margin-top:4rem;color:color-mix(in srgb,var(--text) 62%,var(--background))}.reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:9999;background:rgba(128,128,128,.25);pointer-events:none}.reading-progress>span{display:block;width:0;height:100%;background:var(--reading-accent);transition:width .1s linear}@media(prefers-reduced-motion:reduce){.reading-progress>span{transition:none}}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid var(--border);border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
+@media(prefers-color-scheme:dark){html[data-design="instance"]{--accent:#a9d2bf;--background:#1b2223;--text:#e7eee9;--button-text:#273634;--surface:#252f31;--border:#536361;color-scheme:dark}}
 .editor-grid.preview-hidden{grid-template-columns:1fr}
 .post-body .footnotes{margin-top:2rem;padding-top:1rem;border-top:1px solid rgba(128,128,128,.35);font-size:.95rem}
 .post-body .footnotes ol{padding-left:1.5rem}
@@ -257,7 +259,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .post-body .source-reference{white-space:nowrap}
 .post-body .source-backref{margin-left:.25rem;text-decoration:none}
 .post-body .task-list-item{list-style:none}
-.post-body .task-list-checkbox{width:auto;margin:0 .5rem 0 0;vertical-align:middle;accent-color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;cursor:pointer}
+.post-body .task-list-checkbox{width:auto;margin:0 .5rem 0 0;vertical-align:middle;accent-color:var(--accent);cursor:pointer}
 .post-body .footnote-link-sidenote{display:none}
 .post-body .footnote-sidenote{display:none}
 @media(min-width:1280px){
@@ -265,9 +267,9 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
     .post-body .footnote-reference.footnote-margin{position:relative;display:inline-block}
     .post-body .footnote-link-endnote{display:none}
     .post-body .footnote-link-sidenote{display:inline}
-    .post-body .footnote-sidenote{display:block;position:absolute;z-index:1;top:-.5rem;left:calc(100% + 1.5rem);width:14rem;padding:.55rem .75rem;border-left:2px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;border-radius:0 4px 4px 0;background:color-mix(in srgb, <?= \Inklet\Core\Security::e($palette['accent']) ?> 8%, <?= \Inklet\Core\Security::e($palette['background']) ?>);font-size:.82rem;line-height:1.45;white-space:normal}
+    .post-body .footnote-sidenote{display:block;position:absolute;z-index:1;top:-.5rem;left:calc(100% + 1.5rem);width:14rem;padding:.55rem .75rem;border-left:2px solid var(--accent);border-radius:0 4px 4px 0;background:color-mix(in srgb,var(--accent) 8%,var(--background));font-size:.82rem;line-height:1.45;white-space:normal}
 }
-.post-body blockquote,.editor-grid #editor-preview blockquote{margin:1.75rem 0;padding:.75rem 1.25rem;border-inline-start:4px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;border-radius:0 6px 6px 0;background:color-mix(in srgb, <?= \Inklet\Core\Security::e($palette['accent']) ?> 10%, transparent);font-style:italic}
+.post-body blockquote,.editor-grid #editor-preview blockquote{margin:1.75rem 0;padding:.75rem 1.25rem;border-inline-start:4px solid var(--accent);border-radius:0 6px 6px 0;background:color-mix(in srgb,var(--accent) 10%,transparent);font-style:italic}
 .post-body blockquote > :first-child,.editor-grid #editor-preview blockquote > :first-child{margin-top:0}
 .post-body blockquote > :last-child,.editor-grid #editor-preview blockquote > :last-child{margin-bottom:0}
 .dashboard-page>main{padding:1.25rem}
@@ -277,17 +279,17 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .dashboard-posts__heading h2{margin:0;font-size:1.55rem}
 .dashboard-posts__heading p{margin:.2rem 0 0;font-size:.9rem}
 .post-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem}
-.post-card{display:flex;flex-direction:column;justify-content:space-between;gap:.85rem;min-width:0;margin:0;padding:1rem;border:1px solid rgba(128,128,128,.22);border-radius:12px;background:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['text']) ?> 2%,<?= \Inklet\Core\Security::e($palette['background']) ?>);box-shadow:0 3px 12px rgba(0,0,0,.035);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
-.post-card:hover{border-color:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 45%,transparent);box-shadow:0 7px 20px rgba(0,0,0,.07);transform:translateY(-1px)}
+.post-card{display:flex;flex-direction:column;justify-content:space-between;gap:.85rem;min-width:0;margin:0;padding:1rem;border:1px solid var(--border);border-radius:12px;background:color-mix(in srgb,var(--text) 2%,var(--background));box-shadow:0 3px 12px rgba(0,0,0,.035);transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.post-card:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);box-shadow:0 7px 20px rgba(0,0,0,.07);transform:translateY(-1px)}
 .post-card__header{display:flex;justify-content:space-between;align-items:flex-start;gap:.85rem;max-width:none;margin:0;padding:0;border:0}
 .post-card__main{min-width:0;flex:1}
 .post-card__title-row{display:flex;align-items:flex-start;gap:.65rem}
 .post-card__select{display:flex;flex-shrink:0;align-items:center;margin:.13rem 0 0}
-.post-card__select input{width:1rem;height:1rem;margin:0;accent-color:<?= \Inklet\Core\Security::e($palette['accent']) ?>}
+.post-card__select input{width:1rem;height:1rem;margin:0;accent-color:var(--accent)}
 .post-card__title{font-size:1.08rem;line-height:1.35;overflow-wrap:anywhere}
 .post-card__facts{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .8rem;margin:.7rem 0 0 1.65rem;font-size:.78rem}
 .post-card__badge{display:inline-flex;align-items:center;padding:.12rem .52rem;border:1px solid rgba(128,128,128,.24);border-radius:999px;font-size:.68rem;font-weight:700;letter-spacing:.045em;text-transform:uppercase}
-.post-card__badge--published{border-color:color-mix(in srgb,#26834a 30%,transparent);background:color-mix(in srgb,#26834a 12%,transparent);color:color-mix(in srgb,#176b38 80%,<?= \Inklet\Core\Security::e($palette['text']) ?>)}
+.post-card__badge--published{border-color:color-mix(in srgb,#26834a 30%,transparent);background:color-mix(in srgb,#26834a 12%,transparent);color:color-mix(in srgb,#176b38 80%,var(--text))}
 .post-card__badge--draft{border-color:rgba(128,128,128,.28);background:rgba(128,128,128,.08)}
 .post-card__badge--scheduled{border-color:color-mix(in srgb,#c88716 32%,transparent);background:color-mix(in srgb,#c88716 13%,transparent)}
 .post-card__fact{opacity:.76}
@@ -295,31 +297,30 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .post-card__inline-form{ display: inline; margin: 0;}
 .post-card__link{display:inline-flex;align-items:center;justify-content:center;min-height:2.2rem;padding:.38rem .72rem;border:1px solid transparent;border-radius:7px;background:none;font:inherit;color:inherit;text-decoration:none;cursor:pointer;opacity:.82}
 .post-card__link:hover{opacity:1}
-.post-card__link--edit{border-color:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 26%,transparent);background:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 9%,transparent);color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;font-weight:650}
+.post-card__link--edit{border-color:color-mix(in srgb,var(--accent) 26%,transparent);background:color-mix(in srgb,var(--accent) 9%,transparent);color:var(--accent);font-weight:650}
 .post-card__link--danger{padding-inline:.4rem}
 .post-card__link--danger:hover{color:#e5484d}
 .post-card__meta{margin-top:auto;padding:.75rem .85rem;border:1px solid rgba(128,128,128,.16);border-radius:8px;background:rgba(128,128,128,.035);font-size:.82rem}
 .post-card__mastodon-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.15rem .6rem;margin:.15rem 0;overflow-wrap:anywhere}
 .post-card__status{font-family:ui-monospace,monospace;font-size:.75rem;opacity:.82}
 .post-card__queue-form{margin-top:.55rem}
-.post-card__btn{min-height:2.25rem;padding:.35rem .7rem;border:1px solid color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 32%,transparent);border-radius:6px;background:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 8%,transparent);color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
-.post-card__btn:hover{background:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 16%,transparent)}
+.post-card__btn{min-height:2.25rem;padding:.35rem .7rem;border:1px solid color-mix(in srgb,var(--accent) 32%,transparent);border-radius:6px;background:color-mix(in srgb,var(--accent) 8%,transparent);color:inherit;font:inherit;font-size:.8rem;cursor:pointer}
+.post-card__btn:hover{background:color-mix(in srgb,var(--accent) 16%,transparent)}
 .post-list__empty{grid-column:1/-1;padding:2rem 1rem;border:1px dashed rgba(128,128,128,.35);border-radius:12px;text-align:center}
 .post-list__empty p{margin:.25rem 0 1rem;color:#777}
 .dashboard-pagination{justify-content:center;margin-top:1rem;padding:.75rem;border-top:1px solid rgba(128,128,128,.2)}
-.post-card__link:focus-visible,.post-card__btn:focus-visible,.post-card__select input:focus-visible{outline:2px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;outline-offset:2px}
+.post-card__link:focus-visible,.post-card__btn:focus-visible,.post-card__select input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(max-width:540px){.post-card{padding:.8rem}.post-card__header{flex-wrap:wrap}.post-card__actions{width:100%;justify-content:flex-end}.post-card__facts{margin-left:1.55rem}.post-card__mastodon-row{grid-template-columns:1fr}}
 @media(max-width:700px){.editor-grid{grid-template-columns:1fr}}
-@media(prefers-color-scheme:dark){input,textarea,select{border-color:#555}pre{background:#242827;color:#f1f1f1}header,footer{border-color:#444}}
 .dashboard-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.75rem 0}
 .dashboard-post-controls{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin:.75rem 0}
 .dashboard-filters{display:flex;flex-wrap:wrap;gap:.2rem;margin:0;padding:.25rem;border:1px solid rgba(128,128,128,.22);border-radius:999px;background:rgba(128,128,128,.045)}
 .dashboard-filters a{display:inline-flex;align-items:center;justify-content:center;min-height:2.25rem;padding:.35rem .8rem;border-radius:999px;color:inherit;font-size:.88rem;text-decoration:none;transition:background .15s ease,color .15s ease}
 .dashboard-filters a:hover{background:rgba(128,128,128,.12)}
-.dashboard-filters a[aria-current="page"]{background:color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 13%,transparent);color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;font-weight:700}
-.dashboard-filters a:focus-visible{outline:2px solid <?= \Inklet\Core\Security::e($palette['accent']) ?>;outline-offset:1px}
+.dashboard-filters a[aria-current="page"]{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--accent);font-weight:700}
+.dashboard-filters a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .dashboard-search{display:flex;align-items:center;gap:.4rem;flex:1;max-width:28rem;margin:0;padding:.25rem;border:1px solid rgba(128,128,128,.25);border-radius:9px;background:rgba(128,128,128,.035)}
-.dashboard-search:focus-within{border-color:<?= \Inklet\Core\Security::e($palette['accent']) ?>;box-shadow:0 0 0 2px color-mix(in srgb,<?= \Inklet\Core\Security::e($palette['accent']) ?> 14%,transparent)}
+.dashboard-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 14%,transparent)}
 .dashboard-search input{min-width:0;margin:0;padding:.4rem .55rem;border:0;background:transparent}
 .dashboard-search input:focus{outline:none}
 .dashboard-search button{padding:.42rem .75rem;white-space:nowrap}
@@ -413,7 +414,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .editor-publish-timezone{margin:.1rem 0 .75rem;font-size:.72rem;opacity:.75}
 .editor-publish-options{display:flex;justify-content:flex-end;gap:.45rem}
 .editor-publish-option{padding:.45rem .7rem;font-size:.78rem}
-@media(max-width:700px){.editor-publish-menu{position:fixed;top:50%;right:auto;left:50%;transform:translate(-50%,-50%);max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);overflow-y:auto}}
+@media(max-width:700px){.editor-publish-menu{position:fixed;top:1rem;right:1rem;left:1rem;width:auto;max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);transform:none;overflow-y:auto}}
 .editor-schedule-status{margin:.5rem 1rem;font-size:.85rem}
 .editor-grid{display:flex;flex:1;min-height:0}
 .editor-grid .editor-writing-panel,.editor-grid section{width:100%;min-height:calc(100vh - 5rem);min-height:calc(100dvh - 5rem);margin:0}
