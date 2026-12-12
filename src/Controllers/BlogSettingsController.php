@@ -10,7 +10,7 @@ use PDO;
 use RuntimeException;
 
 final class BlogSettingsController {
-    private const THEMES = ['paper', 'midnight', 'forest', 'rose', 'ocean', 'arctic', 'nord', 'sunset', 'volcano', 'lavender', 'dracula', 'emerald', 'matrix', 'gold', 'parchment', 'carbon', 'graphite', 'gruvbox', 'monokai', 'tokyonight', 'cyberpunk', 'neon'];
+    private const THEMES = ['system', 'paper', 'midnight', 'forest', 'rose', 'ocean', 'arctic', 'nord', 'sunset', 'volcano', 'lavender', 'dracula', 'emerald', 'matrix', 'gold', 'parchment', 'carbon', 'graphite', 'gruvbox', 'monokai', 'tokyonight', 'cyberpunk', 'neon'];
 
     public function settings(): void {
         $userId = $this->userId();
