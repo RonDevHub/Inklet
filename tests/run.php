@@ -2507,6 +2507,53 @@ check(http_response_code() === 409
 $pdo->prepare('UPDATE users SET password_hash=? WHERE id=1')->execute([$originalLastAdminPasswordHash]);
 http_response_code(200);
 
+$_SESSION = ['user_id' => 1];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_FILES = [];
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'editor_token' => str_repeat('e', 64),
+    'editor_media_ids' => '',
+    'editor_media_data' => '[]',
+    'title' => 'Draft – title',
+    'body_markdown' => 'Draft – body',
+    'excerpt' => 'Draft – excerpt',
+    'tags' => '',
+    'action' => 'draft',
+];
+(new DashboardController())->edit();
+$dashPostId = (int)$pdo->query("SELECT id FROM posts WHERE slug='draft-title'")->fetchColumn();
+$normalizedDraft = $pdo->prepare('SELECT title,excerpt,body_markdown FROM posts WHERE id=?');
+$normalizedDraft->execute([$dashPostId]);
+$normalizedDraftFields = $normalizedDraft->fetch(PDO::FETCH_ASSOC);
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'editor_token' => str_repeat('e', 64),
+    'editor_media_ids' => '',
+    'editor_media_data' => '[]',
+    'title' => 'Published – title',
+    'body_markdown' => 'Published – body',
+    'excerpt' => 'Published – excerpt',
+    'tags' => '',
+    'action' => 'published',
+];
+(new DashboardController())->edit((string)$dashPostId);
+$normalizedPublished = $pdo->prepare('SELECT title,excerpt,body_markdown,status FROM posts WHERE id=?');
+$normalizedPublished->execute([$dashPostId]);
+check($normalizedDraftFields === [
+    'title' => 'Draft - title',
+    'excerpt' => 'Draft - excerpt',
+    'body_markdown' => 'Draft - body',
+]
+    && $normalizedPublished->fetch(PDO::FETCH_ASSOC) === [
+        'title' => 'Published - title',
+        'excerpt' => 'Published - excerpt',
+        'body_markdown' => 'Published - body',
+        'status' => 'published',
+    ],
+    'Saving and publishing posts converts en dashes to regular hyphens');
+$pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$dashPostId]);
+
 session_write_close();
 $_SESSION = [];
 $_POST = [];

@@ -9,6 +9,7 @@ use Inklet\Controllers\BlogController;
 use Inklet\Core\App;
 use Inklet\Core\Database;
 use Inklet\Core\Markdown;
+use Inklet\Core\Migrator;
 use Inklet\Core\Security;
 use Inklet\Services\PostTransfer;
 
@@ -43,14 +44,8 @@ expect(str_contains(Markdown::render('Vorher<!--more-->Nachher'), 'VorherNachher
 $GLOBALS['config'] = ['key' => bin2hex(random_bytes(32)), 'url' => 'http://localhost'];
 $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $pdo->exec('PRAGMA foreign_keys=ON');
-$migrations = glob(dirname(__DIR__) . '/database/migrations/*.sqlite.sql');
-sort($migrations);
-foreach ($migrations as $file) {
-    foreach (array_filter(array_map('trim', explode(';', (string)file_get_contents($file)))) as $statement) {
-        $pdo->exec($statement);
-    }
-}
 (new ReflectionProperty(Database::class, 'pdo'))->setValue(null, $pdo);
+Migrator::run(dirname(__DIR__));
 App::boot(dirname(__DIR__));
 $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('editor@example.org','hash','active',0,1)");
 $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Blog','blog',1)");
