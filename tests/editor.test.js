@@ -25,11 +25,20 @@ function createEditor(options = {}) {
             listeners.set(`${id}:${type}`, callback);
             this.eventHandlers[type] = callback;
         },
+        getAttribute(name) { return this.attributes[name] ?? null; },
         setAttribute(name, value) { this.attributes[name] = value; },
         removeAttribute(name) { delete this.attributes[name]; },
         setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
         focus() { this.focused = true; },
         appendChild(child) { child.parentElement = this; this.children.push(child); return child; },
+        contains(target) {
+            let current = target;
+            while (current) {
+                if (current === this) return true;
+                current = current.parentElement;
+            }
+            return false;
+        },
         replaceChildren(...children) {
             this.children.forEach((child) => { child.parentElement = null; });
             this.children = [];
@@ -63,12 +72,12 @@ function createEditor(options = {}) {
     ].map((name) => [name, element(name)]));
     const form = element('editor-form');
     form.dataset.userId = '1';
-    form.dataset.postId = '0';
+    form.dataset.postId = String(options.postId || 0);
     form.elements = {namedItem: (name) => fields[name]};
     const tag = element('tag');
     tag.dataset.tag = 'Gedanken';
     const editor = element('writing-editor');
-    editor.querySelectorAll = () => [tag];
+    editor.querySelectorAll = (selector) => selector === '.editor-tag' ? [tag] : (options.toolbarMenus || []);
     const panel = element('preview-panel');
     panel.hidden = true;
     const mediaInput = element('editor-attachments');
@@ -78,19 +87,26 @@ function createEditor(options = {}) {
         'editor-form': form, 'editor-body': fields.body_markdown,
         'editor-preview': element('editor-preview'), 'editor-status': element('editor-status'),
         'restore-draft': element('restore-draft'), 'editor-mode-toggle': element('editor-mode-toggle'),
+        'editor-local-draft-notice': element('editor-local-draft-notice'),
+        'dismiss-local-draft': element('dismiss-local-draft'),
         'editor-mode-icon-write': element('editor-mode-icon-write'),
         'editor-mode-icon-preview': element('editor-mode-icon-preview'),
         'preview-panel': panel, 'editor-grid': element('editor-grid'),
+        'editor-writing-panel': element('editor-writing-panel'),
+        'editor-word-count-value': element('editor-word-count-value'),
         'writing-editor': editor, 'editor-theme-toggle': element('editor-theme-toggle'),
         'editor-theme-icon-light': element('editor-theme-icon-light'),
         'editor-theme-icon-dark': element('editor-theme-icon-dark'),
         'editor-attachments': mediaInput,
         'editor-media-list': mediaList,
+        'editor-toolbar': element('editor-toolbar'),
+        'editor-toolbar-toggle': element('editor-toolbar-toggle'),
         'editor-upload-progress': element('editor-upload-progress'),
         'editor-upload-progress-track': element('editor-upload-progress-track'),
         'editor-upload-progress-bar': element('editor-upload-progress-bar'),
         'editor-upload-progress-label': element('editor-upload-progress-label'),
         'editor-save-draft': element('editor-save-draft'),
+        'editor-last-saved': element('editor-last-saved'),
         'editor-publish': element('editor-publish'),
         'editor-publish-menu': element('editor-publish-menu'),
         'editor-publish-at': element('editor-publish-at'),
@@ -114,8 +130,11 @@ function createEditor(options = {}) {
     elements['editor-theme-icon-dark'].attributes.hidden = '';
     elements['editor-publish-menu'].hidden = true;
     elements['editor-gif-options'].open = false;
+    elements['editor-local-draft-notice'].hidden = true;
     const timers = new Map();
+    const intervals = new Map();
     let timerId = 0;
+    let intervalId = 0;
     const requests = [];
     const xhrRequests = [];
     class MockXHR {
@@ -146,17 +165,40 @@ function createEditor(options = {}) {
     fields.body_markdown.selectionStart = options.selectionStart ?? fields.body_markdown.value.length;
     fields.body_markdown.selectionEnd = options.selectionEnd ?? fields.body_markdown.selectionStart;
     fields.status.value = options.status || '';
+    const location = {pathname: options.path || '/editor', href: `https://inklet.example${options.path || '/editor'}`};
+    const historyCalls = [];
     class MockFormData {
-        constructor() { this.values = []; }
+        constructor(sourceForm) {
+            this.values = sourceForm ? Object.entries(fields).map(([name, field]) => [name, field.value]) : [];
+        }
         append(name, value) { this.values.push([name, value]); }
+        set(name, value) {
+            const existing = this.values.find((entry) => entry[0] === name);
+            if (existing) existing[1] = value;
+            else this.values.push([name, value]);
+        }
     }
     const context = {
-        document: {getElementById: (id) => elements[id], createElement: (tagName) => element(tagName)},
+        document: {
+            getElementById: (id) => elements[id],
+            createElement: (tagName) => element(tagName),
+            addEventListener: (type, callback) => listeners.set(`document:${type}`, callback)
+        },
         window: {
-            location: {pathname: options.path || '/editor'},
+            location,
+            history: {
+                replaceState: (state, title, url) => {
+                    historyCalls.push(url);
+                    location.pathname = url;
+                    location.href = `https://inklet.example${url}`;
+                }
+            },
             clearTimeout: (id) => timers.delete(id),
             setTimeout: (callback, delay) => { timers.set(++timerId, {callback, delay}); return timerId; },
-            confirm: () => true
+            clearInterval: (id) => intervals.delete(id),
+            setInterval: (callback, delay) => { intervals.set(++intervalId, {callback, delay}); return intervalId; },
+            confirm: () => true,
+            matchMedia: () => ({matches: options.mobile === true})
         },
         sessionStorage: {
             getItem: (key) => cached.get(key) || null,
@@ -170,8 +212,44 @@ function createEditor(options = {}) {
         fetch: (url, request) => new Promise((resolve) => requests.push({url, request, resolve}))
     };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'editor.js'), 'utf8'), context);
-    return {listeners, fields, elements, timers, requests, xhrRequests, storage, cached, tag};
+    return {listeners, fields, elements, timers, intervals, requests, xhrRequests, storage, cached, tag, form, location, historyCalls};
 }
+
+test('mobile editor starts with tools collapsed and can reveal them on demand', () => {
+    const {elements} = createEditor({mobile: true});
+    const toolbar = elements['editor-toolbar'];
+    const toggle = elements['editor-toolbar-toggle'];
+
+    assert.equal(toolbar.classList.contains('is-collapsed'), true);
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    toggle.eventHandlers.click();
+    assert.equal(toolbar.classList.contains('is-collapsed'), false);
+    assert.equal(toggle.attributes['aria-expanded'], 'true');
+    toggle.eventHandlers.click();
+    assert.equal(toolbar.classList.contains('is-collapsed'), true);
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+});
+
+test('local draft recovery can be dismissed without restoring it', () => {
+    const key = 'inklet-editor:1:/editor';
+    const draft = {
+        title: 'Recovered title',
+        excerpt: '',
+        tags: '',
+        body_markdown: 'Recovered writing',
+        status: 'draft',
+        editor_media_ids: '',
+        editor_media_data: '',
+        editor_token: ''
+    };
+    const {elements, cached} = createEditor({cached: [[key, JSON.stringify(draft)]]});
+    const notice = elements['editor-local-draft-notice'];
+
+    assert.equal(notice.hidden, false);
+    elements['dismiss-local-draft'].eventHandlers.click();
+    assert.equal(notice.hidden, true);
+    assert.equal(cached.has(key), false);
+});
 
 test('writing and preview modes replace each other and ignore stale responses', async () => {
     const {listeners, fields, elements, timers, requests} = createEditor({body: 'first'});
@@ -197,13 +275,13 @@ test('writing and preview modes replace each other and ignore stale responses', 
     assert.equal(elements['preview-panel'].hidden, true);
     fields.body_markdown.value = 'updated';
     listeners.get('editor-form:input')();
-    requests[0].resolve({ok: true, json: async () => ({html: 'stale'})});
+    requests[0].resolve({ok: true, json: async () => ({html: 'stale', word_count: 1})});
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(elements['editor-preview'].innerHTML, '');
     listeners.get('editor-mode-toggle:click')();
     runPreview();
     assert.equal(new URLSearchParams(requests[1].request.body).get('body_markdown'), 'updated');
-    requests[1].resolve({ok: true, json: async () => ({html: '<p>updated</p>'})});
+    requests[1].resolve({ok: true, json: async () => ({html: '<p>updated</p>', word_count: 1})});
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(elements['editor-preview'].innerHTML, '<p>updated</p>');
     listeners.get('body_markdown:invalid')();
@@ -232,6 +310,69 @@ test('theme toggle persists the choice and existing tags can be selected', () =>
     assert.equal(fields.tags.value, '');
 });
 
+test('Enter continues bullet, numbered, and task lists and exits an empty item', () => {
+    for (const [body, expected] of [
+        ['- first', '- first\n- '],
+        ['1. first', '1. first\n2. '],
+        ['- [ ] first', '- [ ] first\n- [ ] '],
+        ['- [x] first', '- [x] first\n- [ ] ']
+    ]) {
+        const {listeners, fields} = createEditor({body});
+        let prevented = false;
+        listeners.get('body_markdown:keydown')({
+            key: 'Enter',
+            preventDefault() { prevented = true; }
+        });
+        assert.equal(prevented, true);
+        assert.equal(fields.body_markdown.value, expected);
+        assert.equal(fields.body_markdown.selectionStart, expected.length);
+    }
+
+    const {listeners, fields} = createEditor({body: '- first\n- '});
+    let prevented = false;
+    listeners.get('body_markdown:keydown')({
+        key: 'Enter',
+        preventDefault() { prevented = true; }
+    });
+    assert.equal(prevented, true);
+    assert.equal(fields.body_markdown.value, '- first\n');
+    prevented = false;
+    listeners.get('body_markdown:keydown')({
+        key: 'Enter',
+        preventDefault() { prevented = true; }
+    });
+    assert.equal(prevented, false);
+});
+
+test('Enter does not continue list markers inside fenced code', () => {
+    const body = '```md\n- example';
+    const {listeners, fields} = createEditor({body});
+    let prevented = false;
+    listeners.get('body_markdown:keydown')({
+        key: 'Enter',
+        preventDefault() { prevented = true; }
+    });
+    assert.equal(prevented, false);
+    assert.equal(fields.body_markdown.value, body);
+});
+
+test('word count updates after typing without rendering a hidden preview', async () => {
+    const {listeners, fields, elements, timers, requests} = createEditor({body: 'One'});
+    fields.body_markdown.value = 'One **two** three';
+    listeners.get('editor-form:input')();
+    const [timerId, timer] = [...timers.entries()].find(([, item]) => item.delay === 300);
+    timers.delete(timerId);
+    const pending = timer.callback();
+    assert.equal(requests.length, 1);
+    const requestBody = new URLSearchParams(requests[0].request.body);
+    assert.equal(requests[0].url, '/editor/preview');
+    assert.equal(requestBody.get('body_markdown'), 'One **two** three');
+    assert.equal(requestBody.get('word_count_only'), '1');
+    requests[0].resolve({ok: true, json: async () => ({word_count: 3})});
+    await pending;
+    assert.equal(elements['editor-word-count-value'].textContent, '3');
+});
+
 test('publish options open and reject a past schedule before form submission', () => {
     const {listeners, fields, elements} = createEditor();
     listeners.get('editor-publish:click')();
@@ -245,6 +386,7 @@ test('publish options open and reject a past schedule before form submission', (
         preventDefault() { prevented = true; },
         submitter: {value: 'schedule'}
     });
+
     assert.equal(prevented, true);
     assert.match(elements['editor-status'].textContent, /in the future/);
 
@@ -259,6 +401,36 @@ test('publish options open and reject a past schedule before form submission', (
     assert.equal(prevented, false);
     assert.equal(fields.status.value, 'draft');
     assert.notEqual(elements['editor-publish-timezone'].value, '');
+});
+
+test('editor menus close only when a click falls outside each menu', () => {
+    const panelChild = {};
+    const details = {
+        open: true,
+        contains(target) { return target === panelChild; }
+    };
+    const {listeners, elements} = createEditor({toolbarMenus: [details]});
+    const clickOutside = listeners.get('document:click');
+
+    clickOutside({target: panelChild});
+    assert.equal(details.open, true);
+
+    const publishMenu = elements['editor-publish-menu'];
+    const publishButton = elements['editor-publish'];
+    publishMenu.hidden = false;
+    publishButton.setAttribute('aria-expanded', 'true');
+    const insidePublishMenu = {parentElement: publishMenu};
+
+    clickOutside({target: insidePublishMenu});
+    assert.equal(publishMenu.hidden, false);
+    assert.equal(publishButton.attributes['aria-expanded'], 'true');
+    assert.equal(details.open, false);
+
+    details.open = true;
+    clickOutside({target: {parentElement: null}});
+    assert.equal(details.open, false);
+    assert.equal(publishMenu.hidden, true);
+    assert.equal(publishButton.attributes['aria-expanded'], 'false');
 });
 
 test('selected media uploads immediately and inserts its working link at the editor selection', async () => {
@@ -354,6 +526,7 @@ test('searching KLIPY stickers inserts the exact media URL at the saved editor c
     listeners.get('editor-gif-summary:click')();
     elements['editor-gif-search'].value = 'happy cats';
     elements['editor-gif-tab-stickers'].eventHandlers.click();
+    assert.equal(elements['editor-gif-search'].placeholder, 'Search KLIPY');
     assert.equal(requests.length, 1);
     const searchUrl = new URL(requests[0].url);
     assert.equal(searchUrl.pathname, '/api/v1/klipy-test-key/stickers/search');
@@ -412,4 +585,112 @@ test('saved new draft is removed from the local cache after redirect', () => {
     });
     assert.equal(cached.has(draftKey), false);
     assert.equal(cached.has(pendingKey), false);
+});
+
+test('changed drafts autosave after two minutes, update last-saved time, and move new posts to their saved URL', async () => {
+    const {listeners, fields, elements, intervals, requests, form, location, historyCalls} = createEditor({
+        body: 'First version', status: 'draft'
+    });
+    fields.body_markdown.value = 'First version with a change';
+    listeners.get('editor-form:input')();
+
+    assert.equal(intervals.size, 1);
+    const [intervalId, interval] = [...intervals.entries()][0];
+    assert.equal(interval.delay, 120000);
+    const saving = interval.callback();
+    assert.equal(requests.length, 1);
+    assert.equal(new URL(requests[0].url).pathname, '/editor');
+    assert.equal(requests[0].request.method, 'POST');
+    assert.equal(requests[0].request.headers.Accept, 'application/json');
+    assert.deepEqual(requests[0].request.body.values.filter(([name]) => name === 'action'), [['action', 'autosave']]);
+    assert.deepEqual(requests[0].request.body.values.filter(([name]) => name === 'status'), [['status', 'draft']]);
+
+    requests[0].resolve({
+        ok: true,
+        text: async () => JSON.stringify({post_id: 42, updated_at: Math.floor(Date.now() / 1000)})
+    });
+    await saving;
+
+    assert.equal(form.dataset.postId, '42');
+    assert.equal(location.pathname, '/editor/42');
+    assert.deepEqual(historyCalls, ['/editor/42']);
+    assert.equal(intervals.has(intervalId), false);
+    assert.match(elements['editor-last-saved'].textContent, /^Last saved: .+/);
+    assert.match(elements['editor-status'].textContent, /Draft saved automatically/);
+});
+
+test('published and scheduled posts never start automatic draft saving', () => {
+    const published = createEditor({body: 'Published', status: 'published'});
+    published.fields.body_markdown.value += ' changed';
+    published.listeners.get('editor-form:input')();
+    assert.equal(published.intervals.size, 0);
+
+    const scheduled = createEditor({body: 'Scheduled', status: 'draft'});
+    scheduled.elements['editor-schedule-status'].dataset.scheduledAt = '1800000000';
+    scheduled.fields.body_markdown.value += ' changed';
+    scheduled.listeners.get('editor-form:input')();
+    assert.equal(scheduled.intervals.size, 0);
+});
+
+test('autosave posts existing drafts to their current editor URL', async () => {
+    const {listeners, fields, intervals, requests} = createEditor({
+        body: 'Saved draft', status: 'draft', path: '/editor/7?saved=1', postId: 7
+    });
+    fields.body_markdown.value = 'Updated saved draft';
+    listeners.get('editor-form:input')();
+
+    const saving = [...intervals.values()][0].callback();
+    assert.equal(new URL(requests[0].url).pathname, '/editor/7');
+    requests[0].resolve({
+        ok: true,
+        text: async () => JSON.stringify({post_id: 7, updated_at: Math.floor(Date.now() / 1000)})
+    });
+    await saving;
+});
+
+test('edits made during an autosave remain dirty for the next save', async () => {
+    const {listeners, fields, intervals, requests} = createEditor({body: 'First version', status: 'draft'});
+    fields.body_markdown.value = 'First version updated';
+    listeners.get('editor-form:input')();
+    const interval = [...intervals.values()][0];
+    const firstSave = interval.callback();
+
+    fields.body_markdown.value = 'A newer version';
+    listeners.get('editor-form:input')();
+    requests[0].resolve({
+        ok: true,
+        text: async () => JSON.stringify({post_id: 43, updated_at: Math.floor(Date.now() / 1000)})
+    });
+    await firstSave;
+    assert.equal(intervals.size, 1);
+
+    const secondSave = [...intervals.values()][0].callback();
+    assert.deepEqual(
+        requests[1].request.body.values.filter(([name]) => name === 'body_markdown'),
+        [['body_markdown', 'A newer version']]
+    );
+    requests[1].resolve({
+        ok: true,
+        text: async () => JSON.stringify({post_id: 43, updated_at: Math.floor(Date.now() / 1000)})
+    });
+    await secondSave;
+    assert.equal(intervals.size, 0);
+});
+
+test('autosave reports a concise error when the server does not return JSON', async () => {
+    const {listeners, fields, elements, intervals, requests} = createEditor({body: 'Draft', status: 'draft'});
+    fields.body_markdown.value = 'Changed draft';
+    listeners.get('editor-form:input')();
+
+    const saving = [...intervals.values()][0].callback();
+    requests[0].resolve({
+        ok: true,
+        status: 200,
+        headers: {get: () => 'text/html; charset=UTF-8'},
+        text: async () => '<!doctype html><html></html>'
+    });
+    await saving;
+
+    assert.match(elements['editor-status'].textContent, /server could not confirm the save/);
+    assert.doesNotMatch(elements['editor-status'].textContent, /HTTP 200|text\/html/);
 });

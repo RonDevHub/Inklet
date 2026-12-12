@@ -38,8 +38,8 @@ declare(strict_types=1);
             <strong data-stat="reading-minutes" data-value="<?= (int)$writingStats['reading_minutes'] ?>"><?= number_format((int)$writingStats['reading_minutes']) ?></strong>
         </div>
     </div>
-    <h3>Published words by last-change date</h3>
-    <p class="writing-stats__description">Daily cells show the current word count of published articles last changed on that date.</p>
+    <h3>Published words by writing date</h3>
+    <p class="writing-stats__description">Editing an article does not move its original publication activity to a different day.</p>
     <div class="writing-heatmap-scroll">
         <div class="writing-heatmap" style="--week-count: <?= count($heatmapWeeks) ?>">
             <div class="writing-heatmap__months" aria-hidden="true">

@@ -5,6 +5,8 @@ namespace Inklet\Controllers;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\ActiveAdministratorGuard;
+use Inklet\Services\MediaUploads;
 use Inklet\Services\RememberMe;
 
 final class AccountController {
@@ -14,7 +16,7 @@ final class AccountController {
             exit;
         }
         $query = Database::connection()->prepare(
-            'SELECT u.id,u.email,u.password_hash,p.username FROM users u
+            'SELECT u.id,u.email,u.password_hash,u.is_admin,u.status,p.username FROM users u
              JOIN user_profiles p ON p.user_id=u.id WHERE u.id=? AND u.status=?'
         );
         $query->execute([(int)$_SESSION['user_id'], 'active']);
@@ -33,6 +35,12 @@ final class AccountController {
         $blogQuery = $pdo->prepare('SELECT id,title,description,slug,theme,accent_color FROM blogs WHERE user_id=?');
         $blogQuery->execute([$account['id']]);
         $blog = $blogQuery->fetch() ?: null;
+        $lastActiveAdministrator = ActiveAdministratorGuard::wouldRemoveLast(
+            $pdo,
+            $account,
+            'deleted',
+            0
+        );
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             Security::verifyCsrf();
@@ -66,7 +74,7 @@ final class AccountController {
 
             if ($error !== null) {
                 http_response_code(422);
-                View::render('account', compact('account', 'blog', 'error'));
+                View::render('account', compact('account', 'blog', 'error', 'lastActiveAdministrator'));
                 return;
             }
 
@@ -100,6 +108,154 @@ final class AccountController {
             'account' => $account,
             'blog' => $blog,
             'saved' => ($_GET['saved'] ?? '') === '1',
+            'blogDeleted' => ($_GET['blog_deleted'] ?? '') === '1',
+            'lastActiveAdministrator' => $lastActiveAdministrator,
         ]);
+    }
+
+    public function deleteBlog(): void {
+        $account = $this->account();
+        Security::verifyCsrf();
+
+        $pdo = Database::connection();
+        $blogQuery = $pdo->prepare('SELECT id,title FROM blogs WHERE user_id=?');
+        $blogQuery->execute([(int)$account['id']]);
+        $blog = $blogQuery->fetch() ?: null;
+        if ($blog === null) {
+            header('Location: /settings');
+            return;
+        }
+
+        $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        $confirmation = is_string($_POST['delete_confirmation'] ?? null)
+            ? trim($_POST['delete_confirmation'])
+            : '';
+        if (!password_verify($currentPassword, $account['password_hash'])
+            || !hash_equals('DELETE', $confirmation)) {
+            http_response_code(422);
+            View::render('account', [
+                'account' => $account,
+                'blog' => $blog,
+                'lastActiveAdministrator' => ActiveAdministratorGuard::wouldRemoveLast(
+                    $pdo,
+                    $account,
+                    'deleted',
+                    0
+                ),
+                'deleteBlogError' => 'The password or confirmation text was incorrect. Please try again.',
+            ]);
+            return;
+        }
+
+        $pdo->beginTransaction();
+        try {
+            $mediaQuery = $pdo->prepare(
+                'SELECT filename FROM media_assets WHERE blog_id=?
+                 UNION SELECT filename FROM upload_metadata WHERE blog_id=?'
+            );
+            $mediaQuery->execute([(int)$blog['id'], (int)$blog['id']]);
+            $filenames = array_column($mediaQuery->fetchAll(), 'filename');
+
+            $delete = $pdo->prepare('DELETE FROM blogs WHERE id=? AND user_id=?');
+            $delete->execute([(int)$blog['id'], (int)$account['id']]);
+            if ($delete->rowCount() !== 1) {
+                throw new \RuntimeException('The blog could not be deleted.');
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        MediaUploads::removeStored($filenames);
+        header('Location: /settings?blog_deleted=1');
+    }
+
+    public function deleteAccount(): void {
+        $account = $this->account();
+        Security::verifyCsrf();
+
+        $pdo = Database::connection();
+        $blogQuery = $pdo->prepare('SELECT id,title FROM blogs WHERE user_id=?');
+        $blogQuery->execute([(int)$account['id']]);
+        $blog = $blogQuery->fetch() ?: null;
+
+        $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        $confirmation = is_string($_POST['delete_confirmation'] ?? null)
+            ? trim($_POST['delete_confirmation'])
+            : '';
+        $lastActiveAdministrator = ActiveAdministratorGuard::wouldRemoveLast(
+            $pdo,
+            $account,
+            'deleted',
+            0
+        );
+        if (!password_verify($currentPassword, $account['password_hash'])
+            || !hash_equals('DELETE ACCOUNT', $confirmation)) {
+            http_response_code(422);
+            $viewData = [
+                'account' => $account,
+                'blog' => $blog,
+                'lastActiveAdministrator' => $lastActiveAdministrator,
+            ];
+            if ($lastActiveAdministrator) {
+                $viewData['error'] = 'The password or confirmation text was incorrect. Please try again.';
+            } else {
+                $viewData['deleteAccountError'] = 'The password or confirmation text was incorrect. Please try again.';
+            }
+            View::render('account', $viewData);
+            return;
+        }
+
+        $pdo->beginTransaction();
+        try {
+            ActiveAdministratorGuard::lockActive($pdo);
+            $targetQuery = $pdo->prepare('SELECT id,is_admin,status FROM users WHERE id=?');
+            $targetQuery->execute([(int)$account['id']]);
+            $target = $targetQuery->fetch();
+            if (!$target) {
+                throw new \RuntimeException('The account could not be found during deletion.');
+            }
+            if (ActiveAdministratorGuard::wouldRemoveLast($pdo, $target, 'deleted', 0)) {
+                $pdo->rollBack();
+                http_response_code(409);
+                View::render('account', [
+                    'account' => $account,
+                    'blog' => $blog,
+                    'lastActiveAdministrator' => true,
+                    'error' => 'The last active administrator cannot delete this account. Promote another active administrator first.',
+                ]);
+                return;
+            }
+
+            $mediaQuery = $pdo->prepare(
+                'SELECT filename FROM media_assets
+                 WHERE blog_id IN (SELECT id FROM blogs WHERE user_id=?)
+                 UNION SELECT filename FROM upload_metadata
+                 WHERE blog_id IN (SELECT id FROM blogs WHERE user_id=?)'
+            );
+            $mediaQuery->execute([(int)$account['id'], (int)$account['id']]);
+            $filenames = array_column($mediaQuery->fetchAll(), 'filename');
+
+            $delete = $pdo->prepare('DELETE FROM users WHERE id=?');
+            $delete->execute([(int)$account['id']]);
+            if ($delete->rowCount() !== 1) {
+                throw new \RuntimeException('The account could not be deleted.');
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+
+        MediaUploads::removeStored($filenames);
+        RememberMe::clearCookie();
+        $_SESSION = [];
+        session_regenerate_id(true);
+        header('Location: /');
     }
 }

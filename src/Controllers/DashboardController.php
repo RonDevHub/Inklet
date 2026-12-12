@@ -105,7 +105,7 @@ final class DashboardController {
         $dailyWordCounts = [];
         if ($blog !== false) {
             $publishedPostsQuery = $pdo->prepare(
-                'SELECT title,body_markdown,updated_at FROM posts WHERE blog_id=? AND status=\'published\''
+                'SELECT title,body_markdown,updated_at,published_at FROM posts WHERE blog_id=? AND status=\'published\''
             );
             $publishedPostsQuery->execute([(int)$blog['id']]);
             foreach ($publishedPostsQuery->fetchAll() as $publishedPost) {
@@ -115,11 +115,18 @@ final class DashboardController {
                 $writingStats['published_articles']++;
                 $writingStats['reading_minutes'] += Markdown::readingTimeMinutes($body);
 
-                $updatedDate = (new \DateTimeImmutable('@' . (int)$publishedPost['updated_at']))
+                $publicationTimestamp = (int)($publishedPost['published_at'] ?? 0);
+                if ($publicationTimestamp <= 0) {
+                    $publicationTimestamp = (int)$publishedPost['updated_at'];
+                }
+                $publicationDate = (new \DateTimeImmutable('@' . $publicationTimestamp))
                     ->setTimezone($blogTimezone);
-                $dateKey = $updatedDate->format('Y-m-d');
+                $dateKey = $publicationDate->format('Y-m-d');
+                $lastUpdatedDate = (new \DateTimeImmutable('@' . (int)$publishedPost['updated_at']))
+                    ->setTimezone($blogTimezone)
+                    ->format('Y-m-d');
                 if ($dateKey >= $rangeStart->format('Y-m-d') && $dateKey <= $today->format('Y-m-d')
-                    && $dateKey < $writingActivityStartDate) {
+                    && $dateKey < $writingActivityStartDate && $lastUpdatedDate < $writingActivityStartDate) {
                     $dailyWordCounts[$dateKey] = ($dailyWordCounts[$dateKey] ?? 0) + $words;
                 }
             }
@@ -346,11 +353,20 @@ final class DashboardController {
                 : 0;
             $legacyActivityDate = null;
             if ($post !== null && $post['status'] === 'published') {
-                $oldActivityDate = (new \DateTimeImmutable('@' . (int)$post['updated_at']))
+                $lastUpdatedDate = (new \DateTimeImmutable('@' . (int)$post['updated_at']))
                     ->setTimezone($blogTimezone)
                     ->format('Y-m-d');
-                if ($oldActivityDate < $activityStartDate && $oldPublishedWords > 0) {
-                    $legacyActivityDate = $oldActivityDate;
+                if ($lastUpdatedDate < $activityStartDate && $oldPublishedWords > 0) {
+                    $publicationTimestamp = (int)($post['published_at'] ?? 0);
+                    if ($publicationTimestamp <= 0) {
+                        $publicationTimestamp = (int)$post['updated_at'];
+                    }
+                    $publicationDate = (new \DateTimeImmutable('@' . $publicationTimestamp))
+                        ->setTimezone($blogTimezone)
+                        ->format('Y-m-d');
+                    if ($publicationDate < $activityStartDate) {
+                        $legacyActivityDate = $publicationDate;
+                    }
                 }
             }
             $slug=$post

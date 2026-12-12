@@ -32,6 +32,7 @@ use Inklet\Services\PostTransfer;
 use Inklet\Services\RememberMe;
 use Inklet\Services\Totp;
 use Inklet\Services\Maintenance;
+use Inklet\Services\WritingActivity;
 
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -175,6 +176,18 @@ check(
         && str_contains(Markdown::render('**bold** *italic* ++underlined++ ~~deleted~~'), '<del>deleted</del>'),
     'Markdown renderer supports bold, italic, underline and strikethrough'
 );
+$taskListHtml = Markdown::render("- [ ] Open task\n- [x] Completed **task**");
+check(substr_count($taskListHtml, 'type="checkbox"') === 2
+    && str_contains($taskListHtml, 'aria-label="Mark task complete"')
+    && preg_match('/<input\b[^>]*\bchecked(?:="checked")?/', $taskListHtml) === 1
+    && str_contains($taskListHtml, '<del>Completed <strong>task</strong></del>')
+    && str_contains($taskListHtml, '<strong>task</strong>')
+    && !str_contains($taskListHtml, '[ ]')
+    && !str_contains($taskListHtml, '[x]'),
+    'Markdown task-list markers render as clickable checked and unchecked checkboxes');
+$unsafeCheckboxHtml = Markdown::render('<input type="text" value="unsafe" onclick="alert(1)">');
+check(!str_contains($unsafeCheckboxHtml, 'type="text"') && !str_contains($unsafeCheckboxHtml, 'onclick='),
+    'Markdown checkbox sanitization only permits safe checkbox controls');
 $signatureMarkdown = "**bold**\n*italic* ++underlined++ ~~deleted~~\n\n"
     . '![scaled](/image/image.png =10%) [link](https://example.org)';
 $renderedSignature = Markdown::render($signatureMarkdown, true);
@@ -189,6 +202,8 @@ check(
 check(Markdown::readingTime(str_repeat('Wort ', 200)) === '≈ 1 Minute'
     && Markdown::readingTime(str_repeat('Wort ', 201)) === '≈ 2 Minuten',
     'Reading-time estimate rounds up at 200 words per minute');
+check(Markdown::wordCount('Ein **Wort** und [noch eins](https://example.org)') === 5,
+    'Markdown word count uses rendered article text');
 check(Markdown::title("# Ein **Titel**\n\nText") === 'Ein Titel', 'Editor title comes from the first Markdown heading');
 check(Markdown::title("Text ohne Überschrift") === '', 'An ordinary first line does not become a title');
 [$before, $after, $hasMore] = Markdown::splitMore("Anfang\n\n<!--more-->\n\nEnde");
@@ -238,6 +253,45 @@ check(
         && substr_count($footnoteMarkdown, 'class="footnote-backref"') === 2,
     'Markdown footnotes render one numbered endnote with formatted text and a backlink for each reference'
 );
+$sourceMarkdown = Markdown::render(
+    'A claim [@weber2024], cited again [@weber2024].' . "\n\n"
+    . '[@weber2024]: Max Weber, **Economy and Society**, [publisher](https://example.org/weber).' . "\n"
+    . '[@mueller2021]: Anna Müller, *A Source Without an In-Text Citation*, 2021.'
+);
+check(
+    substr_count($sourceMarkdown, 'href="#src-weber2024"') === 2
+        && str_contains($sourceMarkdown, 'id="srcref-weber2024-1"')
+        && str_contains($sourceMarkdown, 'id="srcref-weber2024-2"')
+        && str_contains($sourceMarkdown, '<strong>Economy and Society</strong>')
+        && str_contains($sourceMarkdown, 'href="https://example.org/weber"')
+        && str_contains($sourceMarkdown, 'id="src-mueller2021"')
+        && str_contains($sourceMarkdown, '<em>A Source Without an In-Text Citation</em>')
+        && substr_count($sourceMarkdown, 'class="source-backref"') === 2,
+    'Markdown citations link to a formatted sources list that also includes uncited sources'
+);
+$uncitedSources = Markdown::render(
+    'A post with a bibliography only.' . "\n\n"
+    . '[@first]: First source.' . "\n"
+    . '[@second]: Second source.'
+);
+check(
+    str_contains($uncitedSources, '<h2>Quellen</h2>')
+        && str_contains($uncitedSources, 'id="src-first"')
+        && str_contains($uncitedSources, 'id="src-second"')
+        && !str_contains($uncitedSources, 'source-citation'),
+    'Source definitions render a bibliography even when no source is cited in the text'
+);
+$sourceOverviewPost = [
+    'title' => 'Sources in overview',
+    'body_markdown' => "Intro [@overview-source]\n\n<!--more-->\n\nMore text.\n\n[@overview-source]: Source defined after the overview marker.",
+    'excerpt' => '',
+];
+[$sourceOverview] = Markdown::overview($sourceOverviewPost);
+check(
+    str_contains($sourceOverview, 'href="#src-overview-source"')
+        && str_contains($sourceOverview, 'Source defined after the overview marker.'),
+    'Source citations and their definitions remain available in post overviews'
+);
 $missingFootnote = Markdown::render('A missing reference [^missing].');
 check(str_contains($missingFootnote, '[^missing]') && !str_contains($missingFootnote, 'class="footnotes"'),
     'Undefined footnote references remain ordinary text');
@@ -252,6 +306,18 @@ check(
         && str_contains($codeFootnote, '<code>[^code]: code-only definition</code>')
         && substr_count($codeFootnote, 'id="fn-code"') === 1,
     'Footnote syntax inside code remains untouched while real definitions resolve'
+);
+$codeSource = Markdown::render(
+    'Inline code `[@code]`.' . "\n\n"
+    . "```markdown\n[@fenced]: Code-only source.\n```\n\n"
+    . '[@real]: Actual source.'
+);
+check(
+    str_contains($codeSource, '<code>[@code]</code>')
+        && str_contains($codeSource, '<code>[@fenced]: Code-only source.</code>')
+        && str_contains($codeSource, 'Actual source.')
+        && !str_contains($codeSource, 'Code-only source.</li>'),
+    'Source citation syntax and definitions inside code remain untouched'
 );
 $marginFootnotes = Markdown::render(
     'A note[^margin].' . "\n\n" . '[^margin]: Side note text.',
@@ -430,10 +496,45 @@ check(
         && !isset($_SESSION['_draft_share_flash']),
     'New draft share link is shown once to the owner in the editor'
 );
+check(
+    str_contains($draftShareEditorHtml, 'data-design="instance"')
+        && str_contains($draftShareEditorHtml, '@media(prefers-color-scheme:dark){html[data-design="instance"]'),
+    'Instance pages use the system color-scheme preference'
+);
+check(
+    str_contains($draftShareEditorHtml, '.editor-publish-menu{position:fixed;top:1rem;right:1rem;left:1rem;width:auto;')
+        && str_contains($draftShareEditorHtml, 'max-height:calc(100dvh - 2rem);transform:none;overflow-y:auto'),
+    'Mobile publish options remain within the viewport and scroll when needed'
+);
 ob_start();
 (new BlogController())->blog('test');
 $publicBlogHtml = (string)ob_get_clean();
 check(!str_contains($publicBlogHtml, 'A title'), 'Shared drafts remain absent from public blog listings');
+check(str_contains($publicBlogHtml, 'data-design="blog"'), 'Public blog pages use the blog design');
+$originalBlogDesign = $pdo->query(
+    'SELECT theme,accent_color,background_color,text_color FROM blogs WHERE id=1'
+)->fetch(PDO::FETCH_ASSOC);
+$pdo->exec(
+    "UPDATE blogs SET theme='system',accent_color='#123456',background_color='#123456',text_color='#123456' WHERE id=1"
+);
+ob_start();
+(new BlogController())->blog('test');
+$systemBlogHtml = (string)ob_get_clean();
+check(
+    str_contains($systemBlogHtml, 'data-design="system"')
+        && str_contains($systemBlogHtml, ':root{--accent:#315f56;--background:#faf9f6;--text:#252525;')
+        && str_contains($systemBlogHtml, 'html[data-design="instance"],html[data-design="system"]{--accent:#a9d2bf;--background:#1b2223;'),
+    'System blog theme follows the instance light and dark colors'
+);
+$restoreBlogDesign = $pdo->prepare(
+    'UPDATE blogs SET theme=?,accent_color=?,background_color=?,text_color=? WHERE id=1'
+);
+$restoreBlogDesign->execute([
+    $originalBlogDesign['theme'],
+    $originalBlogDesign['accent_color'],
+    $originalBlogDesign['background_color'],
+    $originalBlogDesign['text_color'],
+]);
 $draftShareViewsBefore = (int)$pdo->query('SELECT COUNT(*) FROM post_view_counts WHERE post_id=1')->fetchColumn();
 ob_start();
 (new BlogController())->draftPreview($firstDraftShareToken);
@@ -638,6 +739,61 @@ check(str_contains($multiUserHome, '<h1>Thoughts. In peace.</h1>')
 set_setting('mode', 'single');
 $pdo->rollBack();
 set_setting('mode', 'single');
+
+$pdo->beginTransaction();
+$pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('search@example.org','hash','active',0,1)");
+$searchScopeUserId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,'Search scope','search-scope',1)")
+    ->execute([$searchScopeUserId]);
+$searchScopeBlogId = (int)$pdo->lastInsertId();
+$searchPosts = $pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,excerpt,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(?,?,?,?,?,'published',1,1,1)"
+);
+$searchPosts->execute([1, 'Cobalt lighthouse', 'search-lighthouse', '', 'A rare orchid appears in this body.']);
+$searchPosts->execute([$searchScopeBlogId, 'Cobalt observatory', 'search-observatory', '', 'A distant star.']);
+$_GET = ['q' => 'cobalt', 'blog' => 'test'];
+ob_start();
+(new BlogController())->search();
+$blogScopedSearch = (string)ob_get_clean();
+check(str_contains($blogScopedSearch, 'Cobalt lighthouse')
+    && !str_contains($blogScopedSearch, 'Cobalt observatory'),
+    'Full-text search restricts blog-scoped results to the selected blog');
+$_GET = ['q' => 'cobalt'];
+ob_start();
+(new BlogController())->search();
+$globalSearch = (string)ob_get_clean();
+check(str_contains($globalSearch, 'Cobalt lighthouse') && str_contains($globalSearch, 'Cobalt observatory'),
+    'Global full-text search returns matching posts from all blogs');
+$_GET = ['q' => 'orchid', 'blog' => 'test'];
+ob_start();
+(new BlogController())->search();
+$bodySearch = (string)ob_get_clean();
+check(str_contains($bodySearch, 'Cobalt lighthouse'),
+    'Full-text search finds terms in post bodies');
+$pdo->exec("UPDATE posts SET title='Quartz observatory',body_markdown='Violet nebula.' WHERE slug='search-lighthouse'");
+$_GET = ['q' => 'lighthouse', 'blog' => 'test'];
+ob_start();
+(new BlogController())->search();
+$staleSearch = (string)ob_get_clean();
+check(!str_contains($staleSearch, 'Cobalt lighthouse') && !str_contains($staleSearch, 'Quartz observatory'),
+    'Full-text index removes terms from edited posts');
+$_GET = ['q' => 'quartz', 'blog' => 'test'];
+ob_start();
+(new BlogController())->search();
+$updatedSearch = (string)ob_get_clean();
+check(str_contains($updatedSearch, 'Quartz observatory'),
+    'Full-text index adds terms from edited posts');
+$pdo->exec("DELETE FROM posts WHERE slug='search-lighthouse'");
+$_GET = ['q' => 'quartz', 'blog' => 'test'];
+ob_start();
+(new BlogController())->search();
+$deletedSearch = (string)ob_get_clean();
+check(!str_contains($deletedSearch, 'Quartz observatory'),
+    'Full-text index removes deleted posts');
+$pdo->rollBack();
+$_GET = [];
+
 $_SESSION = ['user_id' => 1];
 $_SESSION = [];
 $pdo->exec(
@@ -709,6 +865,7 @@ $_POST = [
     'description' => 'A customized blog',
     'show_view_count' => '1',
     'footnote_margin_notes' => '1',
+    'post_word_goal' => '850',
     'theme' => 'forest',
     'accent_color' => '#315b3c',
     'accent_color_custom' => '0',
@@ -739,6 +896,32 @@ check(
     (int)$pdo->query('SELECT footnote_margin_notes FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 1,
     'Blog design settings persist the optional margin-note preference'
 );
+check(
+    (int)$pdo->query('SELECT post_word_goal FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 850,
+    'Blog design settings persist a per-post word goal'
+);
+$_POST['post_word_goal'] = '100001';
+$_POST['theme'] = 'forest';
+ob_start();
+(new BlogSettingsController())->settings();
+$invalidWordGoalSettings = (string)ob_get_clean();
+check(
+    (int)$pdo->query('SELECT post_word_goal FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 850
+        && str_contains($invalidWordGoalSettings, 'Please check the blog title'),
+    'Blog design rejects word goals outside the supported range'
+);
+$_POST['post_word_goal'] = '';
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+check(
+    (int)$pdo->query('SELECT post_word_goal FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 0,
+    'An empty blog word goal disables the target'
+);
+$_POST['post_word_goal'] = '850';
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
 unset($_POST['show_view_count'], $_POST['footnote_margin_notes']);
 ob_start();
 (new BlogSettingsController())->settings();
@@ -761,6 +944,12 @@ check(
         && str_contains($invalidDesign, 'Please check the blog title'),
     'Blog design rejects unsupported theme values'
 );
+$_POST['theme'] = 'system';
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+check($pdo->query('SELECT theme FROM blogs WHERE id=1')->fetchColumn() === 'system',
+    'Blog design settings accept the System scheme');
 $_POST = [
     '_csrf' => Security::csrf(),
     'title' => 'Designed blog',
@@ -798,12 +987,18 @@ ob_start();
 $legacyColorSettings = (string)ob_get_clean();
 check(substr_count($legacyColorSettings, 'custom" value="0"') >= 3,
     'Previously stored theme palette colors are not mistaken for custom overrides');
+check(
+    str_contains($legacyColorSettings, 'data-design="instance"')
+        && str_contains($legacyColorSettings, ':root{--accent:#315f56;--background:#faf9f6;--text:#252525;'),
+    'Blog settings pages retain the instance design rather than blog colors'
+);
 $pdo->exec("UPDATE blogs SET theme='forest',accent_color=NULL,background_color=NULL,text_color=NULL WHERE id=1");
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([1, 1]);
+$previewSource = '# Preview' . "\n\n" . 'Text[^note]' . "\n\n" . '[^note]: Preview note.' . "\n\n" . '<script>alert(1)</script>';
 $_POST = [
     '_csrf' => Security::csrf(),
-    'body_markdown' => '# Preview' . "\n\n" . 'Text[^note]' . "\n\n" . '[^note]: Preview note.' . "\n\n" . '<script>alert(1)</script>',
+    'body_markdown' => $previewSource,
 ];
 ob_start();
 (new DashboardController())->preview();
@@ -811,9 +1006,16 @@ $previewResponse = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_
 check(
     str_contains($previewResponse['html'], '<h1>Preview</h1>')
         && str_contains($previewResponse['html'], 'class="footnote-reference footnote-margin"')
-        && !str_contains($previewResponse['html'], '<script>'),
+        && !str_contains($previewResponse['html'], '<script>')
+        && $previewResponse['word_count'] === Markdown::wordCount($previewSource),
     'Live editor preview applies the blog footnote layout and removes executable markup'
 );
+$_POST['word_count_only'] = '1';
+ob_start();
+(new DashboardController())->preview();
+$wordCountResponse = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+check(isset($wordCountResponse['word_count']) && !isset($wordCountResponse['html']),
+    'Editor word-count requests return the count without preview markup');
 $pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([0, 1]);
 $_SERVER['REQUEST_METHOD'] = 'GET';
 set_setting('klipy_api_key_encrypted', $encryptedKlipyKey);
@@ -844,6 +1046,9 @@ $scheduleInputPosition = strpos($editorHtml, 'id="editor-publish-at"');
 $dashboardIconPosition = strpos($editorHtml, 'class="editor-icon editor-dashboard-icon"');
 check(
     substr_count($editorHtml, 'id="editor-mode-toggle"') === 1
+        && substr_count($editorHtml, 'id="editor-toolbar-toggle"') === 1
+        && str_contains($editorHtml, 'aria-controls="editor-toolbar-tools"')
+        && str_contains($editorHtml, 'id="dismiss-local-draft"')
         && substr_count($editorHtml, 'id="editor-theme-toggle"') === 1
         && substr_count($editorHtml, 'id="editor-save-draft"') === 1
         && substr_count($editorHtml, 'id="editor-publish"') === 1
@@ -886,14 +1091,16 @@ check(
         && str_contains($editorHtml, 'type="datetime-local"')
         && str_contains($editorHtml, 'placeholder="Search KLIPY"')
         && str_contains($editorHtml, '>Powered by KLIPY</a>')
-        && str_contains($editorHtml, 'pre{background:#242827;color:#f1f1f1}')
-        && str_contains($editorHtml, 'position:fixed;top:50%;right:auto;left:50%')
+        && str_contains($editorHtml, 'pre{overflow:auto;background:var(--surface);padding:1rem}')
+        && str_contains($editorHtml, 'position:fixed;top:1rem;right:1rem;left:1rem')
         && str_contains($editorHtml, 'name="action" value="published"')
         && str_contains($editorHtml, 'name="action" value="schedule"')
         && str_contains($editorHtml, 'aria-label="Back to dashboard"')
         && str_contains($editorHtml, 'aria-pressed="false" aria-controls="preview-panel"')
         && str_contains($editorHtml, 'name="title" value="A title"')
         && str_contains($editorHtml, 'name="body_markdown"')
+        && str_contains($editorHtml, 'id="editor-word-count-value">1</span> words')
+        && str_contains($editorHtml, ' · target 850')
         && str_contains($editorHtml, 'aria-label="Post in Markdown" required autofocus'),
     'Existing-post editor renders preview toggle without layout warnings'
 );
@@ -937,6 +1144,9 @@ check($generalSavePosition !== false && $registrationPanelPosition !== false
     && $registrationSavePosition !== false && $designPanelPosition !== false
     && $registrationSavePosition < $designPanelPosition,
     'General and registration admin tabs each render a save button');
+check(str_contains($adminHtml, 'class="admin-tabs settings-tabs"')
+    && str_contains($adminHtml, '.settings-tabs button[aria-selected="true"]'),
+    'Administration tabs use the Settings tab design');
 
 set_setting('mode', 'single');
 set_setting('registration_enabled', '1');
@@ -971,15 +1181,66 @@ check(http_response_code() === 200 && str_contains($enabledRegistration, 'href="
     && str_contains($enabledRegistration, '<form'), 'Enabled multi-user registration is accessible and linked');
 set_setting('mode', 'single');
 ob_start();
-\Inklet\Core\View::render('login', ['captcha' => []]);
+\Inklet\Core\View::render('login', ['captcha' => [
+    'enabled' => true,
+    'provider' => 'cap',
+    'cap_endpoint' => 'https://cap.example.test/public-site-key/',
+    'cap_assets_base' => 'https://cap.example.test/assets',
+    'cap_widget_script_url' => 'https://cap.example.test/assets/widget.js',
+]]);
 $loginHtml = (string)ob_get_clean();
 check(!str_contains($loginHtml, 'href="/register"'), 'Registration link is hidden when registration is disabled');
+check(
+    str_contains($loginHtml, 'html[data-design="instance"] cap-widget{--cap-background:#fff;--cap-color:#18181b;')
+        && str_contains($loginHtml, 'html[data-design="instance"] cap-widget{--cap-background:#18181b;--cap-color:#f4f4f5;'),
+    'Cap widget follows the instance light and dark color schemes'
+);
 set_setting('registration_enabled', '0');
 $_SESSION = ['user_id' => 1];
+$settingsTabPage = static function (string $page): string {
+    $name = $page;
+    ob_start();
+    require dirname(__DIR__) . '/templates/settings_tabs.php';
+    return (string)ob_get_clean();
+};
+foreach ([
+    'account' => '/settings',
+    'blog_settings' => '/settings/blog',
+    'mastodon_settings' => '/settings/mastodon',
+    'security' => '/settings/security',
+] as $page => $href) {
+    $settingsTabsHtml = $settingsTabPage($page);
+    check(str_contains($settingsTabsHtml, 'href="' . $href . '" aria-current="page"'),
+        'Settings navigation marks the ' . $page . ' section as current');
+}
+ob_start();
+\Inklet\Core\View::render('account', [
+    'account' => ['username' => 'testuser', 'email' => 'test@example.org'],
+    'blog' => null,
+    'siteAssets' => [],
+]);
+$accountSettingsHtml = (string)ob_get_clean();
+$settingsHeaderEnd = strpos($accountSettingsHtml, '</header>');
+$settingsHeader = $settingsHeaderEnd === false ? $accountSettingsHtml : substr($accountSettingsHtml, 0, $settingsHeaderEnd);
+check(str_contains($accountSettingsHtml, 'aria-label="Settings sections"')
+    && !str_contains($settingsHeader, '<a href="/settings/security">Security</a>'),
+    'Settings sections are tabbed and Security is removed from the header');
 for ($i = 1; $i <= 21; $i++) {
     $pdo->prepare("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,?,?,?,'draft',?,?)")
         ->execute(['Pagination ' . $i, 'pagination-' . $i, 'Body', $i + 10, $i + 10]);
 }
+$_GET = ['q' => 'dashboardneedle'];
+$pdo->prepare("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,?,?,?,'draft',30,30)")
+    ->execute(['DashboardNeedle draft', 'dashboard-needle', 'Distinctive dashboard search content']);
+ob_start();
+(new DashboardController())->index();
+$dashboardSearch = (string)ob_get_clean();
+check(str_contains($dashboardSearch, '<strong class="post-card__title">DashboardNeedle draft</strong>')
+    && !str_contains($dashboardSearch, '<strong class="post-card__title">Pagination 1</strong>')
+    && str_contains($dashboardSearch, 'name="q" value="dashboardneedle"')
+    && str_contains($dashboardSearch, '/dashboard?filter=draft&amp;q=dashboardneedle'),
+    'Dashboard full-text search filters posts and preserves search while changing filters');
+$pdo->exec("DELETE FROM posts WHERE slug='dashboard-needle'");
 $_GET = ['page' => '2'];
 ob_start();
 (new DashboardController())->index();
@@ -1175,6 +1436,60 @@ $pdo->prepare('DELETE FROM tags WHERE blog_id=? AND name IN (?,?)')->execute([1,
 $_GET = [];
 $_POST = [];
 
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$runAutosave = static function (string $postId, string $body): array {
+    $_POST = [
+        '_csrf' => Security::csrf(),
+        'editor_token' => str_repeat('d', 64),
+        'editor_media_ids' => '',
+        'editor_media_data' => '[]',
+        'title' => 'Autosave integration test',
+        'body_markdown' => $body,
+        'excerpt' => '',
+        'tags' => '',
+        'action' => 'autosave',
+    ];
+    $_FILES = [];
+    http_response_code(200);
+    ob_start();
+    (new DashboardController())->edit($postId);
+    $response = (string)ob_get_clean();
+    return ['status' => http_response_code(), 'body' => json_decode($response, true)];
+};
+$newAutosave = $runAutosave('0', 'First autosaved version.');
+$autosavePostId = (int)($newAutosave['body']['post_id'] ?? 0);
+$autosavedPost = $pdo->prepare('SELECT status,body_markdown FROM posts WHERE id=?');
+$autosavedPost->execute([$autosavePostId]);
+$autosavedPostRow = $autosavedPost->fetch(PDO::FETCH_ASSOC);
+$updatedAutosave = $runAutosave((string)$autosavePostId, 'Updated autosaved version.');
+$savedAutosaveBody = $pdo->prepare('SELECT body_markdown FROM posts WHERE id=?');
+$savedAutosaveBody->execute([$autosavePostId]);
+check($newAutosave['status'] === 200
+    && $autosavePostId > 0
+    && ($newAutosave['body']['post_id'] ?? null) === $autosavePostId
+    && $autosavedPostRow === ['status' => 'draft', 'body_markdown' => 'First autosaved version.']
+    && $updatedAutosave['status'] === 200
+    && ($updatedAutosave['body']['post_id'] ?? null) === $autosavePostId
+    && $savedAutosaveBody->fetchColumn() === 'Updated autosaved version.',
+    'Automatic saving creates new drafts and updates existing drafts');
+$pdo->prepare("UPDATE posts SET status='published',published_at=? WHERE id=?")->execute([time(), $autosavePostId]);
+$publishedAutosave = $runAutosave((string)$autosavePostId, 'Must not overwrite a published post.');
+check($publishedAutosave['status'] === 409
+    && ($publishedAutosave['body']['error'] ?? null) === 'Automatic saving is only available for unscheduled drafts.',
+    'Automatic saving rejects published posts');
+$pdo->prepare("UPDATE posts SET status='draft',published_at=NULL WHERE id=?")->execute([$autosavePostId]);
+$pdo->prepare('INSERT INTO post_schedules(post_id,scheduled_at,created_at) VALUES(?,?,?)')
+    ->execute([$autosavePostId, time() + 3600, time()]);
+$scheduledAutosave = $runAutosave((string)$autosavePostId, 'Must not overwrite a scheduled post.');
+$savedAutosaveBody->execute([$autosavePostId]);
+check($scheduledAutosave['status'] === 409
+    && $savedAutosaveBody->fetchColumn() === 'Updated autosaved version.',
+    'Automatic saving rejects scheduled posts without changing their content');
+$pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$autosavePostId]);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_POST = [];
+http_response_code(200);
+
 $pdo->prepare(
     "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at)
      VALUES(1,?,?,'Body','draft',1,1)"
@@ -1224,12 +1539,18 @@ $pdo->prepare(
     "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
      VALUES(1,'Editor test post','editor-test','Body','published',1,1,1)"
 )->execute();
+$blogLogo = str_repeat('9', 64) . '.png';
+$pdo->prepare(
+    'INSERT INTO upload_metadata(blog_id,kind,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?,?)'
+)->execute([1, 'logo', $blogLogo, 'image/png', 100, 100, 100, time()]);
 ob_start();
 (new BlogController())->blog('test');
 $formattedBlog = (string)ob_get_clean();
 $formattedBlogChecks = [
     'bold formatting' => str_contains($formattedBlog, '<strong>bold</strong>'),
     'site brand link' => str_contains($formattedBlog, '<a href="/" class="site-brand">'),
+    'blog logo overrides global logo in the navigation' => str_contains($formattedBlog, 'src="/media/' . $blogLogo . '"')
+        && !str_contains($formattedBlog, 'src="/media/' . $globalLogo . '"'),
     'italic formatting' => str_contains($formattedBlog, '<em>italic</em>'),
     'underline formatting' => str_contains($formattedBlog, '<ins>underlined</ins>'),
     'strikethrough formatting' => str_contains($formattedBlog, '<del>struck</del>'),
@@ -1245,6 +1566,13 @@ $failedFormattedBlogChecks = array_keys(array_filter($formattedBlogChecks, stati
 check($failedFormattedBlogChecks === [],
     'Blog description formats inline Markdown and links Mastodon, Bluesky, and local post placeholders'
         . ($failedFormattedBlogChecks === [] ? '' : ' (failed: ' . implode(', ', $failedFormattedBlogChecks) . ')'));
+$pdo->prepare("DELETE FROM upload_metadata WHERE blog_id=? AND kind='logo'")->execute([1]);
+$pdo->prepare("DELETE FROM site_assets WHERE kind='logo'")->execute();
+ob_start();
+(new BlogController())->blog('test');
+$defaultLogoBlog = (string)ob_get_clean();
+check(str_contains($defaultLogoBlog, '<img src="/assets/favicon.svg" alt=""'),
+    'The navigation uses the bundled SVG when neither the blog nor administrator has a logo');
 $pdo->exec("DELETE FROM posts WHERE slug='editor-test'");
 $pdo->prepare('UPDATE blogs SET description=? WHERE id=?')->execute([$previousDescription, 1]);
 
@@ -1376,6 +1704,175 @@ check(
     (int)$pdo->query("SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=1 AND status='retry'")->fetchColumn() === 1,
     'Outbox worker schedules failed account requests for retry'
 );
+$statsBlogQuery = $pdo->prepare('SELECT id,timezone FROM blogs WHERE user_id=?');
+$statsBlogQuery->execute([(int)$_SESSION['user_id']]);
+$statsBlog = $statsBlogQuery->fetch();
+$statsTimezone = new DateTimeZone((string)$statsBlog['timezone']);
+$statsToday = new DateTimeImmutable('today', $statsTimezone);
+$statsTodayKey = $statsToday->format('Y-m-d');
+$statsBaseline = ['words' => 0, 'articles' => 0, 'minutes' => 0];
+$writingMigrationQuery = $pdo->prepare(
+    "SELECT applied_at FROM schema_migrations WHERE version='018_writing_totals.sqlite.sql'"
+);
+$writingMigrationQuery->execute();
+$writingMigrationStartedAt = (int)$writingMigrationQuery->fetchColumn();
+$trackingPostBody = 'one two three';
+$trackingPostTime = $writingMigrationStartedAt - 172800;
+$trackingPostPublishedAt = $writingMigrationStartedAt - 259200;
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(?,?,?,?, 'published',?,?,?)"
+)->execute([
+    (int)$statsBlog['id'],
+    'Writing activity test',
+    'writing-activity-test',
+    $trackingPostBody,
+    $trackingPostTime,
+    $trackingPostTime,
+    $trackingPostPublishedAt,
+]);
+$trackingPostId = (int)$pdo->lastInsertId();
+$statsBaselineQuery = $pdo->prepare(
+    "SELECT title,body_markdown,updated_at FROM posts WHERE blog_id=? AND status='published'"
+);
+$statsBaselineQuery->execute([(int)$statsBlog['id']]);
+foreach ($statsBaselineQuery->fetchAll() as $baselinePost) {
+    $baselineBody = Markdown::postBody($baselinePost);
+    $baselineWords = Markdown::wordCount($baselineBody);
+    $statsBaseline['words'] += $baselineWords;
+    $statsBaseline['articles']++;
+    $statsBaseline['minutes'] += Markdown::readingTimeMinutes($baselineBody);
+}
+$statsNow = time();
+$statsYesterday = $statsToday->modify('-1 day')->setTime(12, 0)->getTimestamp();
+$insertStatsPost = $pdo->prepare(
+    'INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(?,?,?,?,?,?,?,?)'
+);
+$insertStatsPost->execute([(int)$statsBlog['id'], 'Stats today', 'dashboard-stat-today', 'one two three', 'published', $statsNow, $statsNow, $statsNow]);
+$insertStatsPost->execute([(int)$statsBlog['id'], 'Stats older', 'dashboard-stat-older', 'four five', 'published', $statsNow, $statsYesterday, $statsYesterday]);
+$insertStatsPost->execute([
+    (int)$statsBlog['id'],
+    'Stats draft',
+    'dashboard-stat-draft',
+    str_repeat('draftword ', 100),
+    'draft',
+    $statsNow,
+    $statsNow,
+    null,
+]);
+ob_start();
+(new DashboardController())->index();
+$dashboardHtml = (string)ob_get_clean();
+$todayActivityQuery = $pdo->prepare(
+    'SELECT words_written FROM writing_daily_totals WHERE blog_id=? AND activity_date=?'
+);
+$todayActivityQuery->execute([(int)$statsBlog['id'], $statsTodayKey]);
+$todayStatsWords = (int)($todayActivityQuery->fetchColumn() ?: 0);
+$actualStats = [];
+preg_match_all('/data-stat="([^"]+)" data-value="(\d+)"/', $dashboardHtml, $actualStatMatches, PREG_SET_ORDER);
+foreach ($actualStatMatches as $actualStatMatch) {
+    $actualStats[$actualStatMatch[1]] = (int)$actualStatMatch[2];
+}
+check(($actualStats['words-today'] ?? null) === $todayStatsWords
+    && ($actualStats['words-total'] ?? null) === $statsBaseline['words'] + 5
+    && ($actualStats['published-articles'] ?? null) === $statsBaseline['articles'] + 2
+    && ($actualStats['reading-minutes'] ?? null) === $statsBaseline['minutes'] + 2
+    && preg_match('/data-date="' . preg_quote($statsTodayKey, '/') . '"\s+data-words="' . $todayStatsWords . '"/', $dashboardHtml) === 1,
+    'Dashboard totals include published articles while daily activity starts with the writing-tracking migration');
+$trackingPublicationDate = (new DateTimeImmutable('@' . $trackingPostPublishedAt))
+    ->setTimezone($statsTimezone)->format('Y-m-d');
+$trackingLastEditDate = (new DateTimeImmutable('@' . $trackingPostTime))
+    ->setTimezone($statsTimezone)->format('Y-m-d');
+$publicationCell = preg_match(
+    '/data-date="' . preg_quote($trackingPublicationDate, '/') . '"\s+data-words="(\d+)"/',
+    $dashboardHtml,
+    $publicationCellMatch
+);
+$lastEditCell = preg_match(
+    '/data-date="' . preg_quote($trackingLastEditDate, '/') . '"\s+data-words="(\d+)"/',
+    $dashboardHtml,
+    $lastEditCellMatch
+);
+check(
+    $publicationCell === 1 && (int)$publicationCellMatch[1] === 3
+        && $lastEditCell === 1 && (int)$lastEditCellMatch[1] === 0,
+    'Legacy heatmap activity is assigned to publication date, not last edit date'
+);
+$pdo->exec("DELETE FROM posts WHERE slug LIKE 'dashboard-stat-%'");
+$trackingBaselineWords = WritingActivity::publishedWordCount($pdo, (int)$statsBlog['id']);
+$pdo->prepare(
+    'UPDATE writing_daily_totals SET starting_words=?,words_written=0 WHERE blog_id=? AND activity_date=?'
+)->execute([$trackingBaselineWords, (int)$statsBlog['id'], $statsTodayKey]);
+
+$saveTrackingPost = static function (string $body) use ($trackingPostId): void {
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_FILES = [];
+    $_POST = [
+        '_csrf' => Security::csrf(),
+        'editor_token' => str_repeat('d', 64),
+        'editor_media_ids' => '',
+        'editor_media_data' => '[]',
+        'title' => 'Writing activity test',
+        'body_markdown' => $body,
+        'excerpt' => '',
+        'tags' => '',
+        'action' => 'published',
+    ];
+    (new DashboardController())->edit((string)$trackingPostId);
+};
+$saveTrackingPost($trackingPostBody);
+$trackingDateQuery = $pdo->prepare(
+    'SELECT activity_date,words_written FROM writing_daily_totals WHERE blog_id=?'
+);
+$trackingDateQuery->execute([(int)$statsBlog['id']]);
+$trackingRows = $trackingDateQuery->fetchAll();
+$trackingToday = (new DateTimeImmutable('today', $statsTimezone))->format('Y-m-d');
+$trackingTodayWords = 0;
+$legacyTrackingWords = 0;
+foreach ($trackingRows as $trackingRow) {
+    if ((string)$trackingRow['activity_date'] === $trackingToday) {
+        $trackingTodayWords += (int)$trackingRow['words_written'];
+    } elseif ((string)$trackingRow['activity_date'] === $trackingPublicationDate) {
+        $legacyTrackingWords = (int)$trackingRow['words_written'];
+    }
+}
+check($trackingTodayWords === 0 && $legacyTrackingWords === 3
+    && (int)$pdo->query('SELECT published_at FROM posts WHERE id=' . $trackingPostId)->fetchColumn() === $trackingPostPublishedAt,
+    'Editing a legacy published post preserves its original publication-day activity');
+$saveTrackingPost($trackingPostBody . ' ' . str_repeat('addedword ', 100));
+$todayActivityQuery->execute([(int)$statsBlog['id'], $trackingToday]);
+$trackingTodayWords = (int)$todayActivityQuery->fetchColumn();
+check($trackingTodayWords === 100, 'Adding words increases today by the net growth in published content');
+$saveTrackingPost($trackingPostBody);
+$todayActivityQuery->execute([(int)$statsBlog['id'], $trackingToday]);
+check((int)$todayActivityQuery->fetchColumn() === 0,
+    'Removing 100 words after adding them cancels the increase instead of leaving an inflated total');
+ob_start();
+(new DashboardController())->index();
+$activityDashboardHtml = (string)ob_get_clean();
+$publicationCell = preg_match(
+    '/data-date="' . preg_quote($trackingPublicationDate, '/') . '"\s+data-words="(\d+)"/',
+    $activityDashboardHtml,
+    $publicationCellMatch
+);
+$lastEditCell = preg_match(
+    '/data-date="' . preg_quote($trackingLastEditDate, '/') . '"\s+data-words="(\d+)"/',
+    $activityDashboardHtml,
+    $lastEditCellMatch
+);
+check(preg_match('/data-stat="words-today" data-value="(\d+)"/', $activityDashboardHtml, $activityStatsMatch) === 1
+    && (int)$activityStatsMatch[1] === 0
+    && $publicationCell === 1 && (int)$publicationCellMatch[1] === 3
+    && $lastEditCell === 1 && (int)$lastEditCellMatch[1] === 0,
+    'Dashboard preserves a post on its publication date after editing');
+$saveTrackingPost($trackingPostBody);
+$todayActivityQuery->execute([(int)$statsBlog['id'], $trackingToday]);
+check((int)$todayActivityQuery->fetchColumn() === 0,
+    'Repeated no-op saves do not increase daily writing activity');
+$pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$trackingPostId]);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_POST = [];
 ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
@@ -1799,6 +2296,217 @@ ob_end_clean();
 check(!isset($_SESSION['user_id']) && !isset($_COOKIE[RememberMe::cookieName()])
     && (int)$pdo->query("SELECT COUNT(*) FROM remember_tokens WHERE selector='" . $restoreSelector . "'")->fetchColumn() === 0,
     'Logout clears the session and revokes its remember-me token');
+
+$_SESSION = ['user_id' => 1];
+$adminDeleteUser = $pdo->prepare(
+    'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,?,?)'
+);
+$adminDeleteUser->execute(['admin-delete-test@example.org', password_hash('Test password 1234', PASSWORD_DEFAULT), 'active', 0, time()]);
+$adminDeleteUserId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO user_profiles(user_id,username) VALUES(?,?)')->execute([$adminDeleteUserId, 'admin_delete_test']);
+$pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
+    ->execute([$adminDeleteUserId, 'Admin deletion test blog', 'admin-deletion-test', time()]);
+$adminDeleteBlogId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(?,?,?,?,'published',?,?)"
+)->execute([$adminDeleteBlogId, 'Admin deletion test post', 'admin-deletion-test-post', 'Post body', time(), time()]);
+$adminDeletePostId = (int)$pdo->lastInsertId();
+$adminDeleteMediaFilename = bin2hex(random_bytes(32)) . '.png';
+$pdo->prepare(
+    'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
+)->execute([$adminDeleteBlogId, $adminDeleteMediaFilename, 'image/png', 100, 10, 10, time()]);
+$adminDeleteMediaId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    'INSERT INTO post_media(post_id,media_id,position) VALUES(?,?,?)'
+)->execute([$adminDeletePostId, $adminDeleteMediaId, 0]);
+ob_start();
+(new AdminController())->index();
+$adminDeleteDialogHtml = (string)ob_get_clean();
+check(str_contains($adminDeleteDialogHtml, '<dialog class="confirm-dialog"')
+    && str_contains($adminDeleteDialogHtml, 'data-confirm-open="delete-user-dialog-' . $adminDeleteUserId . '"'),
+    'Manage users renders modal delete confirmations');
+$_POST = ['_csrf' => Security::csrf(), 'action' => 'delete'];
+(new AdminController())->user((string)$adminDeleteUserId);
+$adminDeleteStillExists = $pdo->prepare('SELECT COUNT(*) FROM users WHERE id=?');
+$adminDeleteStillExists->execute([$adminDeleteUserId]);
+check((int)$adminDeleteStillExists->fetchColumn() === 1,
+    'Admin account deletion requires the explicit confirmation phrase');
+$_POST = ['_csrf' => Security::csrf(), 'action' => 'delete', 'delete_confirmation' => 'DELETE'];
+(new AdminController())->user((string)$adminDeleteUserId);
+$deletedAdminRows = [];
+foreach ([
+    ['users', 'id', $adminDeleteUserId],
+    ['blogs', 'id', $adminDeleteBlogId],
+    ['posts', 'id', $adminDeletePostId],
+    ['media_assets', 'id', $adminDeleteMediaId],
+] as [$table, $column, $id]) {
+    $query = $pdo->prepare('SELECT COUNT(*) FROM ' . $table . ' WHERE ' . $column . '=?');
+    $query->execute([$id]);
+    $deletedAdminRows[] = (int)$query->fetchColumn();
+}
+check($deletedAdminRows === [0, 0, 0, 0],
+    'Admin account deletion cascades through its blog, posts, and media');
+
+$blogDeletePassword = 'Blog-delete-test-password';
+$blogDeleteUser = $pdo->prepare(
+    'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,?,?)'
+);
+$blogDeleteUser->execute(['blog-delete-test@example.org', password_hash($blogDeletePassword, PASSWORD_DEFAULT), 'active', 0, time()]);
+$blogDeleteUserId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO user_profiles(user_id,username) VALUES(?,?)')->execute([$blogDeleteUserId, 'blog_delete_test']);
+$pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
+    ->execute([$blogDeleteUserId, 'Self-delete test blog', 'self-delete-test', time()]);
+$blogDeleteBlogId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(?,?,?,?,'published',?,?)"
+)->execute([$blogDeleteBlogId, 'Self-delete test post', 'self-delete-test-post', 'Post body', time(), time()]);
+$blogDeletePostId = (int)$pdo->lastInsertId();
+$blogDeleteMediaFilename = bin2hex(random_bytes(32)) . '.png';
+$pdo->prepare(
+    'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
+)->execute([$blogDeleteBlogId, $blogDeleteMediaFilename, 'image/png', 100, 10, 10, time()]);
+$blogDeleteMediaId = (int)$pdo->lastInsertId();
+$_SESSION = ['user_id' => $blogDeleteUserId];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$blogDeleteCsrf = Security::csrf();
+$_POST = [
+    '_csrf' => $blogDeleteCsrf,
+    'current_password' => 'incorrect password',
+    'delete_confirmation' => 'DELETE',
+];
+ob_start();
+(new \Inklet\Controllers\AccountController())->deleteBlog();
+$blogDeleteFailureHtml = (string)ob_get_clean();
+$blogStillExists = $pdo->prepare('SELECT COUNT(*) FROM blogs WHERE id=?');
+$blogStillExists->execute([$blogDeleteBlogId]);
+check((int)$blogStillExists->fetchColumn() === 1
+    && str_contains($blogDeleteFailureHtml, 'data-confirm-autoshow'),
+    'Self-service blog deletion requires the current password and keeps the confirmation modal open on failure');
+http_response_code(200);
+$_POST = [
+    '_csrf' => $blogDeleteCsrf,
+    'current_password' => $blogDeletePassword,
+    'delete_confirmation' => 'DELETE',
+];
+(new \Inklet\Controllers\AccountController())->deleteBlog();
+$blogOwnerStillExists = $pdo->prepare('SELECT COUNT(*) FROM users WHERE id=?');
+$blogOwnerStillExists->execute([$blogDeleteUserId]);
+$deletedBlogRows = [];
+foreach ([
+    ['blogs', 'id', $blogDeleteBlogId],
+    ['posts', 'id', $blogDeletePostId],
+    ['media_assets', 'id', $blogDeleteMediaId],
+] as [$table, $column, $id]) {
+    $query = $pdo->prepare('SELECT COUNT(*) FROM ' . $table . ' WHERE ' . $column . '=?');
+    $query->execute([$id]);
+    $deletedBlogRows[] = (int)$query->fetchColumn();
+}
+check((int)$blogOwnerStillExists->fetchColumn() === 1 && $deletedBlogRows === [0, 0, 0],
+    'Account Settings blog deletion removes the blog, posts, and media while keeping the user account');
+
+$accountDeletePassword = 'Full-account-delete-test-password';
+$accountDeleteUser = $pdo->prepare(
+    'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,?,?)'
+);
+$accountDeleteUser->execute([
+    'full-account-delete-test@example.org',
+    password_hash($accountDeletePassword, PASSWORD_DEFAULT),
+    'active',
+    1,
+    time(),
+]);
+$accountDeleteUserId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO user_profiles(user_id,username) VALUES(?,?)')
+    ->execute([$accountDeleteUserId, 'full_account_delete_test']);
+$pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
+    ->execute([$accountDeleteUserId, 'Full account delete blog', 'full-account-delete-blog', time()]);
+$accountDeleteBlogId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(?,?,?,?,'published',?,?)"
+)->execute([$accountDeleteBlogId, 'Full account delete post', 'full-account-delete-post', 'Post body', time(), time()]);
+$accountDeletePostId = (int)$pdo->lastInsertId();
+$accountDeleteMediaFilename = bin2hex(random_bytes(32)) . '.png';
+$pdo->prepare(
+    'INSERT INTO media_assets(blog_id,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?)'
+)->execute([$accountDeleteBlogId, $accountDeleteMediaFilename, 'image/png', 100, 10, 10, time()]);
+$accountDeleteMediaId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO post_media(post_id,media_id,position) VALUES(?,?,0)')
+    ->execute([$accountDeletePostId, $accountDeleteMediaId]);
+$accountDeleteBrandFilename = bin2hex(random_bytes(32)) . '.png';
+$pdo->prepare(
+    'INSERT INTO upload_metadata(blog_id,kind,filename,mime_type,size_bytes,width,height,created_at) VALUES(?,?,?,?,?,?,?,?)'
+)->execute([$accountDeleteBlogId, 'logo', $accountDeleteBrandFilename, 'image/png', 100, 10, 10, time()]);
+$rememberSelector = bin2hex(random_bytes(16));
+$pdo->prepare(
+    'INSERT INTO remember_tokens(user_id,selector,token_hash,expires_at,created_at) VALUES(?,?,?,?,?)'
+)->execute([$accountDeleteUserId, $rememberSelector, hash('sha256', random_bytes(32)), time() + 3600, time()]);
+$_SESSION = ['user_id' => $accountDeleteUserId];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$accountDeleteCsrf = Security::csrf();
+$_POST = [
+    '_csrf' => $accountDeleteCsrf,
+    'current_password' => 'incorrect password',
+    'delete_confirmation' => 'DELETE ACCOUNT',
+];
+ob_start();
+(new \Inklet\Controllers\AccountController())->deleteAccount();
+$accountDeleteFailureHtml = (string)ob_get_clean();
+$accountStillExists = $pdo->prepare('SELECT COUNT(*) FROM users WHERE id=?');
+$accountStillExists->execute([$accountDeleteUserId]);
+check((int)$accountStillExists->fetchColumn() === 1
+    && str_contains($accountDeleteFailureHtml, 'data-confirm-autoshow'),
+    'Whole-account deletion requires the password and confirmation phrase');
+http_response_code(200);
+$_POST = [
+    '_csrf' => $accountDeleteCsrf,
+    'current_password' => $accountDeletePassword,
+    'delete_confirmation' => 'DELETE ACCOUNT',
+];
+(new \Inklet\Controllers\AccountController())->deleteAccount();
+$deletedAccountRows = [];
+foreach ([
+    ['users', 'id', $accountDeleteUserId],
+    ['user_profiles', 'user_id', $accountDeleteUserId],
+    ['blogs', 'id', $accountDeleteBlogId],
+    ['posts', 'id', $accountDeletePostId],
+    ['media_assets', 'id', $accountDeleteMediaId],
+    ['upload_metadata', 'blog_id', $accountDeleteBlogId],
+    ['remember_tokens', 'user_id', $accountDeleteUserId],
+] as [$table, $column, $id]) {
+    $query = $pdo->prepare('SELECT COUNT(*) FROM ' . $table . ' WHERE ' . $column . '=?');
+    $query->execute([$id]);
+    $deletedAccountRows[] = (int)$query->fetchColumn();
+}
+$lastAdminQuery = $pdo->prepare('SELECT id,is_admin,status FROM users WHERE id=1');
+$lastAdminQuery->execute();
+$lastAdmin = $lastAdminQuery->fetch();
+check($deletedAccountRows === array_fill(0, 7, 0)
+    && !isset($_SESSION['user_id'])
+    && \Inklet\Services\ActiveAdministratorGuard::wouldRemoveLast($pdo, $lastAdmin, 'deleted', 0),
+    'Account Settings removes the full account and content, signs out, and protects the last administrator');
+
+$originalLastAdminPasswordHash = $pdo->query('SELECT password_hash FROM users WHERE id=1')->fetchColumn();
+$lastAdminPassword = 'Last-admin-test-password';
+$pdo->prepare('UPDATE users SET password_hash=? WHERE id=1')
+    ->execute([password_hash($lastAdminPassword, PASSWORD_DEFAULT)]);
+$_SESSION = ['user_id' => 1];
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'current_password' => $lastAdminPassword,
+    'delete_confirmation' => 'DELETE ACCOUNT',
+];
+ob_start();
+(new \Inklet\Controllers\AccountController())->deleteAccount();
+$lastAdminDeleteHtml = (string)ob_get_clean();
+$lastAdminStillExists = (int)$pdo->query('SELECT COUNT(*) FROM users WHERE id=1')->fetchColumn();
+check(http_response_code() === 409
+    && $lastAdminStillExists === 1
+    && str_contains($lastAdminDeleteHtml, 'The last active administrator cannot delete this account'),
+    'Account Settings refuses to delete the only active administrator');
+$pdo->prepare('UPDATE users SET password_hash=? WHERE id=1')->execute([$originalLastAdminPasswordHash]);
+http_response_code(200);
+
 session_write_close();
 $_SESSION = [];
 $_POST = [];

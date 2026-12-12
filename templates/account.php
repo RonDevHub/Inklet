@@ -2,8 +2,10 @@
 declare(strict_types=1);
 ?>
 <h1>Account Settings</h1>
+<?php require __DIR__ . '/settings_tabs.php'; ?>
 <?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (!empty($saved)): ?><p>Your settings have been saved.</p><?php endif; ?>
+<?php if (!empty($blogDeleted)): ?><p class="success">Your blog, posts, and associated uploads have been deleted. Your account is still active.</p><?php endif; ?>
 <form method="post" action="/settings">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <label for="username">Username</label>
@@ -20,10 +22,50 @@ declare(strict_types=1);
     <button>Save changes</button>
 </form>
 <?php if ($blog): ?>
-    <h2>Blog-Design</h2>
-    <p>Manage blog titles, color schemes, and images.</p>
-    <p><a class="button" href="/settings/blog">Manage blog design</a></p>
-    <h2>Mastodon</h2>
-    <p>Connect your blog to your Mastodon account to publish posts automatically or manually.</p>
-    <p><a class="button" href="/settings/mastodon">Manage Mastodon connection</a></p>
+    <section class="destructive-actions">
+        <h2>Delete your blog</h2>
+        <p>Delete <?= \Inklet\Core\Security::e($blog['title']) ?> and permanently remove all its posts and uploads. Your user account will remain active.</p>
+        <button type="button" class="danger-button" data-confirm-open="delete-blog-dialog" aria-haspopup="dialog" aria-controls="delete-blog-dialog">Delete blog</button>
+    </section>
+    <dialog class="confirm-dialog" id="delete-blog-dialog" aria-labelledby="delete-blog-title"<?= !empty($deleteBlogError) ? ' data-confirm-autoshow' : '' ?>>
+        <form method="post" action="/settings/delete-blog">
+            <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+            <h2 id="delete-blog-title">Permanently delete your blog?</h2>
+            <p>This deletes the blog, every post, and its uploaded media. Your account will not be deleted. This cannot be undone.</p>
+            <?php if (!empty($deleteBlogError)): ?><p class="error"><?= \Inklet\Core\Security::e($deleteBlogError) ?></p><?php endif; ?>
+            <label for="delete-blog-password">Current password</label>
+            <input id="delete-blog-password" name="current_password" type="password" required autocomplete="current-password">
+            <label for="delete-blog-confirmation">Type <code>DELETE</code> to confirm</label>
+            <input id="delete-blog-confirmation" name="delete_confirmation" required pattern="DELETE" title="Type DELETE exactly" autocomplete="off">
+            <div class="confirm-dialog-actions">
+                <button class="danger-button">Delete blog and posts</button>
+                <button type="button" data-confirm-close>Cancel</button>
+            </div>
+        </form>
+    </dialog>
 <?php endif; ?>
+<section class="destructive-actions">
+    <h2>Delete your account</h2>
+    <p>This permanently deletes your user account, blog, all posts, and associated uploads. You will be signed out and this cannot be undone.</p>
+    <?php if (!empty($lastActiveAdministrator)): ?>
+        <p class="error">The last active administrator cannot delete this account. Promote another active administrator first.</p>
+    <?php else: ?>
+        <button type="button" class="danger-button" data-confirm-open="delete-account-dialog" aria-haspopup="dialog" aria-controls="delete-account-dialog">Delete account and blog</button>
+        <dialog class="confirm-dialog" id="delete-account-dialog" aria-labelledby="delete-account-title"<?= !empty($deleteAccountError) ? ' data-confirm-autoshow' : '' ?>>
+            <form method="post" action="/settings/delete-account">
+                <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+                <h2 id="delete-account-title">Permanently delete your account?</h2>
+                <p>Your account, blog, all posts, settings, and associated uploads will be deleted permanently. This does not remove copies already published to Mastodon.</p>
+                <?php if (!empty($deleteAccountError)): ?><p class="error"><?= \Inklet\Core\Security::e($deleteAccountError) ?></p><?php endif; ?>
+                <label for="delete-account-password">Current password</label>
+                <input id="delete-account-password" name="current_password" type="password" required autocomplete="current-password">
+                <label for="delete-account-confirmation">Type <code>DELETE ACCOUNT</code> to confirm</label>
+                <input id="delete-account-confirmation" name="delete_confirmation" required pattern="DELETE ACCOUNT" title="Type DELETE ACCOUNT exactly" autocomplete="off">
+                <div class="confirm-dialog-actions">
+                    <button class="danger-button">Delete account and blog</button>
+                    <button type="button" data-confirm-close>Cancel</button>
+                </div>
+            </form>
+        </dialog>
+    <?php endif; ?>
+</section>

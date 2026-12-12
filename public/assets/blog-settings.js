@@ -2,6 +2,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const theme = document.getElementById('blog_theme');
     if (!theme) return;
     const colors = {
+      system: { accent: "#315f56", background: "#faf9f6", text: "#252525" },
       paper: { accent: "#315f56", background: "#faf9f6", text: "#252525" },
       midnight: { accent: "#9bc9bb", background: "#171918", text: "#e8e5df" },
       forest: { accent: "#315b3c", background: "#f0f3ec", text: "#202820" },

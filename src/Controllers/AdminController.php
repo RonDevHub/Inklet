@@ -12,6 +12,7 @@ use Inklet\Services\Mailer;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\Maintenance;
 use Inklet\Services\UnderAttack;
+use Inklet\Services\ActiveAdministratorGuard;
 use PDO;
 use RuntimeException;
 
@@ -380,6 +381,13 @@ final class AdminController {
             header('Location: /admin?error=invalid_action');
             return;
         }
+        $deleteConfirmation = is_string($_POST['delete_confirmation'] ?? null)
+            ? trim($_POST['delete_confirmation'])
+            : '';
+        if ($action === 'delete' && !hash_equals('DELETE', $deleteConfirmation)) {
+            header('Location: /admin?error=delete_confirmation');
+            return;
+        }
 
         $email = '';
         $username = '';
@@ -402,7 +410,7 @@ final class AdminController {
 
         $pdo->beginTransaction();
         try {
-            $this->lockActiveAdmins($pdo);
+            ActiveAdministratorGuard::lockActive($pdo);
             $query = $pdo->prepare('SELECT id,is_admin,status FROM users WHERE id=?');
             $query->execute([$userId]);
             $target = $query->fetch();
@@ -419,7 +427,7 @@ final class AdminController {
                 header('Location: /admin?error=self_change');
                 return;
             }
-            if ($this->wouldRemoveLastAdmin(
+            if (ActiveAdministratorGuard::wouldRemoveLast(
                 $pdo,
                 $target,
                 $action === 'delete' ? 'deleted' : $status,
@@ -431,9 +439,19 @@ final class AdminController {
             }
 
             if ($action === 'delete') {
+                $mediaQuery = $pdo->prepare(
+                    'SELECT filename FROM media_assets
+                     WHERE blog_id IN (SELECT id FROM blogs WHERE user_id=?)
+                     UNION SELECT filename FROM upload_metadata
+                     WHERE blog_id IN (SELECT id FROM blogs WHERE user_id=?)'
+                );
+                $mediaQuery->execute([$userId, $userId]);
+                $filenames = array_column($mediaQuery->fetchAll(), 'filename');
+
                 $delete = $pdo->prepare('DELETE FROM users WHERE id=?');
                 $delete->execute([$userId]);
                 $pdo->commit();
+                MediaUploads::removeStored($filenames);
                 header('Location: /admin?saved=1');
                 return;
             }
@@ -478,17 +496,6 @@ final class AdminController {
             throw $error;
         }
         header('Location: /admin?saved=1');
-    }
-
-    private function lockActiveAdmins(\PDO $pdo): void {
-        if ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-            $pdo->exec(
-                "UPDATE users SET is_admin=is_admin
-                 WHERE id=(SELECT id FROM users WHERE is_admin=1 AND status='active' LIMIT 1)"
-            );
-            return;
-        }
-        $pdo->query("SELECT id FROM users WHERE is_admin=1 AND status='active' FOR UPDATE")->fetchAll();
     }
 
     private static function postString(string $key, string $default = ''): string {
@@ -581,16 +588,4 @@ final class AdminController {
         }
     }
 
-    private function wouldRemoveLastAdmin(\PDO $pdo, array $target, ?string $newStatus, ?int $newAdmin): bool {
-        $wasActiveAdmin = (int)$target['is_admin'] === 1 && $target['status'] === 'active';
-        if (!$wasActiveAdmin) {
-            return false;
-        }
-        $willRemainActiveAdmin = ($newAdmin ?? (int)$target['is_admin']) === 1
-            && ($newStatus ?? $target['status']) === 'active';
-        if ($willRemainActiveAdmin) {
-            return false;
-        }
-        return (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_admin=1 AND status='active'")->fetchColumn() <= 1;
-    }
 }
