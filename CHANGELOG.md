@@ -10,6 +10,8 @@
 - Blog design schemes now include System to follow the instance color scheme.
 - Settings sections now use shared tab navigation, and the Security link was removed from the header.
 - Administration tabs now share the Settings tab design.
+- Administrators can permanently delete user accounts and their blogs; users can delete their own blog from Account Settings.
+- Users can delete their complete account and blog from Account Settings after re-authenticating.
 
 ### Bugfix
 - Fixed the mobile editor publish menu being clipped above the viewport.

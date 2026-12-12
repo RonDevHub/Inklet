@@ -44,6 +44,8 @@ return [
  ['GET','~^/dashboard/export$~',[PostTransferController::class,'export']],
  ['POST','~^/dashboard/import$~',[PostTransferController::class,'import']],
  ['GET','~^/settings$~',[AccountController::class,'settings']],['POST','~^/settings$~',[AccountController::class,'settings']],
+ ['POST','~^/settings/delete-blog$~',[AccountController::class,'deleteBlog']],
+ ['POST','~^/settings/delete-account$~',[AccountController::class,'deleteAccount']],
  ['GET','~^/settings/security$~',[SecurityController::class,'settings']],['POST','~^/settings/security$~',[SecurityController::class,'settings']],
  ['GET','~^/settings/blog$~',[BlogSettingsController::class,'settings']],['POST','~^/settings/blog$~',[BlogSettingsController::class,'settings']],
  ['GET','~^/media/([a-f0-9]{64}\.(?:jpg|png|webp|gif|ogg))$~',[MediaController::class,'show']],
