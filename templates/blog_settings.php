@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 $themeColors = [
+    'system' => ['accent' => '#315f56', 'background' => '#faf9f6', 'text' => '#252525'],
     'paper' => ['accent' => '#315f56', 'background' => '#faf9f6', 'text' => '#252525'],
     'midnight' => ['accent' => '#9bc9bb', 'background' => '#171918', 'text' => '#e8e5df'],
     'forest' => ['accent' => '#315b3c', 'background' => '#f0f3ec', 'text' => '#202820'],
@@ -57,10 +58,11 @@ foreach ($themeDefaultColors as $field => $themeValues) {
     <small>Leave blank or set 0 to show only the current word count in the editor.</small>
     <label for="blog_theme">Color scheme</label>
     <select id="blog_theme" name="theme">
-        <?php foreach (['paper' => 'Paper', 'midnight' => 'Midnight', 'forest' => 'Forest', 'rose' => 'Rose', 'ocean' => 'Ocean', 'arctic' => 'Arctic', 'nord' => 'Nord', 'sunset' => 'Sunset', 'volcano' => 'Volcano', 'lavender' => 'Lavender', 'dracula' => 'Dracula', 'emerald' => 'Emerald', 'matrix' => 'Matrix', 'gold' => 'Gold', 'gruvbox' => 'Gruvbox', 'monokai' => 'Monokai', 'tokyonight' => 'Tokyonight', 'cyberpunk' => 'Cyberpunk', 'neon' => 'Neon', 'parchment' => 'Parchment', 'carbon' => 'Carbon'] as $theme => $label): ?>
+        <?php foreach (['system' => 'System', 'paper' => 'Paper', 'midnight' => 'Midnight', 'forest' => 'Forest', 'rose' => 'Rose', 'ocean' => 'Ocean', 'arctic' => 'Arctic', 'nord' => 'Nord', 'sunset' => 'Sunset', 'volcano' => 'Volcano', 'lavender' => 'Lavender', 'dracula' => 'Dracula', 'emerald' => 'Emerald', 'matrix' => 'Matrix', 'gold' => 'Gold', 'gruvbox' => 'Gruvbox', 'monokai' => 'Monokai', 'tokyonight' => 'Tokyonight', 'cyberpunk' => 'Cyberpunk', 'neon' => 'Neon', 'parchment' => 'Parchment', 'carbon' => 'Carbon'] as $theme => $label): ?>
             <option value="<?= \Inklet\Core\Security::e($theme) ?>" <?= ($blog['theme'] ?? 'paper') === $theme ? 'selected' : '' ?>><?= \Inklet\Core\Security::e($label) ?></option>
         <?php endforeach; ?>
     </select>
+    <small>System follows the visitor's light/dark preference and uses the instance colors. Custom blog colors apply only to fixed schemes.</small>
     <label for="accent_color">Accent color (empty = default)</label>
     <input type="hidden" name="accent_color_custom" value="<?= $hasCustomColors['accent_color'] ? '1' : '0' ?>">
     <input id="accent_color" name="accent_color" type="color" data-color="accent" data-has-custom="<?= $hasCustomColors['accent_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['accent_color'] ?: $defaults['accent']) ?>">

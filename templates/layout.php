@@ -32,6 +32,7 @@ $feedSlug = $blog['slug'] ?? $post['blog_slug'] ?? null;
 $rssPath = is_string($feedSlug) && $feedSlug !== ''
     ? '/blog/' . rawurlencode($feedSlug) . '/feed.xml'
     : '/feed.xml';
+$usesSystemBlogTheme = $usesBlogDesign && ($blog['theme'] ?? null) === 'system';
 $palettes = [
     'paper' => ['accent' => '#315f56', 'background' => '#faf9f6', 'text' => '#252525'],
     'midnight' => ['accent' => '#9bc9bb', 'background' => '#171918', 'text' => '#e8e5df'],
@@ -56,9 +57,12 @@ $palettes = [
     'cyberpunk'=> ['accent' => '#ff00aa', 'background' => '#14091f', 'text' => '#f5dfff'],
     'neon' => ['accent' => '#00ff88', 'background' => '#111827', 'text' => '#e5fff4'],
 ];
-$palette = $usesBlogDesign ? ($palettes[$blog['theme'] ?? 'paper'] ?? $palettes['paper']) : $palettes['paper'];
+$palette = $usesBlogDesign && !$usesSystemBlogTheme
+    ? ($palettes[$blog['theme'] ?? 'paper'] ?? $palettes['paper'])
+    : $palettes['paper'];
 foreach (['accent' => 'accent_color', 'background' => 'background_color', 'text' => 'text_color'] as $color => $field) {
-    if ($usesBlogDesign && isset($blog[$field]) && is_string($blog[$field]) && preg_match('/^#[0-9a-fA-F]{6}$/', $blog[$field]) === 1) {
+    if ($usesBlogDesign && !$usesSystemBlogTheme && isset($blog[$field]) && is_string($blog[$field])
+        && preg_match('/^#[0-9a-fA-F]{6}$/', $blog[$field]) === 1) {
         $palette[$color] = strtolower($blog[$field]);
     }
 }
@@ -205,7 +209,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 );
 ?>
 <!doctype html>
-<html lang="de" data-design="<?= $usesBlogDesign ? 'blog' : 'instance' ?>">
+<html lang="de" data-design="<?= !$usesBlogDesign ? 'instance' : ($usesSystemBlogTheme ? 'system' : 'blog') ?>">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= \Inklet\Core\Security::e($pageTitle) ?></title>
@@ -246,7 +250,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <style>
 :root{--accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>;--background:<?= \Inklet\Core\Security::e($palette['background']) ?>;--text:<?= \Inklet\Core\Security::e($palette['text']) ?>;--button-text:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;--surface:color-mix(in srgb,var(--background) 94%,var(--text));--border:color-mix(in srgb,var(--text) 24%,transparent);font-family:ui-serif,Georgia,serif;color:var(--text);background:var(--background);line-height:1.7;color-scheme:light}*{box-sizing:border-box}body{margin:0}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid var(--border)}header a{text-decoration:none}h1,h2{line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid var(--border);border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:var(--accent);color:var(--button-text);padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:color-mix(in srgb,var(--text) 62%,var(--background))}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:ui-monospace,monospace}pre{overflow:auto;background:var(--surface);padding:1rem}.error{color:#a22}.post-body img,.post-body audio{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid var(--border);margin-top:4rem;color:color-mix(in srgb,var(--text) 62%,var(--background))}.reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:9999;background:rgba(128,128,128,.25);pointer-events:none}.reading-progress>span{display:block;width:0;height:100%;background:var(--reading-accent);transition:width .1s linear}@media(prefers-reduced-motion:reduce){.reading-progress>span{transition:none}}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid var(--border);border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
 html[data-design="instance"] cap-widget{--cap-background:#fff;--cap-color:#18181b;--cap-border-color:#18181b1f;--cap-checkbox-background:#18181b0d;--cap-spinner-color:#18181b;--cap-spinner-background-color:#18181b26;--cap-focus-ring:#3b82f6}
-@media(prefers-color-scheme:dark){html[data-design="instance"]{--accent:#a9d2bf;--background:#1b2223;--text:#e7eee9;--button-text:#273634;--surface:#252f31;--border:#536361;color-scheme:dark}html[data-design="instance"] cap-widget{--cap-background:#18181b;--cap-color:#f4f4f5;--cap-border-color:#ffffff1f;--cap-checkbox-background:#ffffff0d;--cap-spinner-color:#f4f4f5;--cap-spinner-background-color:#ffffff26;--cap-focus-ring:#60a5fa}}
+@media(prefers-color-scheme:dark){html[data-design="instance"],html[data-design="system"]{--accent:#a9d2bf;--background:#1b2223;--text:#e7eee9;--button-text:#273634;--surface:#252f31;--border:#536361;color-scheme:dark}html[data-design="instance"] cap-widget{--cap-background:#18181b;--cap-color:#f4f4f5;--cap-border-color:#ffffff1f;--cap-checkbox-background:#ffffff0d;--cap-spinner-color:#f4f4f5;--cap-spinner-background-color:#ffffff26;--cap-focus-ring:#60a5fa}}
 .editor-grid.preview-hidden{grid-template-columns:1fr}
 .post-body .footnotes{margin-top:2rem;padding-top:1rem;border-top:1px solid rgba(128,128,128,.35);font-size:.95rem}
 .post-body .footnotes ol{padding-left:1.5rem}
