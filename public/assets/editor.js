@@ -67,6 +67,22 @@
         if (hidden) icon.setAttribute('hidden', '');
         else icon.removeAttribute('hidden');
     };
+    const toolbarMenus = editor.querySelectorAll('.editor-toolbar-tools details');
+    const closePublishMenu = () => {
+        if (!publishMenu || !publishButton) return;
+        publishMenu.hidden = true;
+        publishButton.setAttribute('aria-expanded', 'false');
+    };
+    document.addEventListener('click', (event) => {
+        for (const menu of toolbarMenus) {
+            if (menu.open && !menu.contains(event.target)) menu.open = false;
+        }
+        if (publishButton && publishMenu && !publishMenu.hidden
+            && !publishMenu.contains(event.target)
+            && !publishButton.contains(event.target)) {
+            closePublishMenu();
+        }
+    });
 
     if (toolbar && toolbarToggle) {
         const setToolbarExpanded = (expanded) => {
@@ -243,8 +259,7 @@
         });
         publishMenu.addEventListener('keydown', (event) => {
             if (event.key === 'Escape') {
-                publishMenu.hidden = true;
-                publishButton.setAttribute('aria-expanded', 'false');
+                closePublishMenu();
                 publishButton.focus();
             }
         });
