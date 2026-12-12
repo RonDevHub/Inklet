@@ -8,6 +8,8 @@
 - Editor menus close when clicking outside the open menu.
 - Cap CAPTCHA colors now follow the instance light/dark color scheme.
 - Blog design schemes now include System to follow the instance color scheme.
+- Settings sections now use shared tab navigation, and the Security link was removed from the header.
+- Administration tabs now share the Settings tab design.
 
 ### Bugfix
 - Fixed the mobile editor publish menu being clipped above the viewport.
