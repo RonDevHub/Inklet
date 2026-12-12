@@ -253,6 +253,12 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 .settings-tabs button{display:inline-flex;align-items:center;min-height:2.5rem;padding:.4rem .8rem;border:1px solid var(--border);border-radius:8px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .settings-tabs a[aria-current="page"],.settings-tabs button[aria-selected="true"]{border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent);font-weight:700;outline:none}
 .settings-tabs a:focus-visible,.settings-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.danger-button{background:#a22;color:#fff}
+.destructive-actions{margin-top:3rem;padding:1rem;border:1px solid color-mix(in srgb,#a22 45%,var(--border));border-radius:8px}
+.confirm-dialog{width:min(34rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);overflow:auto;padding:1.5rem;border:1px solid var(--border);border-radius:12px;background:var(--background);color:var(--text);box-shadow:0 16px 48px #0005}
+.confirm-dialog::backdrop{background:#0009}
+.confirm-dialog form{margin:0}
+.confirm-dialog-actions{display:flex;justify-content:flex-end;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem}
 html[data-design="instance"] cap-widget{--cap-background:#fff;--cap-color:#18181b;--cap-border-color:#18181b1f;--cap-checkbox-background:#18181b0d;--cap-spinner-color:#18181b;--cap-spinner-background-color:#18181b26;--cap-focus-ring:#3b82f6}
 @media(prefers-color-scheme:dark){html[data-design="instance"],html[data-design="system"]{--accent:#a9d2bf;--background:#1b2223;--text:#e7eee9;--button-text:#273634;--surface:#252f31;--border:#536361;color-scheme:dark}html[data-design="instance"] cap-widget{--cap-background:#18181b;--cap-color:#f4f4f5;--cap-border-color:#ffffff1f;--cap-checkbox-background:#ffffff0d;--cap-spinner-color:#f4f4f5;--cap-spinner-background-color:#ffffff26;--cap-focus-ring:#60a5fa}}
 .editor-grid.preview-hidden{grid-template-columns:1fr}
@@ -539,6 +545,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 <?= $footer_code ?? '' ?>
 <?= setting('admin_footer_code', '') ?>
 <?php if ($name === 'admin'): ?><script src="/assets/admin-tabs.js" defer></script><?php endif; ?>
+<?php if (in_array($name, ['admin', 'account'], true)): ?><script src="/assets/confirm-dialog.js" defer></script><?php endif; ?>
 <?php if ($name === 'editor'): ?><script src="/assets/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/editor.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'blog_settings'): ?><script src="/assets/blog-settings.js" defer></script><?php endif; ?>
 <?php if ($name === 'dashboard'): ?><script src="/assets/dashboard.js" defer></script><?php endif; ?>

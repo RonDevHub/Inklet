@@ -13,6 +13,9 @@ $settingsTabs = [
     'mastodon' => ['label' => 'Mastodon', 'href' => '/settings/mastodon'],
     'security' => ['label' => 'Security', 'href' => '/settings/security'],
 ];
+if ($name === 'account' && empty($blog)) {
+    unset($settingsTabs['design']);
+}
 ?>
 <nav class="admin-tabs settings-tabs" aria-label="Settings sections">
     <?php foreach ($settingsTabs as $key => $tab): ?>

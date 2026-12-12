@@ -16,6 +16,7 @@ $adminErrors = [
     'invalid_public_url' => 'The public page address must be a valid HTTPS address without a path (HTTP only for localhost).',
     'invalid_klipy_key' => 'The KLIPY API key is invalid. Check its length and remove any line breaks.',
     'invalid_csp_origins' => 'External script sources must be comma-separated HTTPS origins without paths, credentials, queries, or fragments.',
+    'delete_confirmation' => 'Type DELETE exactly to confirm permanently deleting this user and their blog.',
 ];
 $singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
@@ -233,10 +234,21 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
                 <button>Save user data</button>
             </form>
             <?php if ((int)$user['id'] !== $currentUserId): ?>
-                <form method="post" action="/admin/user/<?= (int)$user['id'] ?>" onsubmit="return confirm('Permanently delete account and blog along with posts?')">
-                    <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-                    <button name="action" value="delete">Delete account</button>
-                </form>
+                <button type="button" class="danger-button" data-confirm-open="delete-user-dialog-<?= (int)$user['id'] ?>" aria-haspopup="dialog" aria-controls="delete-user-dialog-<?= (int)$user['id'] ?>">Delete account</button>
+                <dialog class="confirm-dialog" id="delete-user-dialog-<?= (int)$user['id'] ?>" aria-labelledby="delete-user-title-<?= (int)$user['id'] ?>">
+                    <form method="post" action="/admin/user/<?= (int)$user['id'] ?>">
+                        <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+                        <input type="hidden" name="action" value="delete">
+                        <h2 id="delete-user-title-<?= (int)$user['id'] ?>">Delete this user?</h2>
+                        <p>This permanently deletes <?= \Inklet\Core\Security::e($user['username'] ?? $user['email']) ?>, their blog, all posts, and associated uploads. This cannot be undone.</p>
+                        <label for="delete-user-confirmation-<?= (int)$user['id'] ?>">Type <code>DELETE</code> to confirm</label>
+                        <input id="delete-user-confirmation-<?= (int)$user['id'] ?>" name="delete_confirmation" required pattern="DELETE" title="Type DELETE exactly" autocomplete="off">
+                        <div class="confirm-dialog-actions">
+                            <button class="danger-button">Delete user and blog</button>
+                            <button type="button" data-confirm-close>Cancel</button>
+                        </div>
+                    </form>
+                </dialog>
             <?php endif; ?>
         </details>
     <?php endforeach; ?>
