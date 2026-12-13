@@ -26,6 +26,26 @@ document.addEventListener('DOMContentLoaded', () => {
       cyberpunk: { accent: "#ff00aa", background: "#14091f", text: "#f5dfff" },
       neon: { accent: "#00ff88", background: "#111827", text: "#e5fff4" },
     };
+    const preview = document.querySelector('[data-theme-preview]');
+    const updatePreview = () => {
+        if (!preview) return;
+        const values = {};
+        ['accent', 'background', 'text'].forEach((name) => {
+            const input = document.querySelector(`[data-color="${name}"]`);
+            if (!input) return;
+            values[name] = input.value;
+            const swatch = preview.querySelector(`[data-theme-preview-swatch="${name}"]`);
+            const value = preview.querySelector(`[data-theme-preview-value="${name}"]`);
+            if (swatch) swatch.style.backgroundColor = input.value;
+            if (value) value.textContent = input.value.toUpperCase();
+        });
+        if (values.accent) preview.style.setProperty('--preview-accent', values.accent);
+        if (values.background) preview.style.setProperty('--preview-background', values.background);
+        if (values.text) preview.style.setProperty('--preview-text', values.text);
+        const selectedTheme = theme.options[theme.selectedIndex];
+        const previewName = preview.querySelector('[data-theme-preview-name]');
+        if (selectedTheme && previewName) previewName.textContent = selectedTheme.textContent.trim();
+    };
     const updateDefaults = () => {
         const defaults = colors[theme.value] || colors.paper;
         Object.entries(defaults).forEach(([name, value]) => {
@@ -33,6 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const reset = document.querySelector(`[data-reset-color="${name}"]`);
             if (input && (input.dataset.hasCustom !== '1' || reset?.checked)) input.value = value;
         });
+        updatePreview();
     };
     updateDefaults();
     theme.addEventListener('change', updateDefaults);
@@ -55,6 +76,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const reset = document.querySelector(`[data-reset-color="${input.dataset.color}"]`);
             if (reset) reset.checked = false;
+            updatePreview();
         });
     });
 });
