@@ -510,7 +510,25 @@ ob_start();
 (new BlogController())->blog('test');
 $publicBlogHtml = (string)ob_get_clean();
 check(!str_contains($publicBlogHtml, 'A title'), 'Shared drafts remain absent from public blog listings');
-check(str_contains($publicBlogHtml, 'data-design="blog"'), 'Public blog pages use the blog design');
+check(str_contains($publicBlogHtml, 'data-design="blog"')
+    && str_contains($publicBlogHtml, 'data-blog-style="paper"'),
+    'Public blog pages use the default visual design');
+$pdo->exec("UPDATE blogs SET visual_theme='notebook' WHERE id=1");
+$pdo->exec("UPDATE posts SET status='published' WHERE id=1");
+ob_start();
+(new BlogController())->blog('test');
+$notebookBlogHtml = (string)ob_get_clean();
+ob_start();
+(new BlogController())->blogPost('test', 'a-title');
+$notebookPostHtml = (string)ob_get_clean();
+check(
+    str_contains($notebookBlogHtml, 'data-blog-style="notebook"')
+        && str_contains($notebookPostHtml, 'data-blog-style="notebook"')
+        && str_contains($notebookPostHtml, 'html[data-blog-style="notebook"] main'),
+    'Selected visual styles apply to public blog and post pages'
+);
+$pdo->exec("UPDATE posts SET status='draft' WHERE id=1");
+$pdo->exec("UPDATE blogs SET visual_theme='paper' WHERE id=1");
 $originalBlogDesign = $pdo->query(
     'SELECT theme,accent_color,background_color,text_color FROM blogs WHERE id=1'
 )->fetch(PDO::FETCH_ASSOC);
@@ -867,6 +885,7 @@ $_POST = [
     'footnote_margin_notes' => '1',
     'post_word_goal' => '850',
     'theme' => 'forest',
+    'visual_theme' => 'glass',
     'accent_color' => '#315b3c',
     'accent_color_custom' => '0',
     'background_color' => '#f0f3ec',
@@ -881,6 +900,10 @@ ob_end_clean();
 check(
     $pdo->query('SELECT theme FROM blogs WHERE id=1')->fetchColumn() === 'forest',
     'Blog design settings persist a valid theme'
+);
+check(
+    $pdo->query('SELECT visual_theme FROM blogs WHERE id=1')->fetchColumn() === 'glass',
+    'Blog design settings persist the selected visual style separately from the color scheme'
 );
 check(
     $pdo->query('SELECT accent_color FROM blogs WHERE id=1')->fetchColumn() === null
@@ -944,7 +967,18 @@ check(
         && str_contains($invalidDesign, 'Please check the blog title'),
     'Blog design rejects unsupported theme values'
 );
+$_POST['theme'] = 'forest';
+$_POST['visual_theme'] = 'unsupported';
+ob_start();
+(new BlogSettingsController())->settings();
+$invalidVisualTheme = (string)ob_get_clean();
+check(
+    $pdo->query('SELECT visual_theme FROM blogs WHERE id=1')->fetchColumn() === 'glass'
+        && str_contains($invalidVisualTheme, 'Please check the blog title'),
+    'Blog design rejects unsupported visual styles without changing the saved style'
+);
 $_POST['theme'] = 'system';
+$_POST['visual_theme'] = 'paper';
 ob_start();
 (new BlogSettingsController())->settings();
 ob_end_clean();
@@ -957,6 +991,7 @@ $_POST = [
     'signature' => '',
     'show_view_count' => '1',
     'theme' => 'forest',
+    'visual_theme' => 'paper',
     'accent_color' => '#123456',
     'accent_color_custom' => '1',
     'background_color' => '#f0f3ec',
@@ -989,8 +1024,9 @@ check(substr_count($legacyColorSettings, 'custom" value="0"') >= 3,
     'Previously stored theme palette colors are not mistaken for custom overrides');
 check(
     str_contains($legacyColorSettings, 'data-design="instance"')
+        && !str_contains($legacyColorSettings, 'data-blog-style=')
         && str_contains($legacyColorSettings, ':root{--accent:#315f56;--background:#faf9f6;--text:#252525;'),
-    'Blog settings pages retain the instance design rather than blog colors'
+    'Blog settings pages retain the instance design without applying a public blog style'
 );
 $pdo->exec("UPDATE blogs SET theme='forest',accent_color=NULL,background_color=NULL,text_color=NULL WHERE id=1");
 $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -1145,8 +1181,15 @@ check($generalSavePosition !== false && $registrationPanelPosition !== false
     && $registrationSavePosition < $designPanelPosition,
     'General and registration admin tabs each render a save button');
 check(str_contains($adminHtml, 'class="admin-tabs settings-tabs"')
-    && str_contains($adminHtml, '.settings-tabs button[aria-selected="true"]'),
-    'Administration tabs use the Settings tab design');
+    && str_contains($adminHtml, '.settings-tabs button[aria-selected="true"]')
+    && str_contains($adminHtml, 'class="admin-tab-panel settings-panel"')
+    && str_contains($adminHtml, '<h3>Account access and limits</h3>')
+    && str_contains($adminHtml, 'class="toggle-switch"')
+    && str_contains($adminHtml, 'input[type=file]::file-selector-button')
+    && str_contains($adminHtml, 'name="remove_site_logo"')
+    && str_contains($adminHtml, 'class="settings-image-delete-badge"')
+    && !str_contains($adminHtml, 'Remove existing image'),
+    'Administration settings use toggles, styled uploads, and image delete badges');
 
 set_setting('mode', 'single');
 set_setting('registration_enabled', '1');
@@ -1189,7 +1232,10 @@ ob_start();
     'cap_widget_script_url' => 'https://cap.example.test/assets/widget.js',
 ]]);
 $loginHtml = (string)ob_get_clean();
-check(!str_contains($loginHtml, 'href="/register"'), 'Registration link is hidden when registration is disabled');
+check(!str_contains($loginHtml, 'href="/register"')
+    && str_contains($loginHtml, 'name="remember_me"')
+    && str_contains($loginHtml, 'class="toggle-switch"'),
+    'Login keeps registration hidden and renders the remember-me switch');
 check(
     str_contains($loginHtml, 'html[data-design="instance"] cap-widget{--cap-background:#fff;--cap-color:#18181b;')
         && str_contains($loginHtml, 'html[data-design="instance"] cap-widget{--cap-background:#18181b;--cap-color:#f4f4f5;'),
@@ -1223,8 +1269,69 @@ $accountSettingsHtml = (string)ob_get_clean();
 $settingsHeaderEnd = strpos($accountSettingsHtml, '</header>');
 $settingsHeader = $settingsHeaderEnd === false ? $accountSettingsHtml : substr($accountSettingsHtml, 0, $settingsHeaderEnd);
 check(str_contains($accountSettingsHtml, 'aria-label="Settings sections"')
-    && !str_contains($settingsHeader, '<a href="/settings/security">Security</a>'),
-    'Settings sections are tabbed and Security is removed from the header');
+    && !str_contains($settingsHeader, '<a href="/settings/security">Security</a>')
+    && str_contains($accountSettingsHtml, 'class="settings-card"')
+    && str_contains($accountSettingsHtml, 'class="settings-field-grid"')
+    && str_contains($accountSettingsHtml, 'aria-labelledby="settings-danger-heading"'),
+    'Account settings use cards, tab navigation, and a distinct danger zone');
+$renderSettingsPage = static function (string $page, array $data): string {
+    ob_start();
+    \Inklet\Core\View::render($page, $data);
+    return (string)ob_get_clean();
+};
+$blogDesignHtml = $renderSettingsPage('blog_settings', [
+    'blog' => [
+        'title' => 'Test blog',
+        'slug' => 'test-blog',
+        'description' => '',
+        'theme' => 'paper',
+        'visual_theme' => 'linen',
+        'accent_color' => '',
+        'background_color' => '',
+        'text_color' => '',
+    ],
+    'visualThemes' => [
+        'paper' => 'Paper - subtle grain',
+        'notebook' => 'Notebook - ruled lines',
+        'glass' => 'Glass - frosted surfaces',
+        'editorial' => 'Editorial - classic reading',
+        'linen' => 'Linen - soft texture',
+        'focus' => 'Focus - quiet reading',
+    ],
+    'images' => ['logo' => ['filename' => str_repeat('a', 64) . '.webp']],
+]);
+check(str_contains($blogDesignHtml, 'class="settings-card"')
+    && str_contains($blogDesignHtml, '<h2>Colors and theme</h2>')
+    && str_contains($blogDesignHtml, 'data-theme-preview')
+    && str_contains($blogDesignHtml, 'class="blog-color-picker"')
+    && str_contains($blogDesignHtml, 'name="visual_theme"')
+    && str_contains($blogDesignHtml, 'value="linen" selected')
+    && !str_contains($blogDesignHtml, 'Reset accent color to default')
+    && str_contains($blogDesignHtml, 'Save blog settings')
+    && str_contains($blogDesignHtml, 'class="toggle-switch"')
+    && str_contains($blogDesignHtml, 'name="remove_logo"')
+    && str_contains($blogDesignHtml, 'class="settings-image-delete-badge"')
+    && !str_contains($blogDesignHtml, 'Remove existing image'),
+    'Blog design settings render cards, toggles, and image delete badges');
+$mastodonSettingsHtml = $renderSettingsPage('mastodon_settings', [
+    'accountCount' => 0,
+    'accountLimit' => 3,
+    'accounts' => [],
+    'outbox' => [],
+]);
+check(str_contains($mastodonSettingsHtml, 'class="settings-card"')
+    && str_contains($mastodonSettingsHtml, 'class="settings-list"')
+    && str_contains($mastodonSettingsHtml, 'class="toggle-switch"')
+    && str_contains($mastodonSettingsHtml, 'Connect with Mastodon (OAuth)'),
+    'Mastodon settings render cards and auto-publish toggles');
+$loginSecurityHtml = $renderSettingsPage('security', [
+    'enabled' => false,
+    'pendingSecret' => null,
+    'recoveryCodes' => [],
+]);
+check(str_contains($loginSecurityHtml, 'class="settings-card"')
+    && str_contains($loginSecurityHtml, 'Enable two-factor authentication'),
+    'Login security renders the two-factor setup in a settings card');
 for ($i = 1; $i <= 21; $i++) {
     $pdo->prepare("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,?,?,?,'draft',?,?)")
         ->execute(['Pagination ' . $i, 'pagination-' . $i, 'Body', $i + 10, $i + 10]);
