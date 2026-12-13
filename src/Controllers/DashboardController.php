@@ -259,13 +259,17 @@ final class DashboardController {
         if($_SERVER['REQUEST_METHOD']==='POST'){
             Security::verifyCsrf();
             $titleInput=$_POST['title']??'';$bodyInput=$_POST['body_markdown']??'';$excerptInput=$_POST['excerpt']??'';$tagInput=$_POST['tags']??'';
-            $title=is_string($titleInput)?trim($titleInput):'';
-            $body=MediaUploads::removePendingMarkers(is_string($bodyInput)?$bodyInput:'');
+            $title=is_string($titleInput)?str_replace("\u{2013}", '-', trim($titleInput)):'';
+            $body=str_replace(
+                "\u{2013}",
+                '-',
+                MediaUploads::removePendingMarkers(is_string($bodyInput)?$bodyInput:'')
+            );
             $automaticTitle = $title === '';
             if ($automaticTitle) {
                 $title = Markdown::title($body) ?: 'Ohne Titel';
             }
-            $excerpt=is_string($excerptInput)?trim($excerptInput):'';
+            $excerpt=is_string($excerptInput)?str_replace("\u{2013}", '-', trim($excerptInput)):'';
             $manualTags=is_string($tagInput)?array_values(array_unique(array_filter(array_map('trim',explode(',',$tagInput))))):[];
             $tags=array_values(array_unique(array_merge($manualTags, Markdown::hashtags($body))));
             $action = $_POST['action'] ?? $_POST['status'] ?? 'draft';

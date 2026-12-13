@@ -11,6 +11,14 @@ use RuntimeException;
 
 final class BlogSettingsController {
     private const THEMES = ['system', 'paper', 'midnight', 'forest', 'rose', 'ocean', 'arctic', 'nord', 'sunset', 'volcano', 'lavender', 'dracula', 'emerald', 'matrix', 'gold', 'parchment', 'carbon', 'graphite', 'gruvbox', 'monokai', 'tokyonight', 'cyberpunk', 'neon'];
+    private const VISUAL_THEMES = [
+        'paper' => 'Paper - subtle grain',
+        'notebook' => 'Notebook - ruled lines',
+        'glass' => 'Glass - frosted surfaces',
+        'editorial' => 'Editorial - classic reading',
+        'linen' => 'Linen - soft texture',
+        'focus' => 'Focus - quiet reading',
+    ];
 
     public function settings(): void {
         $userId = $this->userId();
@@ -47,23 +55,26 @@ final class BlogSettingsController {
                 ? 0
                 : filter_var($wordGoalInput, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100000]]);
             $theme = $this->postString('theme', 'paper');
+            $visualTheme = $this->postString('visual_theme', (string)($blog['visual_theme'] ?? 'paper'));
             $accent = $this->optionalColor('accent_color');
             $background = $this->optionalColor('background_color');
             $text = $this->optionalColor('text_color');
             if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000 || mb_strlen($signature) > 2000
                 || !in_array($theme, self::THEMES, true)
+                || !array_key_exists($visualTheme, self::VISUAL_THEMES)
                 || $validatedWordGoal === false
                 || $accent === false || $background === false || $text === false) {
                 $error = 'Please check the blog title, description, design, and colors.';
             } else {
                 $postWordGoal = (int)$validatedWordGoal;
                 $update = $pdo->prepare(
-                    'UPDATE blogs SET title=?,description=?,theme=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
+                    'UPDATE blogs SET title=?,description=?,theme=?,visual_theme=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
                 );
                 $update->execute([
                     $title,
                     $description,
                     $theme,
+                    $visualTheme,
                     $accent,
                     $background,
                     $text,
@@ -97,6 +108,7 @@ final class BlogSettingsController {
                     'title' => $title,
                     'description' => $description,
                     'theme' => $theme,
+                    'visual_theme' => $visualTheme,
                     'accent_color' => $accent,
                     'background_color' => $background,
                     'text_color' => $text,
@@ -130,6 +142,7 @@ final class BlogSettingsController {
             'error' => $error,
             'saved' => ($_GET['saved'] ?? '') === '1',
             'themes' => self::THEMES,
+            'visualThemes' => self::VISUAL_THEMES,
         ]);
     }
 
