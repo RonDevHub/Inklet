@@ -625,7 +625,11 @@ final class Markdown {
     }
 
     public static function wordCount(string $source): int {
-        $text = html_entity_decode(strip_tags(self::render($source)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return self::wordCountFromHtml(self::render($source));
+    }
+
+    public static function wordCountFromHtml(string $html): int {
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         preg_match_all('/[\p{L}\p{N}]+(?:[\'’][\p{L}\p{N}]+)*/u', $text, $matches);
         return count($matches[0]);
     }
