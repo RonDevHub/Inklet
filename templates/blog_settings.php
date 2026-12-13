@@ -43,20 +43,37 @@ foreach ($themeDefaultColors as $field => $themeValues) {
 <?php require __DIR__ . '/settings_tabs.php'; ?>
 <?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (!empty($saved)): ?><p>The blog settings have been saved.</p><?php endif; ?>
-<form method="post" action="/settings/blog" enctype="multipart/form-data">
+<form method="post" action="/settings/blog" enctype="multipart/form-data" class="settings-form">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-    <label for="blog_title">Blog title</label>
-    <input id="blog_title" name="title" maxlength="190" required value="<?= \Inklet\Core\Security::e($blog['title']) ?>">
-    <label for="blog_description">Description</label>
-    <textarea id="blog_description" name="description" maxlength="1000"><?= \Inklet\Core\Security::e($blog['description'] ?? '') ?></textarea>
-    <small>Use **bold**, *italic*, ++underline++, and ~~strikethrough~~. Add Mastodon handles as @name@instance and Bluesky handles as @handle.bsky.social. Link a published post with [post=slug].</small><br>
-    <label for="blog_signature">Blog signature under each post (max. 2000 characters)</label>
-    <textarea id="blog_signature" name="signature" maxlength="2000"><?= \Inklet\Core\Security::e($blogSignature ?? '') ?></textarea>
-    <label><input style="width:auto" type="checkbox" name="show_view_count" value="1" <?= !empty($showViewCount) ? 'checked' : '' ?>> Show post view counts publicly</label>
-    <label><input style="width:auto" type="checkbox" name="footnote_margin_notes" value="1" <?= !empty($footnoteMarginNotes) ? 'checked' : '' ?>> Show Markdown footnotes as side notes on wide screens</label>
+    <section class="settings-card">
+        <div class="settings-card__heading">
+            <h2>Blog details</h2>
+            <p>Set the name, description, and signature readers see on your blog.</p>
+        </div>
+        <label for="blog_title">Blog title</label>
+        <input id="blog_title" name="title" maxlength="190" required value="<?= \Inklet\Core\Security::e($blog['title']) ?>">
+        <label for="blog_description">Description</label>
+        <textarea id="blog_description" name="description" maxlength="1000"><?= \Inklet\Core\Security::e($blog['description'] ?? '') ?></textarea>
+        <small>Use **bold**, *italic*, ++underline++, and ~~strikethrough~~. Add Mastodon handles as @name@instance and Bluesky handles as @handle.bsky.social. Link a published post with [post=slug].</small><br>
+        <label for="blog_signature">Blog signature under each post (max. 2000 characters)</label>
+        <textarea id="blog_signature" name="signature" maxlength="2000"><?= \Inklet\Core\Security::e($blogSignature ?? '') ?></textarea>
+    </section>
+    <section class="settings-card">
+        <div class="settings-card__heading">
+            <h2>Reading and editor</h2>
+            <p>Choose which details appear on posts and in the writing editor.</p>
+        </div>
+    <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="show_view_count" value="1" <?= !empty($showViewCount) ? 'checked' : '' ?>><span>Show post view counts publicly</span></label>
+    <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="footnote_margin_notes" value="1" <?= !empty($footnoteMarginNotes) ? 'checked' : '' ?>><span>Show Markdown footnotes as side notes on wide screens</span></label>
     <label for="post_word_goal">Word goal per post (optional)</label>
     <input id="post_word_goal" name="post_word_goal" type="number" min="0" max="100000" step="1" value="<?= (int)($postWordGoal ?? 0) ?: '' ?>">
     <small>Leave blank or set 0 to show only the current word count in the editor.</small>
+    </section>
+    <section class="settings-card">
+        <div class="settings-card__heading">
+            <h2>Colors and theme</h2>
+            <p>Choose a color scheme and a separate reading style, then adjust the accent, background, and text colors.</p>
+        </div>
     <label for="blog_theme">Color scheme</label>
     <select id="blog_theme" name="theme">
         <?php foreach (['system' => 'System', 'paper' => 'Paper', 'midnight' => 'Midnight', 'forest' => 'Forest', 'rose' => 'Rose', 'ocean' => 'Ocean', 'arctic' => 'Arctic', 'nord' => 'Nord', 'sunset' => 'Sunset', 'volcano' => 'Volcano', 'lavender' => 'Lavender', 'dracula' => 'Dracula', 'emerald' => 'Emerald', 'matrix' => 'Matrix', 'gold' => 'Gold', 'gruvbox' => 'Gruvbox', 'monokai' => 'Monokai', 'tokyonight' => 'Tokyonight', 'cyberpunk' => 'Cyberpunk', 'neon' => 'Neon', 'parchment' => 'Parchment', 'carbon' => 'Carbon'] as $theme => $label): ?>
@@ -64,33 +81,88 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <?php endforeach; ?>
     </select>
     <small>System follows the visitor's light/dark preference and uses the instance colors. Custom blog colors apply only to fixed schemes.</small>
-    <label for="accent_color">Accent color (empty = default)</label>
-    <input type="hidden" name="accent_color_custom" value="<?= $hasCustomColors['accent_color'] ? '1' : '0' ?>">
-    <input id="accent_color" name="accent_color" type="color" data-color="accent" data-has-custom="<?= $hasCustomColors['accent_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['accent_color'] ?: $defaults['accent']) ?>">
-    <label><input style="width:auto" type="checkbox" name="clear_accent_color" data-reset-color="accent" value="1"> Reset accent color to default</label>
-    <label for="background_color">Background color (empty = default)</label>
-    <input type="hidden" name="background_color_custom" value="<?= $hasCustomColors['background_color'] ? '1' : '0' ?>">
-    <input id="background_color" name="background_color" type="color" data-color="background" data-has-custom="<?= $hasCustomColors['background_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['background_color'] ?: $defaults['background']) ?>">
-    <label><input style="width:auto" type="checkbox" name="clear_background_color" data-reset-color="background" value="1"> Reset background color to default</label>
-    <label for="text_color">Text color (empty = default)</label>
-    <input type="hidden" name="text_color_custom" value="<?= $hasCustomColors['text_color'] ? '1' : '0' ?>">
-    <input id="text_color" name="text_color" type="color" data-color="text" data-has-custom="<?= $hasCustomColors['text_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['text_color'] ?: $defaults['text']) ?>">
-    <label><input style="width:auto" type="checkbox" name="clear_text_color" data-reset-color="text" value="1"> Reset text color to default</label>
+    <label for="visual_theme">Reading style</label>
+    <select id="visual_theme" name="visual_theme">
+        <?php foreach (($visualThemes ?? []) as $style => $styleLabel): ?>
+            <option value="<?= \Inklet\Core\Security::e($style) ?>" <?= ($blog['visual_theme'] ?? 'paper') === $style ? 'selected' : '' ?>><?= \Inklet\Core\Security::e($styleLabel) ?></option>
+        <?php endforeach; ?>
+    </select>
+    <small>These styles are shown on your public blog and post pages only.</small>
+    <div class="blog-color-controls">
+        <div class="blog-color-control">
+            <div class="blog-color-control__copy">
+                <label for="accent_color">Accent color</label>
+                <small>Links and highlights</small>
+            </div>
+            <input type="hidden" name="accent_color_custom" value="<?= $hasCustomColors['accent_color'] ? '1' : '0' ?>">
+            <input class="blog-color-picker" id="accent_color" name="accent_color" type="color" data-color="accent" data-has-custom="<?= $hasCustomColors['accent_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['accent_color'] ?: $defaults['accent']) ?>">
+        </div>
+        <div class="blog-color-control">
+            <div class="blog-color-control__copy">
+                <label for="background_color">Background color</label>
+                <small>Page and card surfaces</small>
+            </div>
+            <input type="hidden" name="background_color_custom" value="<?= $hasCustomColors['background_color'] ? '1' : '0' ?>">
+            <input class="blog-color-picker" id="background_color" name="background_color" type="color" data-color="background" data-has-custom="<?= $hasCustomColors['background_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['background_color'] ?: $defaults['background']) ?>">            
+        </div>
+        <div class="blog-color-control">
+            <div class="blog-color-control__copy">
+                <label for="text_color">Text color</label>
+                <small>Headings and body text</small>
+            </div>
+            <input type="hidden" name="text_color_custom" value="<?= $hasCustomColors['text_color'] ? '1' : '0' ?>">
+            <input class="blog-color-picker" id="text_color" name="text_color" type="color" data-color="text" data-has-custom="<?= $hasCustomColors['text_color'] ? '1' : '0' ?>" value="<?= \Inklet\Core\Security::e($blog['text_color'] ?: $defaults['text']) ?>">
+        </div>
+    </div>
+    <section class="blog-theme-preview" data-theme-preview aria-label="Live preview of the selected color scheme">
+        <div class="blog-theme-preview__heading">
+            <strong>Live preview</strong>
+            <span data-theme-preview-name></span>
+        </div>
+        <div class="blog-theme-preview__surface">
+            <div class="blog-theme-preview__topline"><span></span><span>your-blog.example</span></div>
+            <div class="blog-theme-preview__content">
+                <small>YOUR BLOG</small>
+                <h3>A little space for your thoughts</h3>
+                <p>See how your selected colors work together on a real page.</p>
+                <span class="blog-theme-preview__link">Read the latest post</span>
+            </div>
+        </div>
+        <div class="blog-theme-preview__swatches" aria-label="Preview color values">
+            <span><i data-theme-preview-swatch="accent"></i> Accent <code data-theme-preview-value="accent"></code></span>
+            <span><i data-theme-preview-swatch="background"></i> Background <code data-theme-preview-value="background"></code></span>
+            <span><i data-theme-preview-swatch="text"></i> Text <code data-theme-preview-value="text"></code></span>
+        </div>
+    </section>
+    </section>
+    <section class="settings-card">
+        <div class="settings-card__heading">
+            <h2>Blog images</h2>
+            <p>Upload or replace the images used by your blog and shared links.</p>
+        </div>
     <?php foreach ([
         'logo' => 'Blog-Logo',
         'cover' => 'Cover image',
         'favicon' => 'Favicon (PNG, max 512 × 512 Pixel)',
         'og_image' => 'Open graph image for split links',
     ] as $kind => $label): ?>
-        <h2><?= \Inklet\Core\Security::e($label) ?></h2>
+        <h3><?= \Inklet\Core\Security::e($label) ?></h3>
         <?php if (!empty($images[$kind])): ?>
-            <p><img src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Aktuelles <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" style="max-width:100%;max-height:12rem"></p>
+            <div class="settings-image-preview">
+                <input class="settings-image-delete-input" type="checkbox" id="remove_<?= \Inklet\Core\Security::e($kind) ?>" name="remove_<?= \Inklet\Core\Security::e($kind) ?>" value="1">
+                <img src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Aktuelles <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" style="max-width:100%;max-height:12rem">
+                <label class="settings-image-delete-badge" for="remove_<?= \Inklet\Core\Security::e($kind) ?>" title="Remove image when saving">
+                    <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M166.2-16c-13.3 0-25.3 8.3-30 20.8L120 48 24 48C10.7 48 0 58.7 0 72S10.7 96 24 96l400 0c13.3 0 24-10.7 24-24S437.3 48 424 48l-96 0-16.2-43.2C307.1-7.7 295.2-16 281.8-16L166.2-16zM32 144l0 304c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-304-48 0 0 304c0 8.8-7.2 16-16 16L96 464c-8.8 0-16-7.2-16-16l0-304-48 0zm160 72c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176zm112 0c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176z"/></svg>
+                    <span class="sr-only">Remove <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?> when saving</span>
+                </label>
+                <span class="settings-image-remove-status" aria-live="polite">Marked for removal when saving</span>
+            </div>
             <p>Image address for Markdown: <code>/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?></code></p>
         <?php endif; ?>
         <label for="<?= \Inklet\Core\Security::e($kind) ?>"><?= \Inklet\Core\Security::e($label) ?> upload (max. 5 MB)</label>
         <input id="<?= \Inklet\Core\Security::e($kind) ?>" name="<?= \Inklet\Core\Security::e($kind) ?>" type="file" accept="<?= $kind === 'favicon' ? 'image/png' : 'image/jpeg,image/png,image/webp,image/gif' ?>">
-        <?php if (!empty($images[$kind])): ?><label><input style="width:auto" type="checkbox" name="remove_<?= \Inklet\Core\Security::e($kind) ?>" value="1"> Remove existing image</label><?php endif; ?>
     <?php endforeach; ?>
-    <button>Save blog settings</button>
+    </section>
+    <div class="settings-form-actions"><button>Save blog settings</button></div>
 </form>
 <p><a href="<?= \Inklet\Core\Security::e(blog_path((string)$blog['slug'])) ?>">View blog</a></p>
