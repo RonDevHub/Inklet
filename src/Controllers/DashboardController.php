@@ -229,7 +229,7 @@ final class DashboardController {
         $blogSignature = $blogMetadataRow['signature'] ?? false;
         $postWordGoal = max(0, min(100000, (int)($blogMetadataRow['post_word_goal'] ?? 0)));
         if((int)$id>0){
-            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Nicht gefunden');}
+            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Not found');}
             $draftShareActive = $post['status'] === 'draft' && DraftSharing::hasActiveLink((int)$post['id']);
             $draftShareFlash = $_SESSION['_draft_share_flash'] ?? null;
             if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
@@ -267,7 +267,7 @@ final class DashboardController {
             );
             $automaticTitle = $title === '';
             if ($automaticTitle) {
-                $title = Markdown::title($body) ?: 'Ohne Titel';
+                $title = Markdown::title($body) ?: 'Untitled';
             }
             $excerpt=is_string($excerptInput)?str_replace("\u{2013}", '-', trim($excerptInput)):'';
             $manualTags=is_string($tagInput)?array_values(array_unique(array_filter(array_map('trim',explode(',',$tagInput))))):[];
@@ -335,7 +335,7 @@ final class DashboardController {
                     $respondAutosaveError('The excerpt, tags, or tag count exceeds the allowed limits.');
                     return;
                 }
-                $error='Der Auszug darf höchstens 1.000 Zeichen und jeder Tag höchstens 100 Zeichen lang sein; maximal zehn Tags sind erlaubt.';
+                $error='The excerpt must be no longer than 1,000 characters, each tag may contain up to 100 characters, and you may use no more than 10 tags.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
                 View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
