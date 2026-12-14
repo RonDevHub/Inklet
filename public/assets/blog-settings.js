@@ -45,6 +45,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const selectedTheme = theme.options[theme.selectedIndex];
         const previewName = preview.querySelector('[data-theme-preview-name]');
         if (selectedTheme && previewName) previewName.textContent = selectedTheme.textContent.trim();
+        document.querySelectorAll('[data-preview-font]').forEach((select) => {
+            const selectedFont = select.options[select.selectedIndex];
+            if (selectedFont) preview.style.setProperty(`--preview-${select.dataset.previewFont}-font`, selectedFont.dataset.fontStack);
+        });
     };
     const updateDefaults = () => {
         const defaults = colors[theme.value] || colors.paper;
@@ -57,6 +61,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     updateDefaults();
     theme.addEventListener('change', updateDefaults);
+    document.querySelectorAll('[data-preview-font]').forEach((select) => {
+        select.addEventListener('change', updatePreview);
+    });
     document.querySelectorAll('[data-reset-color]').forEach((reset) => {
         reset.addEventListener('change', () => {
             const input = document.querySelector(`[data-color="${reset.dataset.resetColor}"]`);
