@@ -9,7 +9,7 @@ $activeSettingsPage = match ($name) {
 };
 $settingsTabs = [
     'account' => ['label' => 'Account Settings', 'href' => '/settings'],
-    'design' => ['label' => 'Design', 'href' => '/settings/blog'],
+    'design' => ['label' => 'Blog', 'href' => '/settings/blog'],
     'mastodon' => ['label' => 'Mastodon', 'href' => '/settings/mastodon'],
     'security' => ['label' => 'Security', 'href' => '/settings/security'],
 ];

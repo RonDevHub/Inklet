@@ -72,7 +72,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
     <section class="settings-card">
         <div class="settings-card__heading">
             <h2>Colors and theme</h2>
-            <p>Choose a color scheme and a separate reading style, then adjust the accent, background, and text colors.</p>
+            <p>Choose your fonts, a color scheme, and a separate reading style, then adjust the accent, background, and text colors.</p>
         </div>
     <label for="blog_theme">Color scheme</label>
     <select id="blog_theme" name="theme">
@@ -88,6 +88,26 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <?php endforeach; ?>
     </select>
     <small>These styles are shown on your public blog and post pages only.</small>
+    <div class="blog-font-controls">
+        <?php foreach ([
+            'title' => ['Title font', 'Blog name and headings'],
+            'article' => ['Article font', 'Post text and descriptions'],
+            'code' => ['Code font', 'Inline and block code'],
+        ] as $fontRole => [$fontLabel, $fontDescription]): ?>
+            <div class="blog-font-control">
+                <div class="blog-font-control__copy">
+                    <label for="<?= \Inklet\Core\Security::e($fontRole) ?>_font"><?= \Inklet\Core\Security::e($fontLabel) ?></label>
+                    <small><?= \Inklet\Core\Security::e($fontDescription) ?></small>
+                </div>
+                <select id="<?= \Inklet\Core\Security::e($fontRole) ?>_font" name="<?= \Inklet\Core\Security::e($fontRole) ?>_font" data-preview-font="<?= \Inklet\Core\Security::e($fontRole) ?>">
+                    <?php foreach (($fontOptions[$fontRole] ?? []) as $font => $fontName): ?>
+                        <?php $fontStack = \Inklet\Services\BlogFonts::stack($font, $fontRole); ?>
+                        <option value="<?= \Inklet\Core\Security::e($font) ?>" data-font-stack="<?= \Inklet\Core\Security::e($fontStack) ?>" <?= ($blog[$fontRole . '_font'] ?? 'system') === $font ? 'selected' : '' ?>><?= \Inklet\Core\Security::e($fontName) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+        <?php endforeach; ?>
+    </div>
     <div class="blog-color-controls">
         <div class="blog-color-control">
             <div class="blog-color-control__copy">
@@ -125,6 +145,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
                 <small>YOUR BLOG</small>
                 <h3>A little space for your thoughts</h3>
                 <p>See how your selected colors work together on a real page.</p>
+                <pre><code>const idea = "hello";</code></pre>
                 <span class="blog-theme-preview__link">Read the latest post</span>
             </div>
         </div>
@@ -141,16 +162,16 @@ foreach ($themeDefaultColors as $field => $themeValues) {
             <p>Upload or replace the images used by your blog and shared links.</p>
         </div>
     <?php foreach ([
-        'logo' => 'Blog-Logo',
+        'logo' => 'Blog logo',
         'cover' => 'Cover image',
-        'favicon' => 'Favicon (PNG, max 512 × 512 Pixel)',
-        'og_image' => 'Open graph image for split links',
+        'favicon' => 'Favicon (PNG, max. 512 × 512 pixels)',
+        'og_image' => 'Open Graph image for shared links',
     ] as $kind => $label): ?>
         <h3><?= \Inklet\Core\Security::e($label) ?></h3>
         <?php if (!empty($images[$kind])): ?>
             <div class="settings-image-preview">
                 <input class="settings-image-delete-input" type="checkbox" id="remove_<?= \Inklet\Core\Security::e($kind) ?>" name="remove_<?= \Inklet\Core\Security::e($kind) ?>" value="1">
-                <img src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Aktuelles <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" style="max-width:100%;max-height:12rem">
+                <img src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Current <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" style="max-width:100%;max-height:12rem">
                 <label class="settings-image-delete-badge" for="remove_<?= \Inklet\Core\Security::e($kind) ?>" title="Remove image when saving">
                     <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M166.2-16c-13.3 0-25.3 8.3-30 20.8L120 48 24 48C10.7 48 0 58.7 0 72S10.7 96 24 96l400 0c13.3 0 24-10.7 24-24S437.3 48 424 48l-96 0-16.2-43.2C307.1-7.7 295.2-16 281.8-16L166.2-16zM32 144l0 304c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-304-48 0 0 304c0 8.8-7.2 16-16 16L96 464c-8.8 0-16-7.2-16-16l0-304-48 0zm160 72c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176zm112 0c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176z"/></svg>
                     <span class="sr-only">Remove <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?> when saving</span>
