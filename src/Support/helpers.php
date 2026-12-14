@@ -45,7 +45,7 @@ function registration_allowed(): bool {
     return setting('mode', 'single') === 'multi' && setting('registration_enabled', '0') === '1';
 }
 function slugify(string $s): string {
-    $s=iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$s)?:$s;$s=strtolower($s);$s=preg_replace('/[^a-z0-9]+/','-',$s)??'';return trim($s,'-')?:'beitrag';
+    $s=iconv('UTF-8','ASCII//TRANSLIT//IGNORE',$s)?:$s;$s=strtolower($s);$s=preg_replace('/[^a-z0-9]+/','-',$s)??'';return trim($s,'-')?:'untitled';
 }
 function unique_slug(string $s, PDO $pdo): string {
     $base=slugify($s);$slug=$base;$i=2;
