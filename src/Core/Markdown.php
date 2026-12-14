@@ -96,8 +96,8 @@ final class Markdown {
                 $fence = $match[1];
             } elseif ($fence !== null && preg_match('/^ {0,3}' . preg_quote($fence[0], '/') . '{' . strlen($fence) . ',}[ \t]*$/', $text)) {
                 $fence = null;
-            } elseif ($fence === null && preg_match('/^ {0,3}#{1,4}[ \t]+([^\r\n]+)$/u', $text, $match)) {
-                return [$match[1], $offset, strlen($line)];
+            } elseif ($fence === null && preg_match('/^ {0,3}(#{1,4})[ \t]+([^\r\n]+)$/u', $text, $match)) {
+                return [$match[2], $offset, strlen($line), strlen($match[1])];
             }
             $offset += strlen($line);
         }
@@ -109,6 +109,15 @@ final class Markdown {
         if ($match === null) return '';
         $heading = preg_replace('/[ \t]+#+[ \t]*$/', '', $match[0]);
         return mb_substr(trim(html_entity_decode(strip_tags(self::render($heading)), ENT_QUOTES | ENT_HTML5, 'UTF-8')), 0, 190);
+    }
+
+    public static function titleHeadingLevel(array $post): int {
+        $body = (string)($post['body_markdown'] ?? '');
+        $heading = self::firstHeading($body);
+        if ($heading === null || self::title($body) !== (string)($post['title'] ?? '')) {
+            return 1;
+        }
+        return $heading[3];
     }
 
     public static function postBody(array $post): string {
@@ -348,7 +357,7 @@ final class Markdown {
                         'name' => 'section',
                         'attributes' => ['class' => 'sources'],
                         'elements' => [
-                            ['name' => 'h2', 'text' => 'Quellen'],
+                            ['name' => 'h2', 'text' => 'Sources'],
                             ['name' => 'ol', 'elements' => $items],
                         ],
                     ]]);
