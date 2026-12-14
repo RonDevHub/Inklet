@@ -219,7 +219,7 @@ final class PostTransfer {
                 if ($lines === false) throw new RuntimeException('The CSV line breaks could not be processed.');
                 $title = trim(html_entity_decode(strip_tags(Markdown::render($lines[0])), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                 if ($title === '') $title = trim((string)$entry['title']);
-                if ($title === '') $title = 'Beitrag ' . $entry['id'];
+                if ($title === '') $title = 'Post ' . $entry['id'];
                 $title = mb_substr($title, 0, 190);
                 $body = $lines[1] ?? '';
                 if (trim($body) === '') $body = $originalBody;
