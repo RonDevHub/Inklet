@@ -4,7 +4,7 @@ declare(strict_types=1);
 <h1>Your dashboard</h1>
 <?php if (($_GET['mastodon_queued'] ?? '') === '1'): ?><p>The post has been placed in the Mastodon queue.</p><?php endif; ?>
 <?php if (($_GET['mastodon_existing'] ?? '') === '1'): ?><p>For all connected accounts, the post is already in progress or published. Details are available for the respective account.</p><?php endif; ?>
-<?php if (($_GET['error'] ?? '') === 'mastodon_not_ready'): ?><p class="error">Post is not published or a Mastodon compound is missing.</p><?php endif; ?>
+<?php if (($_GET['error'] ?? '') === 'mastodon_not_ready'): ?><p class="error">The post is not published, or no Mastodon accounts are connected.</p><?php endif; ?>
 <?php if (($_GET['error'] ?? '') === 'no_posts_selected'): ?><p class="error">Select at least one post to delete.</p><?php endif; ?>
 <?php if (($_GET['error'] ?? '') === 'invalid_post_selection'): ?><p class="error">The selected posts could not be verified. Please refresh the dashboard and try again.</p><?php endif; ?>
 <p>Logged in as <?= \Inklet\Core\Security::e($user['email']) ?></p>
@@ -189,7 +189,7 @@ declare(strict_types=1);
         <?php if ($filter !== 'all'): $previousParams['filter'] = $filter; $nextParams['filter'] = $filter; endif; ?>
         <?php if ($searchTerm !== ''): $previousParams['q'] = $searchTerm; $nextParams['q'] = $searchTerm; endif; ?>
         <?php if ($page > 1): ?><a href="/dashboard?<?= \Inklet\Core\Security::e(http_build_query($previousParams)) ?>">← Previous page</a><?php endif; ?>
-        <span>Seite <?= $page ?> von <?= $pages ?></span>
+        <span>Page <?= $page ?> of <?= $pages ?></span>
         <?php if ($page < $pages): ?><a href="/dashboard?<?= \Inklet\Core\Security::e(http_build_query($nextParams)) ?>">Next page →</a><?php endif; ?>
     </nav>
 <?php endif; ?>

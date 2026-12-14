@@ -205,7 +205,19 @@ check(Markdown::readingTime(str_repeat('Wort ', 200)) === '≈ 1 Minute'
 check(Markdown::wordCount('Ein **Wort** und [noch eins](https://example.org)') === 5,
     'Markdown word count uses rendered article text');
 check(Markdown::title("# Ein **Titel**\n\nText") === 'Ein Titel', 'Editor title comes from the first Markdown heading');
+foreach (range(1, 4) as $headingLevel) {
+    $headingBody = str_repeat('#', $headingLevel) . " Ein Titel\n\nText";
+    check(
+        Markdown::titleHeadingLevel(['title' => 'Ein Titel', 'body_markdown' => $headingBody]) === $headingLevel,
+        'The post title preserves Markdown heading level ' . $headingLevel
+    );
+}
+check(
+    Markdown::titleHeadingLevel(['title' => 'Custom title', 'body_markdown' => '## Body heading']) === 1,
+    'A separate post title keeps the standard top heading level'
+);
 check(Markdown::title("Text ohne Überschrift") === '', 'An ordinary first line does not become a title');
+check(slugify('') === 'untitled', 'An empty title uses an English fallback slug');
 [$before, $after, $hasMore] = Markdown::splitMore("Anfang\n\n<!--more-->\n\nEnde");
 check($hasMore && str_contains($before, 'Anfang') && str_contains($after, 'Ende'), 'More marker splits the overview from the rest');
 [, , $hasMore] = Markdown::splitMore("```html\n<!--more-->\n```\n    <!--more-->");
@@ -275,7 +287,7 @@ $uncitedSources = Markdown::render(
     . '[@second]: Second source.'
 );
 check(
-    str_contains($uncitedSources, '<h2>Quellen</h2>')
+    str_contains($uncitedSources, '<h2>Sources</h2>')
         && str_contains($uncitedSources, 'id="src-first"')
         && str_contains($uncitedSources, 'id="src-second"')
         && !str_contains($uncitedSources, 'source-citation'),
@@ -467,7 +479,7 @@ check(is_array($issuedRememberToken)
 $pdo->prepare('DELETE FROM remember_tokens WHERE selector=?')->execute([$issuedRememberToken['selector']]);
 $_SESSION = [];
 $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Test','test',1)");
-$pdo->exec("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,'A title','a-title','Body','draft',1,1)");
+$pdo->exec("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,'A title','a-title','### A title\n\nBody','draft',1,1)");
 $GLOBALS['config']['url'] = 'http://localhost:8080';
 $draftShareOriginalMethod = $_SERVER['REQUEST_METHOD'] ?? null;
 $draftShareOriginalPost = $_POST;
@@ -513,7 +525,7 @@ check(!str_contains($publicBlogHtml, 'A title'), 'Shared drafts remain absent fr
 check(str_contains($publicBlogHtml, 'data-design="blog"')
     && str_contains($publicBlogHtml, 'data-blog-style="paper"'),
     'Public blog pages use the default visual design');
-$pdo->exec("UPDATE blogs SET visual_theme='notebook' WHERE id=1");
+$pdo->exec("UPDATE blogs SET visual_theme='notebook',title_font='playfair-display',article_font='inter',code_font='jetbrains-mono' WHERE id=1");
 $pdo->exec("UPDATE posts SET status='published' WHERE id=1");
 ob_start();
 (new BlogController())->blog('test');
@@ -524,11 +536,18 @@ $notebookPostHtml = (string)ob_get_clean();
 check(
     str_contains($notebookBlogHtml, 'data-blog-style="notebook"')
         && str_contains($notebookPostHtml, 'data-blog-style="notebook"')
-        && str_contains($notebookPostHtml, 'html[data-blog-style="notebook"] main'),
-    'Selected visual styles apply to public blog and post pages'
+        && str_contains($notebookPostHtml, 'html[data-blog-style="notebook"] main')
+        && str_contains($notebookPostHtml, '--blog-title-font:"Inklet Playfair Display", Georgia, serif')
+        && str_contains($notebookPostHtml, '--blog-article-font:"Inklet Inter", Arial, sans-serif')
+        && str_contains($notebookPostHtml, '--blog-code-font:"Inklet JetBrains Mono", monospace')
+        && str_contains($notebookPostHtml, '.post-body pre{font-size:.9em;line-height:1.55}')
+        && str_contains($notebookPostHtml, '.post-body code{padding:.12em .32em;border-radius:.3em;background:color-mix')
+        && str_contains($notebookPostHtml, '.post-body pre code{padding:0;border-radius:0;background:transparent;font-size:inherit}')
+        && str_contains($notebookPostHtml, '/assets/fonts/playfair-display-v40-latin-regular.woff2'),
+    'Selected visual styles and fonts apply to public blog and post pages'
 );
 $pdo->exec("UPDATE posts SET status='draft' WHERE id=1");
-$pdo->exec("UPDATE blogs SET visual_theme='paper' WHERE id=1");
+$pdo->exec("UPDATE blogs SET visual_theme='paper',title_font='system',article_font='system',code_font='system' WHERE id=1");
 $originalBlogDesign = $pdo->query(
     'SELECT theme,accent_color,background_color,text_color FROM blogs WHERE id=1'
 )->fetch(PDO::FETCH_ASSOC);
@@ -560,7 +579,7 @@ $draftPreviewHtml = (string)ob_get_clean();
 $draftShareViewsAfter = (int)$pdo->query('SELECT COUNT(*) FROM post_view_counts WHERE post_id=1')->fetchColumn();
 check(
     str_contains($draftPreviewHtml, 'Unpublished draft preview')
-        && str_contains($draftPreviewHtml, '<h1>A title</h1>')
+        && str_contains($draftPreviewHtml, '<h3>A title</h3>')
         && str_contains($draftPreviewHtml, 'name="robots" content="noindex,nofollow"')
         && !str_contains($draftPreviewHtml, 'rel="canonical"')
         && $draftShareViewsBefore === $draftShareViewsAfter,
@@ -886,6 +905,9 @@ $_POST = [
     'post_word_goal' => '850',
     'theme' => 'forest',
     'visual_theme' => 'glass',
+    'title_font' => 'playfair-display',
+    'article_font' => 'inter',
+    'code_font' => 'jetbrains-mono',
     'accent_color' => '#315b3c',
     'accent_color_custom' => '0',
     'background_color' => '#f0f3ec',
@@ -904,6 +926,12 @@ check(
 check(
     $pdo->query('SELECT visual_theme FROM blogs WHERE id=1')->fetchColumn() === 'glass',
     'Blog design settings persist the selected visual style separately from the color scheme'
+);
+check(
+    $pdo->query('SELECT title_font FROM blogs WHERE id=1')->fetchColumn() === 'playfair-display'
+        && $pdo->query('SELECT article_font FROM blogs WHERE id=1')->fetchColumn() === 'inter'
+        && $pdo->query('SELECT code_font FROM blogs WHERE id=1')->fetchColumn() === 'jetbrains-mono',
+    'Blog design settings persist the selected title, article, and code fonts'
 );
 check(
     $pdo->query('SELECT accent_color FROM blogs WHERE id=1')->fetchColumn() === null
@@ -977,6 +1005,17 @@ check(
         && str_contains($invalidVisualTheme, 'Please check the blog title'),
     'Blog design rejects unsupported visual styles without changing the saved style'
 );
+$_POST['visual_theme'] = 'glass';
+$_POST['code_font'] = 'inter';
+ob_start();
+(new BlogSettingsController())->settings();
+$invalidFontSettings = (string)ob_get_clean();
+check(
+    $pdo->query('SELECT code_font FROM blogs WHERE id=1')->fetchColumn() === 'jetbrains-mono'
+        && str_contains($invalidFontSettings, 'Please check the blog title'),
+    'Blog design rejects a font that is not supported for code'
+);
+$_POST['code_font'] = 'jetbrains-mono';
 $_POST['theme'] = 'system';
 $_POST['visual_theme'] = 'paper';
 ob_start();
@@ -1286,6 +1325,9 @@ $blogDesignHtml = $renderSettingsPage('blog_settings', [
         'description' => '',
         'theme' => 'paper',
         'visual_theme' => 'linen',
+        'title_font' => 'playfair-display',
+        'article_font' => 'inter',
+        'code_font' => 'jetbrains-mono',
         'accent_color' => '',
         'background_color' => '',
         'text_color' => '',
@@ -1298,14 +1340,26 @@ $blogDesignHtml = $renderSettingsPage('blog_settings', [
         'linen' => 'Linen - soft texture',
         'focus' => 'Focus - quiet reading',
     ],
+    'fontOptions' => [
+        'title' => \Inklet\Services\BlogFonts::options('title'),
+        'article' => \Inklet\Services\BlogFonts::options('article'),
+        'code' => \Inklet\Services\BlogFonts::options('code'),
+    ],
     'images' => ['logo' => ['filename' => str_repeat('a', 64) . '.webp']],
 ]);
 check(str_contains($blogDesignHtml, 'class="settings-card"')
     && str_contains($blogDesignHtml, '<h2>Colors and theme</h2>')
     && str_contains($blogDesignHtml, 'data-theme-preview')
+    && str_contains($blogDesignHtml, 'class="blog-font-controls"')
+    && str_contains($blogDesignHtml, 'background:color-mix(in srgb,var(--preview-text,#252525) 8%,var(--preview-background,#faf9f6))')
     && str_contains($blogDesignHtml, 'class="blog-color-picker"')
     && str_contains($blogDesignHtml, 'name="visual_theme"')
     && str_contains($blogDesignHtml, 'value="linen" selected')
+    && str_contains($blogDesignHtml, 'name="title_font"')
+    && str_contains($blogDesignHtml, 'value="playfair-display" data-font-stack="&quot;Inklet Playfair Display&quot;, Georgia, serif" selected')
+    && str_contains($blogDesignHtml, 'name="article_font"')
+    && str_contains($blogDesignHtml, 'name="code_font"')
+    && str_contains($blogDesignHtml, 'data-font-stack="&quot;Inklet JetBrains Mono&quot;, monospace" selected')
     && !str_contains($blogDesignHtml, 'Reset accent color to default')
     && str_contains($blogDesignHtml, 'Save blog settings')
     && str_contains($blogDesignHtml, 'class="toggle-switch"')
@@ -1401,7 +1455,7 @@ $_GET = [];
 ob_start();
 (new BlogController())->blog('test');
 $emptyBlog = (string)ob_get_clean();
-check(!str_contains($emptyBlog, 'aria-label="Beitragsseiten"') && !str_contains($emptyBlog, 'A title</a>'),
+check(!str_contains($emptyBlog, 'aria-label="Blog pages"') && !str_contains($emptyBlog, 'A title</a>'),
     'Empty blog hides pagination and unpublished posts');
 $insertBlogPost = $pdo->prepare(
     "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
@@ -1730,8 +1784,8 @@ ob_start();
 (new AdminController())->index();
 $cronAdminHtml = (string)ob_get_clean();
 check(str_contains($cronAdminHtml, '/cron/' . $cronToken)
-    && substr_count($cronAdminHtml, 'Successful; Mastodon posts sent:') === 4
-    && str_contains($cronAdminHtml, 'Fehlgeschlagen; Details im Serverlog'),
+    && substr_count($cronAdminHtml, 'Success: Mastodon posts sent:') === 4
+    && str_contains($cronAdminHtml, 'Failed: see the server log for details.'),
     'Admin general settings display the cron URL and the last five results');
 $adminController = new AdminController();
 $_SERVER['REQUEST_METHOD'] = 'GET';
@@ -2622,9 +2676,9 @@ $_POST = [
     'editor_token' => str_repeat('e', 64),
     'editor_media_ids' => '',
     'editor_media_data' => '[]',
-    'title' => 'Draft – title',
-    'body_markdown' => 'Draft – body',
-    'excerpt' => 'Draft – excerpt',
+    'title' => "Draft \u{2013} title",
+    'body_markdown' => "Draft \u{2013} body",
+    'excerpt' => "Draft \u{2013} excerpt",
     'tags' => '',
     'action' => 'draft',
 ];
@@ -2638,9 +2692,9 @@ $_POST = [
     'editor_token' => str_repeat('e', 64),
     'editor_media_ids' => '',
     'editor_media_data' => '[]',
-    'title' => 'Published – title',
-    'body_markdown' => 'Published – body',
-    'excerpt' => 'Published – excerpt',
+    'title' => "Published \u{2013} title",
+    'body_markdown' => "Published \u{2013} body",
+    'excerpt' => "Published \u{2013} excerpt",
     'tags' => '',
     'action' => 'published',
 ];

@@ -381,7 +381,7 @@ final class AuthController {
         $token = $this->postString('token', $this->queryString('token'));
         $validToken = preg_match('/^[a-f0-9]{64}$/', $token) === 1;
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            $this->renderReset($validToken ? $token : null, $validToken ? null : 'Der Link ist ungültig oder abgelaufen.');
+            $this->renderReset($validToken ? $token : null, $validToken ? null : 'This link is invalid or has expired.');
             return;
         }
         Security::verifyCsrf();

@@ -73,13 +73,13 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <h3>External Cronjob</h3>
         <label for="cron_url">Secret cron link</label>
         <input id="cron_url" type="text" readonly value="<?= \Inklet\Core\Security::e($cronUrl) ?>">
-        <small>This link triggers maintenance. Treat like a password and only share it over HTTPS with trusted cronjob providers.</small>
-        <h4>Last five views (UTC)</h4>
+        <small>This link triggers maintenance. Treat it like a password and share it only with trusted cron providers over HTTPS.</small>
+        <h4>Last five runs (UTC)</h4>
         <?php if ($cronCalls === []): ?><p>No views yet.</p><?php else: ?>
             <ul>
                 <?php foreach ($cronCalls as $call): ?>
                     <li><?= \Inklet\Core\Security::e(gmdate('d.m.Y H:i:s', (int)$call['called_at'])) ?> -
-                        <?= $call['status'] === 'success' ? 'Successful; Mastodon posts sent: ' . (int)$call['mastodon_sent'] : 'Fehlgeschlagen; Details im Serverlog' ?></li>
+                        <?= $call['status'] === 'success' ? 'Success: Mastodon posts sent: ' . (int)$call['mastodon_sent'] : 'Failed: see the server log for details.' ?></li>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>

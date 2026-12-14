@@ -7,7 +7,7 @@ declare(strict_types=1);
 <p class="settings-intro">Connect Mastodon accounts to publish your posts. OAuth requires a valid public HTTPS site URL.</p>
 <?php if (!empty($saved)): ?><p>The Mastodon settings have been saved.</p><?php endif; ?>
 <?php if (!empty($disconnected)): ?><p>The account has been disconnected.</p><?php endif; ?>
-<?php if (!empty($message)): ?><p class="<?= str_starts_with($message, 'Connection successful:') || str_starts_with($message, 'Mastodon-Account @') ? '' : 'error' ?>"><?= \Inklet\Core\Security::e($message) ?></p><?php endif; ?>
+<?php if (!empty($message)): ?><p class="<?= str_starts_with($message, 'Connection successful:') || str_starts_with($message, 'Mastodon account @') ? '' : 'error' ?>"><?= \Inklet\Core\Security::e($message) ?></p><?php endif; ?>
 
 <section class="settings-card">
     <div class="settings-card__heading">
@@ -16,7 +16,7 @@ declare(strict_types=1);
     </div>
     <form method="post" action="/settings/mastodon/oauth/start">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-        <label for="oauth_instance">Mastodon-Instanz (HTTPS)</label>
+        <label for="oauth_instance">Mastodon instance (HTTPS)</label>
         <input id="oauth_instance" name="instance_url" type="url" required placeholder="https://mastodon.social" value="<?= \Inklet\Core\Security::e($instanceInput ?? '') ?>">
         <button>Start OAuth authorization</button>
     </form>
@@ -26,13 +26,13 @@ declare(strict_types=1);
     <summary>Manually add personal access tokens</summary>
     <form method="post" action="/settings/mastodon">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-        <label for="manual_instance">Mastodon-Instanz (HTTPS)</label>
+        <label for="manual_instance">Mastodon instance (HTTPS)</label>
         <input id="manual_instance" name="instance_url" type="url" required placeholder="https://mastodon.social" value="<?= \Inklet\Core\Security::e($instanceInput ?? '') ?>">
         <label for="manual_token">Personal access token</label>
         <input id="manual_token" name="access_token" type="password" autocomplete="new-password" required>
         <label for="manual_template">Post text template</label>
         <textarea id="manual_template" name="status_template" maxlength="1000" style="min-height:8rem"><?= \Inklet\Core\Security::e($templateInput ?? '{title} {url}') ?></textarea>
-        <small>Placeholder: <code>{title}</code> und <code>{url}</code>.</small>
+        <small>Available placeholders: <code>{title}</code> and <code>{url}</code>.</small>
         <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="auto_publish" value="1"><span>Automatically send newly published posts</span></label>
         <button>Check tokens and add account</button>
     </form>
@@ -49,7 +49,7 @@ declare(strict_types=1);
             <input type="hidden" name="action" value="update">
             <label for="template_<?= (int)$account['id'] ?>">Post text template</label>
             <textarea id="template_<?= (int)$account['id'] ?>" name="status_template" maxlength="1000" style="min-height:8rem"><?= \Inklet\Core\Security::e($account['status_template']) ?></textarea>
-            <small>Placeholder: <code>{title}</code> und <code>{url}</code>.</small>
+            <small>Available placeholders: <code>{title}</code> and <code>{url}</code>.</small>
             <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="auto_publish" value="1" <?= !empty($account['auto_publish']) ? 'checked' : '' ?>><span>Automatically send newly published posts</span></label>
             <button>Save settings</button>
         </form>
