@@ -22,8 +22,12 @@ ob_start();
 foreach (range(1, 4) as $level) {
     $body = str_repeat('#', $level) . " Ein **Titel**\n\nText";
     expect(Markdown::title($body) === 'Ein Titel', "Heading level $level produces the title");
+    expect(Markdown::titleHeadingLevel(['title' => 'Ein Titel', 'body_markdown' => $body]) === $level,
+        "Heading level $level is preserved for the post title");
     expect(!str_contains(Markdown::postBody(['title' => 'Ein Titel', 'body_markdown' => $body]), 'Titel'), "Heading level $level is not duplicated in the post");
 }
+expect(Markdown::titleHeadingLevel(['title' => 'Custom title', 'body_markdown' => '## Body heading']) === 1,
+    'A separate post title keeps the standard top heading level');
 expect(Markdown::title("Einleitung\n\n```text\n# Kein Titel\n```\n\n### Erster Titel\n\n# Zweiter Titel") === 'Erster Titel', 'The first real heading wins, including after introductory text');
 expect(Markdown::title("##### Nicht unterstützt") === '', 'Heading levels above four do not become titles');
 foreach (['<!--more-->Ende', 'Anfang<!--more-->Ende', "Anfang\n<!--more-->Ende", "- Listentext<!--more-->Ende", "- Punkt\n\n    Fortsetzung<!--more-->Ende", "Text\n    Fortsetzung<!--more-->Ende"] as $source) {
@@ -66,7 +70,7 @@ $post = $pdo->query('SELECT * FROM posts WHERE id=1')->fetch(PDO::FETCH_ASSOC);
 expect($post['title'] === 'Neuer Titel' && $post['slug'] === 'erster-titel', 'Editing the heading updates the title without changing the address');
 $_POST['body_markdown'] = 'Ein Text ohne Überschrift';
 $controller->edit('1');
-expect($pdo->query('SELECT title FROM posts WHERE id=1')->fetchColumn() === 'Ohne Titel', 'A post without a heading can be saved');
+expect($pdo->query('SELECT title FROM posts WHERE id=1')->fetchColumn() === 'Untitled', 'A post without a heading can be saved');
 $pdo->exec("INSERT INTO posts(blog_id,title,slug,excerpt,body_markdown,status,created_at,updated_at) VALUES(1,'Alter Titel','alter-titel','Alter Auszug','# Andere Überschrift','draft',1,1)");
 $_SERVER['REQUEST_METHOD'] = 'GET';
 ob_start();
@@ -116,7 +120,11 @@ expect(str_contains($blogHtml, 'Anfang') && !str_contains($blogHtml, 'Ende') && 
 ob_start();
 (new BlogController())->blogPost('blog', 'erster-titel');
 $postHtml = (string)ob_get_clean();
-expect(str_contains($postHtml, 'Anfang') && str_contains($postHtml, 'Ende') && !str_contains($postHtml, '&lt;!--more--&gt;'), 'Full post includes both parts without displaying the marker');
+expect(str_contains($postHtml, '<h2>Neuer Titel</h2>')
+    && !str_contains($postHtml, '<h1>Neuer Titel</h1>')
+    && str_contains($postHtml, 'Anfang') && str_contains($postHtml, 'Ende')
+    && !str_contains($postHtml, '&lt;!--more--&gt;'),
+    'Full post preserves the first heading level and includes both parts without displaying the marker');
 ob_start();
 (new BlogController())->atom();
 $atom = (string)ob_get_clean();
