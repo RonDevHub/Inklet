@@ -149,7 +149,17 @@ final class Markdown {
         return [self::render(self::postBody($post)), false];
     }
 
-    public static function render(string $source, bool $breaksEnabled = false, bool $marginNotesEnabled = false): string {
+    public static function renderSignature(string $source): string {
+        return self::render($source, true, false, ['div'], true);
+    }
+
+    public static function render(
+        string $source,
+        bool $breaksEnabled = false,
+        bool $marginNotesEnabled = false,
+        array $additionalAllowedTags = [],
+        bool $allowCustomClasses = false
+    ): string {
         [$before, $after, $hasMore] = self::splitMore($source);
         if ($hasMore) $source = $before . $after;
         if (class_exists(\Parsedown::class)) {
@@ -504,7 +514,11 @@ final class Markdown {
             $escaped = htmlspecialchars($source, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $html = '<p>' . nl2br($escaped) . '</p>';
         }
-        return self::sanitize($html);
+        return self::sanitize(
+            $html,
+            array_values(array_unique(array_merge(self::ALLOWED_TAGS, $additionalAllowedTags))),
+            $allowCustomClasses
+        );
     }
 
     public static function hashtags(string $source): array {
@@ -669,7 +683,11 @@ final class Markdown {
         return self::sanitize($html, ['del', 'em', 'ins', 's', 'strong']);
     }
 
-    private static function sanitize(string $html, ?array $allowedTags = null): string {
+    private static function sanitize(
+        string $html,
+        ?array $allowedTags = null,
+        bool $allowCustomClasses = false
+    ): string {
         $allowedTags ??= self::ALLOWED_TAGS;
         if (!class_exists(DOMDocument::class)) {
             throw new RuntimeException('Secure Markdown output requires the PHP DOM extension.');
@@ -689,7 +707,7 @@ final class Markdown {
             if (!$root instanceof DOMElement) {
                 throw new RuntimeException('Markdown could not be processed securely.');
             }
-            self::sanitizeChildren($root, $allowedTags);
+            self::sanitizeChildren($root, $allowedTags, $allowCustomClasses);
             $output = '';
             foreach ($root->childNodes as $child) {
                 $serialized = $document->saveHTML($child);
@@ -704,7 +722,11 @@ final class Markdown {
         }
     }
 
-    private static function sanitizeChildren(DOMNode $parent, array $allowedTags): void {
+    private static function sanitizeChildren(
+        DOMNode $parent,
+        array $allowedTags,
+        bool $allowCustomClasses = false
+    ): void {
         foreach (iterator_to_array($parent->childNodes) as $child) {
             if (!$child instanceof DOMElement) {
                 if ($child->nodeType !== XML_TEXT_NODE) {
@@ -718,7 +740,7 @@ final class Markdown {
                     $parent->removeChild($child);
                     continue;
                 }
-                self::sanitizeChildren($child, $allowedTags);
+                self::sanitizeChildren($child, $allowedTags, $allowCustomClasses);
                 while ($child->firstChild !== null) {
                     $parent->insertBefore($child->firstChild, $child);
                 }
@@ -728,8 +750,8 @@ final class Markdown {
             if ($tag === 'li') {
                 self::convertTaskListItem($child);
             }
-            self::sanitizeAttributes($child, $tag);
-            self::sanitizeChildren($child, $allowedTags);
+            self::sanitizeAttributes($child, $tag, $allowCustomClasses);
+            self::sanitizeChildren($child, $allowedTags, $allowCustomClasses);
         }
     }
 
@@ -785,7 +807,11 @@ final class Markdown {
         $item->setAttribute('class', trim($item->getAttribute('class') . ' task-list-item'));
     }
 
-    private static function sanitizeAttributes(DOMElement $element, string $tag): void {
+    private static function sanitizeAttributes(
+        DOMElement $element,
+        string $tag,
+        bool $allowCustomClasses = false
+    ): void {
         $allowed = match ($tag) {
             'a' => ['href', 'title', 'class'],
             'audio' => ['controls', 'src'],
@@ -795,6 +821,9 @@ final class Markdown {
             'section' => ['class'],
             default => [],
         };
+        if ($allowCustomClasses && !in_array('class', $allowed, true)) {
+            $allowed[] = 'class';
+        }
         foreach (iterator_to_array($element->attributes) as $attribute) {
             $name = strtolower($attribute->name);
             if (!in_array($name, $allowed, true)) {
@@ -809,7 +838,14 @@ final class Markdown {
                 'task-list-checkbox', 'task-list-item',
             ];
             $classes = preg_split('/\s+/', trim($element->getAttribute('class')));
-            $classes = array_values(array_intersect($classes, $allowedClasses));
+            if ($allowCustomClasses) {
+                $classes = array_values(array_filter(
+                    $classes,
+                    static fn(string $class): bool => preg_match('/^-?[_a-zA-Z][-_a-zA-Z0-9]{0,63}$/D', $class) === 1
+                ));
+            } else {
+                $classes = array_values(array_intersect($classes, $allowedClasses));
+            }
             if ($classes === []) {
                 $element->removeAttribute('class');
             } else {
