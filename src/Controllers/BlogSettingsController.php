@@ -6,6 +6,8 @@ use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\BlogCustomCss;
+use Inklet\Services\BlogContext;
+use Inklet\Services\ErrorPages;
 use Inklet\Services\BlogFonts;
 use Inklet\Services\MediaUploads;
 use PDO;
@@ -25,12 +27,24 @@ final class BlogSettingsController {
     public function settings(): void {
         $userId = $this->userId();
         $pdo = Database::connection();
-        $query = $pdo->prepare('SELECT * FROM blogs WHERE user_id=?');
-        $query->execute([$userId]);
-        $blog = $query->fetch();
+        $requestedBlogId = filter_var(
+            $_GET['blog_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        if ($requestedBlogId !== false && $requestedBlogId !== null) {
+            $blog = BlogContext::select($pdo, $userId, (int)$requestedBlogId);
+            if ($blog === null) {
+                ErrorPages::render('blog-not-found');
+                return;
+            }
+        } else {
+            $blog = BlogContext::current($pdo, $userId);
+        }
         if (!$blog) {
             http_response_code(409);
-            exit('No blog has been set up for this account.');
+            header('Location: /settings/blogs');
+            return;
         }
         $metadataQuery = $pdo->prepare(
             'SELECT signature,footnote_margin_notes,post_word_goal FROM blog_metadata WHERE blog_id=?'

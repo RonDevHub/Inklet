@@ -20,7 +20,7 @@ $adminErrors = [
     'invalid_public_url' => 'The public page address must be a valid HTTPS address without a path (HTTP only for localhost).',
     'invalid_klipy_key' => 'The KLIPY API key is invalid. Check its length and remove any line breaks.',
     'invalid_csp_origins' => 'External script sources must be comma-separated HTTPS origins without paths, credentials, queries, or fragments.',
-    'delete_confirmation' => 'Type DELETE exactly to confirm permanently deleting this user and their blog.',
+    'delete_confirmation' => 'Type DELETE exactly to confirm permanently deleting this user and their blogs.',
 ];
 $singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
@@ -78,8 +78,11 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <input id="login_attempts" name="login_attempts" type="number" min="1" max="100" value="<?= \Inklet\Core\Security::e($settings['login_attempts'] ?? '5') ?>">
         <label for="login_lock_minutes">Block time in minutes</label>
         <input id="login_lock_minutes" name="login_lock_minutes" type="number" min="1" max="1440" value="<?= \Inklet\Core\Security::e($settings['login_lock_minutes'] ?? '15') ?>">
-        <label for="mastodon_account_limit">Maximum Mastodon accounts per user</label>
+        <label for="blogs_per_user_limit">Maximum blogs per account (1 disables additional blogs)</label>
+        <input id="blogs_per_user_limit" name="blogs_per_user_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['blogs_per_user_limit'] ?? '1') ?>">
+        <label for="mastodon_account_limit">Maximum Mastodon accounts per blog</label>
         <input id="mastodon_account_limit" name="mastodon_account_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['mastodon_account_limit'] ?? '3') ?>">
+        <small>This limit applies separately to each blog.</small>
         <label for="blog_signature_max_length">Maximum blog signature length (characters)</label>
         <input id="blog_signature_max_length" name="blog_signature_max_length" type="number" min="2001" max="100000" value="<?= \Inklet\Core\Security::e($settings['blog_signature_max_length'] ?? '10000') ?>">
         </section>
@@ -265,7 +268,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
     <?php foreach ($users as $user): ?>
         <details class="admin-user-card">
             <summary><?= \Inklet\Core\Security::e($user['username'] ?? '') ?> · <?= \Inklet\Core\Security::e($user['email']) ?> · <?= \Inklet\Core\Security::e($user['status']) ?><?= (int)$user['is_admin'] === 1 ? ' · Administrator' : '' ?></summary>
-            <p>Blog: <?= \Inklet\Core\Security::e($user['blog_title'] ?? 'Kein Blog') ?> · Registered: <?= date('d.m.Y', (int)$user['created_at']) ?> · Last log in: <?= $user['last_login_at'] ? date('d.m.Y', (int)$user['last_login_at']) : 'nie' ?></p>
+            <p>Blog: <?= \Inklet\Core\Security::e($user['blog_title'] ?? 'Kein Blog') ?><?= (int)($user['blog_count'] ?? 0) > 1 ? ' · ' . (int)$user['blog_count'] . ' blogs total' : '' ?> · Registered: <?= date('d.m.Y', (int)$user['created_at']) ?> · Last log in: <?= $user['last_login_at'] ? date('d.m.Y', (int)$user['last_login_at']) : 'nie' ?></p>
             <form method="post" action="/admin/user/<?= (int)$user['id'] ?>">
                 <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                 <input type="hidden" name="action" value="update">
@@ -296,7 +299,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
                         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                         <input type="hidden" name="action" value="delete">
                         <h2 id="delete-user-title-<?= (int)$user['id'] ?>">Delete this user?</h2>
-                        <p>This permanently deletes <?= \Inklet\Core\Security::e($user['username'] ?? $user['email']) ?>, their blog, all posts, and associated uploads. This cannot be undone.</p>
+                        <p>This permanently deletes <?= \Inklet\Core\Security::e($user['username'] ?? $user['email']) ?>, all their blogs, posts, Mastodon connections, and associated uploads. This cannot be undone.</p>
                         <label for="delete-user-confirmation-<?= (int)$user['id'] ?>">Type <code>DELETE</code> to confirm</label>
                         <input id="delete-user-confirmation-<?= (int)$user['id'] ?>" name="delete_confirmation" required pattern="DELETE" title="Type DELETE exactly" autocomplete="off">
                         <div class="confirm-dialog-actions">

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 $activeSettingsPage = match ($name) {
     'account' => 'account',
+    'blogs' => 'blogs',
     'blog_settings' => 'design',
     'mastodon_settings' => 'mastodon',
     'security' => 'security',
@@ -9,6 +10,7 @@ $activeSettingsPage = match ($name) {
 };
 $settingsTabs = [
     'account' => ['label' => 'Account Settings', 'href' => '/settings'],
+    'blogs' => ['label' => 'My Blogs', 'href' => '/settings/blogs'],
     'design' => ['label' => 'Blog', 'href' => '/settings/blog'],
     'mastodon' => ['label' => 'Mastodon', 'href' => '/settings/mastodon'],
     'security' => ['label' => 'Security', 'href' => '/settings/security'],

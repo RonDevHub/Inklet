@@ -5,6 +5,7 @@ namespace Inklet\Controllers;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\BlogContext;
 use Inklet\Services\PostTransfer;
 use PDOException;
 use RuntimeException;
@@ -15,16 +16,19 @@ final class PostTransferController {
             header('Location: /login');
             exit;
         }
-        $query = Database::connection()->prepare(
-            "SELECT b.id FROM blogs b JOIN users u ON u.id=b.user_id WHERE u.id=? AND u.status='active'"
-        );
-        $query->execute([(int)$_SESSION['user_id']]);
-        $blogId = $query->fetchColumn();
-        if ($blogId === false) {
+        $pdo = Database::connection();
+        $userQuery = $pdo->prepare("SELECT id FROM users WHERE id=? AND status='active'");
+        $userQuery->execute([(int)$_SESSION['user_id']]);
+        if ($userQuery->fetchColumn() === false) {
+            http_response_code(403);
+            exit('No active account exists.');
+        }
+        $blog = BlogContext::current($pdo, (int)$_SESSION['user_id']);
+        if ($blog === null) {
             http_response_code(403);
             exit('No active account with a blog exists.');
         }
-        return (int)$blogId;
+        return (int)$blog['id'];
     }
 
     public function index(): void {

@@ -13,7 +13,8 @@ final class MastodonOutbox {
         $pdo = Database::connection();
         if ($accountId === null) {
             $accounts = $pdo->prepare(
-                'SELECT a.id FROM mastodon_accounts a JOIN blogs b ON b.user_id=a.user_id
+                'SELECT a.id FROM mastodon_accounts a
+                 JOIN blogs b ON b.id=a.blog_id AND b.user_id=a.user_id
                  JOIN posts p ON p.blog_id=b.id WHERE p.id=?'
             );
             $accounts->execute([$postId]);
@@ -24,7 +25,7 @@ final class MastodonOutbox {
             return $queued;
         }
         $owned = $pdo->prepare(
-            'SELECT 1 FROM mastodon_accounts a JOIN blogs b ON b.user_id=a.user_id
+            'SELECT 1 FROM mastodon_accounts a JOIN blogs b ON b.id=a.blog_id AND b.user_id=a.user_id
              JOIN posts p ON p.blog_id=b.id WHERE p.id=? AND a.id=?'
         );
         $owned->execute([$postId, $accountId]);
@@ -53,7 +54,7 @@ final class MastodonOutbox {
     public static function queuePublishedPost(int $postId): bool {
         $query = Database::connection()->prepare(
             "SELECT c.id FROM posts p JOIN blogs b ON b.id=p.blog_id
-             JOIN mastodon_accounts c ON c.user_id=b.user_id
+             JOIN mastodon_accounts c ON c.blog_id=b.id AND c.user_id=b.user_id
              WHERE p.id=? AND p.status='published' AND c.auto_publish=1"
         );
         $query->execute([$postId]);
@@ -127,7 +128,7 @@ final class MastodonOutbox {
              FROM mastodon_account_outbox o
              JOIN posts p ON p.id=o.post_id
              JOIN blogs b ON b.id=p.blog_id
-             LEFT JOIN mastodon_accounts c ON c.id=o.account_id AND c.user_id=b.user_id
+             LEFT JOIN mastodon_accounts c ON c.id=o.account_id AND c.blog_id=b.id AND c.user_id=b.user_id
              WHERE o.id=?'
         );
         $query->execute([$jobId]);

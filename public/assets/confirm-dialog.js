@@ -1,34 +1,43 @@
 document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('[data-confirm-open]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const dialogId = button.getAttribute('data-confirm-open');
+    const openDialog = (dialog) => {
+        if (dialog.open) return;
+        if (typeof dialog.showModal === 'function') {
+            dialog.showModal();
+        } else {
+            dialog.classList.add('confirm-dialog--fallback-open');
+            dialog.setAttribute('open', '');
+        }
+    };
+    const closeDialog = (dialog) => {
+        if (typeof dialog.close === 'function') {
+            dialog.close();
+        } else {
+            dialog.removeAttribute('open');
+        }
+        dialog.classList.remove('confirm-dialog--fallback-open');
+    };
+
+    document.addEventListener('click', (event) => {
+        const trigger = event.target.closest('[data-confirm-open]');
+        if (trigger) {
+            const dialogId = trigger.getAttribute('data-confirm-open');
             const dialog = dialogId ? document.getElementById(dialogId) : null;
-            if (dialog && typeof dialog.showModal === 'function') {
-                dialog.showModal();
-            }
-        });
-    });
+            if (dialog) openDialog(dialog);
+            return;
+        }
 
-    document.querySelectorAll('[data-confirm-close]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const dialog = button.closest('dialog');
-            if (dialog && typeof dialog.close === 'function') {
-                dialog.close();
-            }
-        });
-    });
+        const closeButton = event.target.closest('[data-confirm-close]');
+        if (closeButton) {
+            const dialog = closeButton.closest('dialog');
+            if (dialog) closeDialog(dialog);
+            return;
+        }
 
-    document.querySelectorAll('dialog.confirm-dialog').forEach((dialog) => {
-        dialog.addEventListener('click', (event) => {
-            if (event.target === dialog) {
-                dialog.close();
-            }
-        });
+        const dialog = event.target.closest('dialog.confirm-dialog[open]');
+        if (dialog && event.target === dialog) closeDialog(dialog);
     });
 
     document.querySelectorAll('dialog[data-confirm-autoshow]').forEach((dialog) => {
-        if (typeof dialog.showModal === 'function') {
-            dialog.showModal();
-        }
+        openDialog(dialog);
     });
 });

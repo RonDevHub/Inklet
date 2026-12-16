@@ -4,6 +4,7 @@ namespace Inklet\Http;
 use Inklet\Controllers\InstallController;
 use Inklet\Services\RememberMe;
 use Inklet\Services\UnderAttack;
+use Inklet\Services\ErrorPages;
 final class Router {
     public function dispatch(): void {
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -34,6 +35,6 @@ final class Router {
                 return;
             }
         }
-        http_response_code(404); echo '404 - Not Found';
+        ErrorPages::render('page-not-found');
     }
 }

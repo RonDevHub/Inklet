@@ -9,6 +9,7 @@ use Inklet\Core\PostSearch;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
+use Inklet\Services\ErrorPages;
 use PDO;
 
 final class BlogController {
@@ -66,7 +67,12 @@ final class BlogController {
         }
         $page = max(1, (int)($_GET['page'] ?? 1));
         $limit = 15;
-        View::render('home', ['posts' => $this->posts(null, null, null, $limit, ($page - 1) * $limit), 'page' => $page]);
+        $posts = $this->posts(null, null, null, $limit, ($page - 1) * $limit);
+        if ($posts === []) {
+            ErrorPages::render('empty-instance');
+            return;
+        }
+        View::render('home', ['posts' => $posts, 'page' => $page]);
     }
 
     public function manifest(): void {
@@ -211,7 +217,18 @@ final class BlogController {
         );
         $query->execute([$blogSlug, $postSlug]);
         $post = $query->fetch();
-        $this->renderPost($post ?: null);
+        if ($post !== false) {
+            $this->renderPost($post);
+            return;
+        }
+        $blogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
+        $blogQuery->execute([$blogSlug]);
+        $blog = $blogQuery->fetch();
+        if ($blog === false) {
+            ErrorPages::render('blog-not-found');
+            return;
+        }
+        $this->renderPost(null, false, $blog);
     }
 
     public function draftPreview(string $token): void {
@@ -221,10 +238,10 @@ final class BlogController {
         $this->renderPost(DraftSharing::findDraftByToken($token), true);
     }
 
-    private function renderPost(?array $post, bool $isDraftPreview = false): void {
+    private function renderPost(?array $post, bool $isDraftPreview = false, ?array $notFoundBlog = null): void {
         if ($post === null) {
-            http_response_code(404);
-            exit('Article not found');
+            ErrorPages::render($notFoundBlog === null ? 'page-not-found' : 'post-not-found', $notFoundBlog);
+            return;
         }
         $pdo = Database::connection();
         $viewCount = 0;
@@ -343,8 +360,8 @@ final class BlogController {
         $query->execute([$slug]);
         $blog = $query->fetch();
         if (!$blog) {
-            http_response_code(404);
-            exit('Blog could not be found');
+            ErrorPages::render('blog-not-found');
+            return;
         }
         $imageQuery = Database::connection()->prepare('SELECT kind,filename FROM upload_metadata WHERE blog_id=?');
         $imageQuery->execute([(int)$blog['id']]);
@@ -359,6 +376,10 @@ final class BlogController {
         $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $page = min($pages, $requestedPage === false ? 1 : $requestedPage);
         $posts = $this->posts(null, $slug, null, $limit, ($page - 1) * $limit);
+        if ($posts === []) {
+            ErrorPages::render('empty-blog', $blog);
+            return;
+        }
         $tags = Database::connection()->prepare(
             'SELECT DISTINCT t.name, t.slug FROM tags t JOIN post_tags pt ON pt.tag_id = t.id
              JOIN posts p ON p.id = pt.post_id WHERE t.blog_id = ? AND p.status = ? ORDER BY t.name'
@@ -377,15 +398,19 @@ final class BlogController {
         $rawBlogSlug = $_GET['blog'] ?? null;
         $validBlogScope = !$blogScopeProvided
             || (is_string($rawBlogSlug) && preg_match('/^[a-z0-9-]+$/', $rawBlogSlug) === 1);
+        if (!$validBlogScope) {
+            ErrorPages::render('blog-not-found');
+            return;
+        }
         $blogSlug = $validBlogScope && is_string($rawBlogSlug) ? $rawBlogSlug : null;
-        $posts = $term === '' || !$validBlogScope ? [] : $this->posts($term, $blogSlug);
+        $posts = $term === '' ? [] : $this->posts($term, $blogSlug);
         $viewData = ['posts' => $posts, 'term' => $term, 'blogSlug' => $blogSlug];
         if ($blogSlug !== null) {
             $query = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
             $query->execute([$blogSlug]);
             $blog = $query->fetch();
             if (!$blog) {
-                http_response_code(404);
+                ErrorPages::render('blog-not-found');
                 return;
             }
             $imageQuery = Database::connection()->prepare(

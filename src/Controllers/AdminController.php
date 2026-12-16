@@ -14,6 +14,7 @@ use Inklet\Services\MediaUploads;
 use Inklet\Services\Maintenance;
 use Inklet\Services\UnderAttack;
 use Inklet\Services\ActiveAdministratorGuard;
+use Inklet\Services\ErrorPages;
 use PDO;
 use RuntimeException;
 
@@ -26,8 +27,8 @@ final class AdminController {
         $query = Database::connection()->prepare('SELECT is_admin FROM users WHERE id=? AND status=?');
         $query->execute([(int)$_SESSION['user_id'], 'active']);
         if (!(int)$query->fetchColumn()) {
-            http_response_code(403);
-            exit('Zugriff verweigert');
+            ErrorPages::render('forbidden');
+            exit;
         }
     }
 
@@ -37,9 +38,10 @@ final class AdminController {
         header('Referrer-Policy: no-referrer');
         $userQuery = Database::connection()->prepare(
             'SELECT u.id,u.email,p.username,u.status,u.is_admin,u.created_at,u.last_login_at,
-                    b.title AS blog_title,ect.pending_email
+                    (SELECT b.title FROM blogs b WHERE b.user_id=u.id ORDER BY b.id LIMIT 1) AS blog_title,
+                    (SELECT COUNT(*) FROM blogs b WHERE b.user_id=u.id) AS blog_count,
+                    ect.pending_email
              FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id
-             LEFT JOIN blogs b ON b.user_id=u.id
              LEFT JOIN email_change_tokens ect ON ect.user_id=u.id AND ect.expires_at>=?
              ORDER BY u.created_at DESC'
         );
@@ -108,6 +110,7 @@ final class AdminController {
             'inactivity_reminder_days' => (string)max(0, min(3650, (int)($_POST['inactivity_reminder_days'] ?? 0))),
             'inactivity_delete_days' => (string)max(0, min(3650, (int)($_POST['inactivity_delete_days'] ?? 0))),
             'mastodon_account_limit' => (string)max(1, min(20, (int)($_POST['mastodon_account_limit'] ?? 3))),
+            'blogs_per_user_limit' => (string)max(1, min(20, (int)($_POST['blogs_per_user_limit'] ?? 1))),
             'blog_signature_max_length' => (string)max(2001, min(100000, (int)($_POST['blog_signature_max_length'] ?? 10000))),
             'notify_admin_pending' => $mode === 'multi' && isset($_POST['notify_admin_pending']) ? '1' : '0',
             'admin_css' => self::postString('admin_css'),

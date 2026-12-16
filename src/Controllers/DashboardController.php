@@ -7,6 +7,8 @@ use Inklet\Core\PostSearch;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
+use Inklet\Services\BlogContext;
+use Inklet\Services\ErrorPages;
 use Inklet\Services\MastodonOutbox;
 use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
@@ -23,14 +25,17 @@ final class DashboardController {
     public function index(): void {
         $u=$this->user();
         $pdo = Database::connection();
+        $blogs = BlogContext::all($pdo, (int)$u['id']);
+        $blog = BlogContext::current($pdo, (int)$u['id']) ?? false;
+        $blogId = $blog === false ? 0 : (int)$blog['id'];
         $filter = $_GET['filter'] ?? 'all';
         if (!is_string($filter) || !in_array($filter, ['all', 'draft', 'views', 'published'], true)) {
             $filter = 'all';
         }
         $searchTerm = $_GET['q'] ?? '';
         $searchTerm = is_string($searchTerm) ? mb_substr(trim($searchTerm), 0, 100) : '';
-        $countSql = 'SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
-        $countParams = [(int)$u['id']];
+        $countSql = 'SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=? AND b.id=?';
+        $countParams = [(int)$u['id'], $blogId];
         if ($searchTerm !== '') {
             [$searchCondition, $searchParams] = PostSearch::condition($pdo, $searchTerm);
             $countSql .= $searchCondition;
@@ -49,8 +54,8 @@ final class DashboardController {
         $postSql = 'SELECT p.*,ps.scheduled_at,COALESCE(pvc.view_count,0) AS view_count FROM posts p
                     LEFT JOIN post_schedules ps ON ps.post_id=p.id
                     LEFT JOIN post_view_counts pvc ON pvc.post_id=p.id
-                    JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=?';
-        $postParams = [(int)$u['id']];
+                    JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=? AND b.id=?';
+        $postParams = [(int)$u['id'], $blogId];
         if ($searchTerm !== '') {
             $postSql .= $searchCondition;
             array_push($postParams, ...$searchParams);
@@ -68,9 +73,10 @@ final class DashboardController {
         $q->execute($postParams);
         $posts = $q->fetchAll();
         $accountsQuery = Database::connection()->prepare(
-            'SELECT id,account_handle,instance_url FROM mastodon_accounts WHERE user_id=? ORDER BY id'
+            'SELECT id,blog_id,account_handle,instance_url FROM mastodon_accounts
+             WHERE user_id=? AND blog_id=? ORDER BY id'
         );
-        $accountsQuery->execute([$u['id']]);
+        $accountsQuery->execute([(int)$u['id'], $blogId]);
         $accounts = $accountsQuery->fetchAll();
         $outbox = [];
         if ($posts !== []) {
@@ -78,16 +84,13 @@ final class DashboardController {
             $outboxQuery = $pdo->prepare(
                 'SELECT o.post_id,o.account_id,o.status,o.last_error FROM mastodon_account_outbox o
                  JOIN posts p ON p.id=o.post_id JOIN blogs b ON b.id=p.blog_id
-                 WHERE b.user_id=? AND o.event_key=? AND p.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+                 WHERE b.user_id=? AND b.id=? AND o.event_key=? AND p.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
             );
-            $outboxQuery->execute(array_merge([$u['id'], 'published-v1'], $ids));
+            $outboxQuery->execute(array_merge([(int)$u['id'], $blogId, 'published-v1'], $ids));
             foreach ($outboxQuery->fetchAll() as $item) {
                 $outbox[(int)$item['post_id']][(int)$item['account_id']] = $item;
             }
         }
-        $blogQuery = Database::connection()->prepare('SELECT id,slug,timezone FROM blogs WHERE user_id=?');
-        $blogQuery->execute([$u['id']]);
-        $blog = $blogQuery->fetch();
         $blogSlug = $blog === false ? null : $blog['slug'];
         $blogTimezone = new \DateTimeZone($blog === false ? 'UTC' : (string)$blog['timezone']);
         $today = new \DateTimeImmutable('today', $blogTimezone);
@@ -185,6 +188,9 @@ final class DashboardController {
         }
         View::render('dashboard', [
             'user' => $u,
+            'blogs' => $blogs,
+            'activeBlog' => $blog,
+            'blogLimit' => BlogContext::limit(),
             'posts' => $posts,
             'page' => $page,
             'pages' => $pages,
@@ -209,8 +215,25 @@ final class DashboardController {
         $editorMediaIds = is_string($mediaIdsInput) ? $mediaIdsInput : '';
         $mediaDataInput = $_POST['editor_media_data'] ?? '';
         $editorMediaData = is_string($mediaDataInput) ? $mediaDataInput : '';
-        $b=$pdo->prepare('SELECT * FROM blogs WHERE user_id=?');$b->execute([$u['id']]);$blog=$b->fetch();
-        if (!$blog) { http_response_code(409); exit('No blog has been set up for this account.'); }
+        if ((int)$id > 0) {
+            $b = $pdo->prepare(
+                'SELECT b.* FROM posts p JOIN blogs b ON b.id=p.blog_id
+                 WHERE p.id=? AND b.user_id=?'
+            );
+            $b->execute([(int)$id, (int)$u['id']]);
+            $blog = $b->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($blog)) {
+                ErrorPages::render('page-not-found');
+                return;
+            }
+            BlogContext::remember((int)$u['id'], (int)$blog['id']);
+        } else {
+            $blog = BlogContext::current($pdo, (int)$u['id']);
+        }
+        if (!is_array($blog)) {
+            ErrorPages::render('no-blog');
+            return;
+        }
         $post=null;
         $postTags = [];
         $attachments = [];
@@ -229,7 +252,7 @@ final class DashboardController {
         $blogSignature = $blogMetadataRow['signature'] ?? false;
         $postWordGoal = max(0, min(100000, (int)($blogMetadataRow['post_word_goal'] ?? 0)));
         if((int)$id>0){
-            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Not found');}
+            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){ErrorPages::render('post-not-found',$blog);return;}
             $draftShareActive = $post['status'] === 'draft' && DraftSharing::hasActiveLink((int)$post['id']);
             $draftShareFlash = $_SESSION['_draft_share_flash'] ?? null;
             if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
@@ -479,28 +502,30 @@ final class DashboardController {
         $user = $this->user();
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
             header('Allow: POST');
-            http_response_code(405);
-            echo 'Method not allowed.';
+            ErrorPages::render('method-not-allowed');
             return;
         }
         Security::verifyCsrf();
         $postId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($postId === false) {
-            http_response_code(400);
-            echo 'Invalid post.';
+            ErrorPages::render('bad-request');
             return;
         }
         $action = $_POST['action'] ?? '';
         if (!is_string($action) || !in_array($action, ['create', 'revoke'], true)) {
-            http_response_code(400);
-            echo 'Invalid draft sharing action.';
+            ErrorPages::render('bad-request');
             return;
         }
 
         $pdo = Database::connection();
+        $activeBlog = BlogContext::current($pdo, (int)$user['id']);
+        if ($activeBlog === null) {
+            ErrorPages::render('no-blog');
+            return;
+        }
         $ownerQuery = $pdo->prepare(
             'SELECT p.status FROM posts p JOIN blogs b ON b.id=p.blog_id
-             WHERE p.id=? AND b.user_id=?'
+             WHERE p.id=? AND b.user_id=? AND b.id=?'
         );
         if ($action === 'create') {
             $pdo->beginTransaction();
@@ -508,21 +533,19 @@ final class DashboardController {
                 if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
                     $ownerQuery = $pdo->prepare(
                         'SELECT p.status FROM posts p JOIN blogs b ON b.id=p.blog_id
-                         WHERE p.id=? AND b.user_id=? FOR UPDATE'
+                         WHERE p.id=? AND b.user_id=? AND b.id=? FOR UPDATE'
                     );
                 }
-                $ownerQuery->execute([$postId, (int)$user['id']]);
+                $ownerQuery->execute([$postId, (int)$user['id'], (int)$activeBlog['id']]);
                 $status = $ownerQuery->fetchColumn();
                 if ($status === false) {
                     $pdo->rollBack();
-                    http_response_code(404);
-                    echo 'Post not found.';
+                    ErrorPages::render('post-not-found', $activeBlog);
                     return;
                 }
                 if ($status !== 'draft') {
                     $pdo->rollBack();
-                    http_response_code(409);
-                    echo 'Only unpublished drafts can be shared.';
+                    ErrorPages::render('conflict');
                     return;
                 }
                 $token = DraftSharing::createForDraft((int)$postId);
@@ -535,10 +558,9 @@ final class DashboardController {
             }
             $_SESSION['_draft_share_flash'] = ['post_id' => (int)$postId, 'token' => $token];
         } else {
-            $ownerQuery->execute([$postId, (int)$user['id']]);
+            $ownerQuery->execute([$postId, (int)$user['id'], (int)$activeBlog['id']]);
             if ($ownerQuery->fetchColumn() === false) {
-                http_response_code(404);
-                echo 'Post not found.';
+                ErrorPages::render('post-not-found', $activeBlog);
                 return;
             }
             DraftSharing::revoke((int)$postId);
@@ -569,16 +591,15 @@ final class DashboardController {
             return;
         }
         $pdo = Database::connection();
-        $blogQuery = $pdo->prepare('SELECT id FROM blogs WHERE user_id=?');
-        $blogQuery->execute([(int)$user['id']]);
-        $blogId = $blogQuery->fetchColumn();
-        if ($blogId === false) {
+        $blog = BlogContext::current($pdo, (int)$user['id']);
+        if ($blog === null) {
             $this->jsonResponse(['error' => 'No blog has been set up for this account.'], 409);
             return;
         }
+        $blogId = (int)$blog['id'];
         if ((int)$postId > 0) {
             $ownedPost = $pdo->prepare('SELECT 1 FROM posts WHERE id=? AND blog_id=?');
-            $ownedPost->execute([(int)$postId, (int)$blogId]);
+            $ownedPost->execute([(int)$postId, $blogId]);
             if ($ownedPost->fetchColumn() === false) {
                 $this->jsonResponse(['error' => 'The post could not be found.'], 404);
                 return;
@@ -597,7 +618,7 @@ final class DashboardController {
              FROM editor_media_uploads e JOIN media_assets m ON m.id=e.media_id
              WHERE e.token=? AND m.blog_id=?'
         );
-        $pending->execute([$token, (int)$blogId]);
+        $pending->execute([$token, $blogId]);
         $pendingMedia = $pending->fetch(PDO::FETCH_ASSOC);
         if ((int)$currentMedia['media_count'] + (int)$pendingMedia['media_count'] >= 4) {
             $this->jsonResponse(['error' => 'A maximum of four media attachments is permitted per post.'], 422);
@@ -610,7 +631,7 @@ final class DashboardController {
         }
         try {
             $media = MediaUploads::storeEditorUpload(
-                (int)$blogId,
+                $blogId,
                 $token,
                 $file,
                 (int)$currentMedia['media_bytes'] + (int)$pendingMedia['media_bytes'],
@@ -642,13 +663,12 @@ final class DashboardController {
             return;
         }
         $pdo = Database::connection();
-        $blogQuery = $pdo->prepare('SELECT id FROM blogs WHERE user_id=?');
-        $blogQuery->execute([(int)$user['id']]);
-        $blogId = $blogQuery->fetchColumn();
-        if ($blogId === false) {
+        $blog = BlogContext::current($pdo, (int)$user['id']);
+        if ($blog === null) {
             $this->jsonResponse(['error' => 'No blog has been set up for this account.'], 409);
             return;
         }
+        $blogId = (int)$blog['id'];
         $filename = null;
         $deleteAsset = false;
         $lastSaved = null;
@@ -719,14 +739,21 @@ final class DashboardController {
 
     public function delete(string $id): void {
         $u=$this->user();Security::verifyCsrf();
-        $media = Database::connection()->prepare(
+        $pdo = Database::connection();
+        $blog = BlogContext::current($pdo, (int)$u['id']);
+        if ($blog === null) {
+            ErrorPages::render('no-blog');
+            return;
+        }
+        $blogId = (int)$blog['id'];
+        $media = $pdo->prepare(
             'SELECT m.filename FROM media_assets m JOIN post_media pm ON pm.media_id=m.id
              JOIN posts p ON p.id=pm.post_id JOIN blogs b ON b.id=p.blog_id
-             WHERE p.id=? AND b.user_id=?'
+             WHERE p.id=? AND b.user_id=? AND b.id=?'
         );
-        $media->execute([(int)$id, (int)$u['id']]);
+        $media->execute([(int)$id, (int)$u['id'], $blogId]);
         $filenames = array_column($media->fetchAll(), 'filename');
-        $q=Database::connection()->prepare('DELETE FROM posts WHERE id=? AND blog_id IN (SELECT id FROM blogs WHERE user_id=?)');$q->execute([(int)$id,$u['id']]);
+        $q=$pdo->prepare('DELETE FROM posts WHERE id=? AND blog_id=?');$q->execute([(int)$id,$blogId]);
         MediaUploads::removeStored($filenames);
         header('Location: /dashboard');
     }
@@ -755,13 +782,19 @@ final class DashboardController {
         $ids = array_values($ids);
 
         $pdo = Database::connection();
+        $blog = BlogContext::current($pdo, (int)$user['id']);
+        if ($blog === null) {
+            header('Location: ' . $this->dashboardLocation('invalid_post_selection'));
+            return;
+        }
+        $blogId = (int)$blog['id'];
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $parameters = array_merge([(int)$user['id']], $ids);
+        $parameters = array_merge([(int)$user['id'], $blogId], $ids);
         $pdo->beginTransaction();
         try {
             $owned = $pdo->prepare(
                 'SELECT p.id FROM posts p JOIN blogs b ON b.id=p.blog_id
-                 WHERE b.user_id=? AND p.id IN (' . $placeholders . ')'
+                 WHERE b.user_id=? AND b.id=? AND p.id IN (' . $placeholders . ')'
             );
             $owned->execute($parameters);
             if (count($owned->fetchAll(PDO::FETCH_COLUMN)) !== count($ids)) {
@@ -775,16 +808,15 @@ final class DashboardController {
                  JOIN post_media pm ON pm.media_id=m.id
                  JOIN posts p ON p.id=pm.post_id
                  JOIN blogs b ON b.id=p.blog_id
-                 WHERE b.user_id=? AND p.id IN (' . $placeholders . ')'
+                 WHERE b.user_id=? AND b.id=? AND p.id IN (' . $placeholders . ')'
             );
             $media->execute($parameters);
             $mediaIds = array_map('intval', $media->fetchAll(PDO::FETCH_COLUMN));
 
             $delete = $pdo->prepare(
-                'DELETE FROM posts WHERE id IN (' . $placeholders . ')
-                 AND blog_id IN (SELECT id FROM blogs WHERE user_id=?)'
+                'DELETE FROM posts WHERE blog_id=? AND id IN (' . $placeholders . ')'
             );
-            $delete->execute(array_merge($ids, [(int)$user['id']]));
+            $delete->execute(array_merge([$blogId], $ids));
             if ($delete->rowCount() !== count($ids)) {
                 throw new \RuntimeException('Not all selected posts could be deleted.');
             }
@@ -897,12 +929,18 @@ final class DashboardController {
             echo json_encode(['error' => 'The text is too long for the preview.'], JSON_THROW_ON_ERROR);
             return;
         }
-        $marginNotesQuery = Database::connection()->prepare(
-            'SELECT COALESCE(bm.footnote_margin_notes,0)
-             FROM blogs b LEFT JOIN blog_metadata bm ON bm.blog_id=b.id WHERE b.user_id=?'
-        );
-        $marginNotesQuery->execute([(int)$user['id']]);
-        $html = Markdown::render($source, false, (bool)$marginNotesQuery->fetchColumn());
+        $blog = BlogContext::current(Database::connection(), (int)$user['id']);
+        $marginNotes = false;
+        if ($blog !== null) {
+            $marginNotesQuery = Database::connection()->prepare(
+                'SELECT COALESCE(bm.footnote_margin_notes,0)
+                 FROM blogs b LEFT JOIN blog_metadata bm ON bm.blog_id=b.id
+                 WHERE b.id=? AND b.user_id=?'
+            );
+            $marginNotesQuery->execute([(int)$blog['id'], (int)$user['id']]);
+            $marginNotes = (bool)$marginNotesQuery->fetchColumn();
+        }
+        $html = Markdown::render($source, false, $marginNotes);
         $response = ['word_count' => Markdown::wordCount($source)];
         if (($_POST['word_count_only'] ?? '') !== '1') {
             $response['html'] = $html;

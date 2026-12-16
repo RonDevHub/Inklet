@@ -44,7 +44,16 @@ final class Migrator {
             $applied = [];
             foreach ($files as $file) {
                 $version = basename($file);
+                $sql = file_get_contents($file);
+                if ($sql === false) {
+                    throw new RuntimeException('Unable to read database migration: ' . $version);
+                }
                 $sqliteTransaction = $driver === 'sqlite';
+                $foreignKeysDisabled = $sqliteTransaction
+                    && str_contains($sql, '-- inklet:foreign-keys-off');
+                if ($foreignKeysDisabled) {
+                    $pdo->exec('PRAGMA foreign_keys=OFF');
+                }
                 if ($sqliteTransaction) {
                     $pdo->exec('BEGIN IMMEDIATE');
                 }
@@ -59,12 +68,11 @@ final class Migrator {
                         continue;
                     }
 
-                    $sql = file_get_contents($file);
-                    if ($sql === false) {
-                        throw new RuntimeException('Unable to read database migration: ' . $version);
-                    }
                     foreach (self::splitStatements($sql) as $statement) {
                         $pdo->exec($statement);
+                    }
+                    if ($foreignKeysDisabled && $pdo->query('PRAGMA foreign_key_check')->fetchAll() !== []) {
+                        throw new RuntimeException('Migration left invalid foreign-key references: ' . $version);
                     }
                     $record = $pdo->prepare('INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)');
                     $record->execute([$version, time()]);
@@ -77,6 +85,10 @@ final class Migrator {
                         $pdo->exec('ROLLBACK');
                     }
                     throw $e;
+                } finally {
+                    if ($foreignKeysDisabled) {
+                        $pdo->exec('PRAGMA foreign_keys=ON');
+                    }
                 }
             }
             return $applied;
