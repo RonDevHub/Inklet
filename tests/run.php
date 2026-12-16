@@ -33,6 +33,7 @@ use Inklet\Services\RememberMe;
 use Inklet\Services\Totp;
 use Inklet\Services\Maintenance;
 use Inklet\Services\WritingActivity;
+use Inklet\Services\BlogCustomCss;
 
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -199,6 +200,26 @@ check(
         && str_contains($renderedSignature, '<ins>underlined</ins>'),
     'Signature Markdown supports line breaks, sized uploaded images and safe links'
 );
+$renderedHtmlSignature = Markdown::render('<div><span>Signature', true, false, ['div']);
+check(str_contains($renderedHtmlSignature, '<div>')
+    && str_contains($renderedHtmlSignature, '<span>Signature</span></div>'),
+    'Signature HTML supports block tags and closes incomplete tags safely');
+$renderedSignatureClasses = Markdown::renderSignature(
+    '<span class="signature-accent">Signature</span><div class="signature-layout">Footer</div>'
+);
+$renderedPostClasses = Markdown::render('<span class="custom-post-class">Post</span>');
+check(str_contains($renderedSignatureClasses, 'class="signature-accent"')
+    && str_contains($renderedSignatureClasses, 'class="signature-layout"')
+    && !str_contains($renderedPostClasses, 'custom-post-class'),
+    'Signature classes are preserved for blog CSS without relaxing post sanitization');
+check(BlogCustomCss::isWellFormed('h1 { color: red; content: "}"; }')
+    && !BlogCustomCss::isWellFormed('h1 { color: red;')
+    && !BlogCustomCss::isWellFormed('} body { color: red;'),
+    'Custom blog CSS rejects incomplete rules and attempts to escape its scope');
+$scopedCustomCss = BlogCustomCss::scope('h1 { color: red; } </style><script>');
+check(str_starts_with($scopedCustomCss, '@scope (body) {')
+    && !str_contains($scopedCustomCss, '</style>'),
+    'Custom blog CSS is scoped and cannot terminate its style element');
 check(Markdown::readingTime(str_repeat('Wort ', 200)) === '≈ 1 Minute'
     && Markdown::readingTime(str_repeat('Wort ', 201)) === '≈ 2 Minuten',
     'Reading-time estimate rounds up at 200 words per minute');
@@ -1027,7 +1048,8 @@ $_POST = [
     '_csrf' => Security::csrf(),
     'title' => 'Designed blog',
     'description' => 'A customized blog',
-    'signature' => '',
+    'signature' => str_repeat('x', 2201),
+    'custom_css' => 'h1 { color: #123456; }',
     'show_view_count' => '1',
     'theme' => 'forest',
     'visual_theme' => 'paper',
@@ -1038,9 +1060,29 @@ $_POST = [
     'text_color' => '#202820',
     'text_color_custom' => '0',
 ];
+set_setting('blog_signature_max_length', '3000');
 ob_start();
 (new BlogSettingsController())->settings();
 ob_end_clean();
+check(mb_strlen((string)$pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn()) === 2201
+    && $pdo->query('SELECT custom_css FROM blogs WHERE id=1')->fetchColumn() === 'h1 { color: #123456; }',
+    'Blog settings save signatures above 2000 characters and per-blog CSS');
+$_POST['signature'] = str_repeat('x', 3001);
+ob_start();
+(new BlogSettingsController())->settings();
+$tooLongSignatureHtml = (string)ob_get_clean();
+check(mb_strlen((string)$pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn()) === 2201
+    && str_contains($tooLongSignatureHtml, 'Please check the blog title'),
+    'Blog signature length is enforced using the configured administration limit');
+$_POST['signature'] = str_repeat('x', 2201);
+$_POST['custom_css'] = 'h1 { color: red;';
+ob_start();
+(new BlogSettingsController())->settings();
+$invalidCustomCssHtml = (string)ob_get_clean();
+check($pdo->query('SELECT custom_css FROM blogs WHERE id=1')->fetchColumn() === 'h1 { color: #123456; }'
+    && str_contains($invalidCustomCssHtml, 'Please check the blog title'),
+    'Invalid custom CSS is rejected without replacing the saved stylesheet');
+$_POST['custom_css'] = 'h1 { color: #123456; }';
 $_POST['theme'] = 'rose';
 $_POST['background_color'] = '#fff5f7';
 $_POST['text_color'] = '#30232a';
@@ -1061,6 +1103,9 @@ ob_start();
 $legacyColorSettings = (string)ob_get_clean();
 check(substr_count($legacyColorSettings, 'custom" value="0"') >= 3,
     'Previously stored theme palette colors are not mistaken for custom overrides');
+check(str_contains($legacyColorSettings, 'name="signature" maxlength="3000"')
+    && str_contains($legacyColorSettings, 'name="custom_css" maxlength="10000"'),
+    'Blog details expose the configured signature limit and custom CSS field');
 check(
     str_contains($legacyColorSettings, 'data-design="instance"')
         && !str_contains($legacyColorSettings, 'data-blog-style=')
@@ -1223,6 +1268,7 @@ check(str_contains($adminHtml, 'class="admin-tabs settings-tabs"')
     && str_contains($adminHtml, '.settings-tabs button[aria-selected="true"]')
     && str_contains($adminHtml, 'class="admin-tab-panel settings-panel"')
     && str_contains($adminHtml, '<h3>Account access and limits</h3>')
+    && str_contains($adminHtml, 'name="blog_signature_max_length"')
     && str_contains($adminHtml, 'class="toggle-switch"')
     && str_contains($adminHtml, 'input[type=file]::file-selector-button')
     && str_contains($adminHtml, 'name="remove_site_logo"')
@@ -1508,7 +1554,10 @@ $pdo->exec(
             'published',1,1,1)"
 );
 $originalBlogSignature = $pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn();
-$pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute(["**Bold**\nnext ++underlined++", 1]);
+$pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute([
+    "**Bold**\nnext ++underlined++\n\n<span class=\"signature-accent\">accent</span>\n<div class=\"signature-layout\">boxed</div>",
+    1,
+]);
 $pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([1, 1]);
 $pdo->prepare('UPDATE blog_view_settings SET show_view_count=? WHERE blog_id=?')->execute([1, 1]);
 $_GET = [];
@@ -1519,8 +1568,12 @@ check(str_contains($firstPostViewHtml, '01.01.1970 · ≈ 1 Minute · 1 view · 
     && str_contains($firstPostViewHtml, 'id="reading-progress"')
     && str_contains($firstPostViewHtml, 'style="--reading-accent:#315b3c"')
     && str_contains($firstPostViewHtml, 'src="/assets/reading-progress.js"')
+    && str_contains($firstPostViewHtml, '<style id="blog-custom-css">@scope (body) {')
+    && str_contains($firstPostViewHtml, 'h1 { color: #123456; }')
     && str_contains($firstPostViewHtml, '<strong>Bold</strong>')
     && str_contains($firstPostViewHtml, '<ins>underlined</ins>')
+    && str_contains($firstPostViewHtml, 'class="signature-accent"')
+    && str_contains($firstPostViewHtml, 'class="signature-layout"')
     && str_contains($firstPostViewHtml, 'class="footnote-reference footnote-margin"')
     && str_contains($firstPostViewHtml, 'A public footnote.')
     && str_contains($firstPostViewHtml, '<br')

@@ -39,7 +39,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         && !in_array(strtolower($value), $themeValues, true);
 }
 ?>
-<h1>Blog Design</h1>
+<h1>Blog & Design</h1>
 <?php require __DIR__ . '/settings_tabs.php'; ?>
 <?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (!empty($saved)): ?><p>The blog settings have been saved.</p><?php endif; ?>
@@ -55,8 +55,11 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <label for="blog_description">Description</label>
         <textarea id="blog_description" name="description" maxlength="1000"><?= \Inklet\Core\Security::e($blog['description'] ?? '') ?></textarea>
         <small>Use **bold**, *italic*, ++underline++, and ~~strikethrough~~. Add Mastodon handles as @name@instance and Bluesky handles as @handle.bsky.social. Link a published post with [post=slug].</small><br>
-        <label for="blog_signature">Blog signature under each post (max. 2000 characters)</label>
-        <textarea id="blog_signature" name="signature" maxlength="2000"><?= \Inklet\Core\Security::e($blogSignature ?? '') ?></textarea>
+        <label for="blog_signature">Blog signature under each post (max. <?= (int)($blogSignatureMaxLength ?? 10000) ?> characters)</label>
+        <textarea id="blog_signature" name="signature" maxlength="<?= (int)($blogSignatureMaxLength ?? 10000) ?>"><?= \Inklet\Core\Security::e($blogSignature ?? '') ?></textarea>
+        <label for="blog_custom_css">Custom CSS</label>
+        <textarea id="blog_custom_css" name="custom_css" maxlength="10000"><?= \Inklet\Core\Security::e($customCss ?? '') ?></textarea>
+        <small>CSS is limited to the public blog content. For example: <code>h1 { color: #315f56; }</code></small>
     </section>
     <section class="settings-card">
         <div class="settings-card__heading">

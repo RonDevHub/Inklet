@@ -642,6 +642,9 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 </style>
 <?= $head_code ?? '' ?>
 <style id="admin-custom-css"><?= setting('admin_css', '') ?></style>
+<?php if ($usesBlogDesign && trim((string)($blog['custom_css'] ?? '')) !== ''): ?>
+<style id="blog-custom-css"><?= \Inklet\Services\BlogCustomCss::scope((string)$blog['custom_css']) ?></style>
+<?php endif; ?>
 <?= setting('admin_head_code', '') ?>
 <link rel="alternate" type="application/rss+xml" title="<?= \Inklet\Core\Security::e(setting('service_name', 'Inklet')) ?> RSS" href="<?= \Inklet\Core\Security::e($siteUrl . $rssPath) ?>">
 <link rel="alternate" type="application/atom+xml" title="<?= \Inklet\Core\Security::e(setting('service_name', 'Inklet')) ?> Atom" href="<?= \Inklet\Core\Security::e($siteUrl . '/atom.xml') ?>">

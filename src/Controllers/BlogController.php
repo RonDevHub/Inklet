@@ -274,7 +274,7 @@ final class BlogController {
             'blog' => $blog,
             'images' => $images,
             'attachments' => $attachmentQuery->fetchAll(),
-            'blogSignatureHtml' => $signature === '' ? '' : Markdown::render($signature, true),
+            'blogSignatureHtml' => $signature === '' ? '' : Markdown::renderSignature($signature),
             'html' => Markdown::render(Markdown::postBody($post), false, $footnoteMarginNotes),
             'tags' => $tagQuery->fetchAll(),
             'viewCount' => $viewCount,

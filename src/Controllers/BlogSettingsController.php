@@ -5,6 +5,7 @@ namespace Inklet\Controllers;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\BlogCustomCss;
 use Inklet\Services\BlogFonts;
 use Inklet\Services\MediaUploads;
 use PDO;
@@ -37,6 +38,8 @@ final class BlogSettingsController {
         $metadataQuery->execute([(int)$blog['id']]);
         $metadata = $metadataQuery->fetch() ?: [];
         $blogSignature = (string)($metadata['signature'] ?? '');
+        $customCss = (string)($blog['custom_css'] ?? '');
+        $blogSignatureMaxLength = max(2001, min(100000, (int)setting('blog_signature_max_length', '10000')));
         $footnoteMarginNotes = (bool)($metadata['footnote_margin_notes'] ?? false);
         $postWordGoal = (int)($metadata['post_word_goal'] ?? 0);
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
@@ -49,6 +52,7 @@ final class BlogSettingsController {
             $title = trim($this->postString('title'));
             $description = trim($this->postString('description'));
             $signature = trim($this->postString('signature'));
+            $customCss = $this->postString('custom_css');
             $showViewCount = $this->postString('show_view_count') === '1';
             $footnoteMarginNotes = $this->postString('footnote_margin_notes') === '1';
             $wordGoalInput = $this->postString('post_word_goal', (string)$postWordGoal);
@@ -63,7 +67,9 @@ final class BlogSettingsController {
             $accent = $this->optionalColor('accent_color');
             $background = $this->optionalColor('background_color');
             $text = $this->optionalColor('text_color');
-            if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000 || mb_strlen($signature) > 2000
+            if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000
+                || mb_strlen($signature) > $blogSignatureMaxLength || mb_strlen($customCss) > 10000
+                || !BlogCustomCss::isWellFormed($customCss)
                 || !in_array($theme, self::THEMES, true)
                 || !array_key_exists($visualTheme, self::VISUAL_THEMES)
                 || !BlogFonts::isValid($titleFont, 'title')
@@ -75,11 +81,12 @@ final class BlogSettingsController {
             } else {
                 $postWordGoal = (int)$validatedWordGoal;
                 $update = $pdo->prepare(
-                    'UPDATE blogs SET title=?,description=?,theme=?,visual_theme=?,title_font=?,article_font=?,code_font=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
+                    'UPDATE blogs SET title=?,description=?,custom_css=?,theme=?,visual_theme=?,title_font=?,article_font=?,code_font=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
                 );
                 $update->execute([
                     $title,
                     $description,
+                    $customCss,
                     $theme,
                     $visualTheme,
                     $titleFont,
@@ -117,6 +124,7 @@ final class BlogSettingsController {
                 $blog = array_merge($blog, [
                     'title' => $title,
                     'description' => $description,
+                    'custom_css' => $customCss,
                     'theme' => $theme,
                     'visual_theme' => $visualTheme,
                     'title_font' => $titleFont,
@@ -148,6 +156,8 @@ final class BlogSettingsController {
         View::render('blog_settings', [
             'blog' => $blog,
             'blogSignature' => $blogSignature,
+            'customCss' => $customCss,
+            'blogSignatureMaxLength' => $blogSignatureMaxLength,
             'showViewCount' => $showViewCount,
             'footnoteMarginNotes' => $footnoteMarginNotes,
             'postWordGoal' => $postWordGoal,
