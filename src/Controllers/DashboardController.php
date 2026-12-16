@@ -8,6 +8,7 @@ use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
 use Inklet\Services\BlogContext;
+use Inklet\Services\ErrorPages;
 use Inklet\Services\MastodonOutbox;
 use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
@@ -222,16 +223,16 @@ final class DashboardController {
             $b->execute([(int)$id, (int)$u['id']]);
             $blog = $b->fetch(PDO::FETCH_ASSOC);
             if (!is_array($blog)) {
-                http_response_code(404);
-                exit('Not found');
+                ErrorPages::render('page-not-found');
+                return;
             }
             BlogContext::remember((int)$u['id'], (int)$blog['id']);
         } else {
             $blog = BlogContext::current($pdo, (int)$u['id']);
         }
         if (!is_array($blog)) {
-            http_response_code(409);
-            exit('No blog has been set up for this account. Create one under My Blogs.');
+            ErrorPages::render('no-blog');
+            return;
         }
         $post=null;
         $postTags = [];
@@ -251,7 +252,7 @@ final class DashboardController {
         $blogSignature = $blogMetadataRow['signature'] ?? false;
         $postWordGoal = max(0, min(100000, (int)($blogMetadataRow['post_word_goal'] ?? 0)));
         if((int)$id>0){
-            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){http_response_code(404);exit('Not found');}
+            $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){ErrorPages::render('post-not-found',$blog);return;}
             $draftShareActive = $post['status'] === 'draft' && DraftSharing::hasActiveLink((int)$post['id']);
             $draftShareFlash = $_SESSION['_draft_share_flash'] ?? null;
             if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'
@@ -501,29 +502,25 @@ final class DashboardController {
         $user = $this->user();
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
             header('Allow: POST');
-            http_response_code(405);
-            echo 'Method not allowed.';
+            ErrorPages::render('method-not-allowed');
             return;
         }
         Security::verifyCsrf();
         $postId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($postId === false) {
-            http_response_code(400);
-            echo 'Invalid post.';
+            ErrorPages::render('bad-request');
             return;
         }
         $action = $_POST['action'] ?? '';
         if (!is_string($action) || !in_array($action, ['create', 'revoke'], true)) {
-            http_response_code(400);
-            echo 'Invalid draft sharing action.';
+            ErrorPages::render('bad-request');
             return;
         }
 
         $pdo = Database::connection();
         $activeBlog = BlogContext::current($pdo, (int)$user['id']);
         if ($activeBlog === null) {
-            http_response_code(409);
-            echo 'Create a blog before sharing drafts.';
+            ErrorPages::render('no-blog');
             return;
         }
         $ownerQuery = $pdo->prepare(
@@ -543,14 +540,12 @@ final class DashboardController {
                 $status = $ownerQuery->fetchColumn();
                 if ($status === false) {
                     $pdo->rollBack();
-                    http_response_code(404);
-                    echo 'Post not found.';
+                    ErrorPages::render('post-not-found', $activeBlog);
                     return;
                 }
                 if ($status !== 'draft') {
                     $pdo->rollBack();
-                    http_response_code(409);
-                    echo 'Only unpublished drafts can be shared.';
+                    ErrorPages::render('conflict');
                     return;
                 }
                 $token = DraftSharing::createForDraft((int)$postId);
@@ -565,8 +560,7 @@ final class DashboardController {
         } else {
             $ownerQuery->execute([$postId, (int)$user['id'], (int)$activeBlog['id']]);
             if ($ownerQuery->fetchColumn() === false) {
-                http_response_code(404);
-                echo 'Post not found.';
+                ErrorPages::render('post-not-found', $activeBlog);
                 return;
             }
             DraftSharing::revoke((int)$postId);
@@ -748,8 +742,7 @@ final class DashboardController {
         $pdo = Database::connection();
         $blog = BlogContext::current($pdo, (int)$u['id']);
         if ($blog === null) {
-            http_response_code(409);
-            echo 'No blog has been set up for this account.';
+            ErrorPages::render('no-blog');
             return;
         }
         $blogId = (int)$blog['id'];

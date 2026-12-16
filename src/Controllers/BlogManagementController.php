@@ -6,6 +6,7 @@ use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\BlogContext;
+use Inklet\Services\ErrorPages;
 use Inklet\Services\MediaUploads;
 use PDO;
 use RuntimeException;
@@ -95,8 +96,7 @@ final class BlogManagementController {
         $blogId = filter_var($_POST['blog_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($blogId === false || $blogId === null
             || BlogContext::select(Database::connection(), (int)$user['id'], (int)$blogId) === null) {
-            http_response_code(404);
-            echo 'Blog not found.';
+            ErrorPages::render('blog-not-found');
             return;
         }
         $returnTo = is_string($_POST['return_to'] ?? null) ? $_POST['return_to'] : '';
@@ -112,8 +112,7 @@ final class BlogManagementController {
         $query->execute([(int)$blogId, (int)$user['id']]);
         $blog = $query->fetch(PDO::FETCH_ASSOC);
         if (!is_array($blog)) {
-            http_response_code(404);
-            echo 'Blog not found.';
+            ErrorPages::render('blog-not-found');
             return;
         }
         $password = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';

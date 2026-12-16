@@ -14,6 +14,7 @@ use Inklet\Services\MediaUploads;
 use Inklet\Services\Maintenance;
 use Inklet\Services\UnderAttack;
 use Inklet\Services\ActiveAdministratorGuard;
+use Inklet\Services\ErrorPages;
 use PDO;
 use RuntimeException;
 
@@ -26,8 +27,8 @@ final class AdminController {
         $query = Database::connection()->prepare('SELECT is_admin FROM users WHERE id=? AND status=?');
         $query->execute([(int)$_SESSION['user_id'], 'active']);
         if (!(int)$query->fetchColumn()) {
-            http_response_code(403);
-            exit('Zugriff verweigert');
+            ErrorPages::render('forbidden');
+            exit;
         }
     }
 

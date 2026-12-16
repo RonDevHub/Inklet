@@ -7,6 +7,7 @@ use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\BlogCustomCss;
 use Inklet\Services\BlogContext;
+use Inklet\Services\ErrorPages;
 use Inklet\Services\BlogFonts;
 use Inklet\Services\MediaUploads;
 use PDO;
@@ -34,8 +35,7 @@ final class BlogSettingsController {
         if ($requestedBlogId !== false && $requestedBlogId !== null) {
             $blog = BlogContext::select($pdo, $userId, (int)$requestedBlogId);
             if ($blog === null) {
-                http_response_code(404);
-                echo 'Blog not found.';
+                ErrorPages::render('blog-not-found');
                 return;
             }
         } else {

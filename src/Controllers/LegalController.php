@@ -4,6 +4,7 @@ namespace Inklet\Controllers;
 
 use Inklet\Core\Markdown;
 use Inklet\Core\View;
+use Inklet\Services\ErrorPages;
 
 final class LegalController {
     private const PAGES = [
@@ -14,13 +15,13 @@ final class LegalController {
 
     public function show(string $slug): void {
         if (!isset(self::PAGES[$slug])) {
-            http_response_code(404);
+            ErrorPages::render('page-not-found');
             return;
         }
         $page = self::PAGES[$slug];
         $content = setting($page['setting']);
         if (trim($content) === '') {
-            http_response_code(404);
+            ErrorPages::render('page-not-found');
             return;
         }
 
