@@ -6,6 +6,7 @@ use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\ActiveAdministratorGuard;
+use Inklet\Services\BlogContext;
 use Inklet\Services\EmailChange;
 use Inklet\Services\Mailer;
 use Inklet\Services\MediaUploads;
@@ -35,9 +36,7 @@ final class AccountController {
         $account = $this->account();
         $pdo = Database::connection();
         $pendingEmail = EmailChange::pendingForUser($pdo, (int)$account['id']);
-        $blogQuery = $pdo->prepare('SELECT id,title,description,slug,theme,accent_color FROM blogs WHERE user_id=?');
-        $blogQuery->execute([$account['id']]);
-        $blog = $blogQuery->fetch() ?: null;
+        $blog = BlogContext::current($pdo, (int)$account['id']);
         $lastActiveAdministrator = ActiveAdministratorGuard::wouldRemoveLast(
             $pdo,
             $account,
@@ -157,9 +156,14 @@ final class AccountController {
         Security::verifyCsrf();
 
         $pdo = Database::connection();
-        $blogQuery = $pdo->prepare('SELECT id,title FROM blogs WHERE user_id=?');
-        $blogQuery->execute([(int)$account['id']]);
-        $blog = $blogQuery->fetch() ?: null;
+        $requestedBlogId = filter_var(
+            $_POST['blog_id'] ?? $_SESSION['active_blog_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        $blog = $requestedBlogId === false || $requestedBlogId === null
+            ? null
+            : BlogContext::select($pdo, (int)$account['id'], (int)$requestedBlogId);
         if ($blog === null) {
             header('Location: /settings');
             return;
@@ -217,9 +221,7 @@ final class AccountController {
         Security::verifyCsrf();
 
         $pdo = Database::connection();
-        $blogQuery = $pdo->prepare('SELECT id,title FROM blogs WHERE user_id=?');
-        $blogQuery->execute([(int)$account['id']]);
-        $blog = $blogQuery->fetch() ?: null;
+        $blog = BlogContext::current($pdo, (int)$account['id']);
 
         $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
         $confirmation = is_string($_POST['delete_confirmation'] ?? null)

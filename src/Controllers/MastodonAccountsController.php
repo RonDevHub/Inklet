@@ -6,6 +6,7 @@ use Inklet\Core\App;
 use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
+use Inklet\Services\BlogContext;
 use Inklet\Services\Mastodon;
 use Inklet\Services\MastodonOutbox;
 use PDO;
@@ -30,6 +31,11 @@ final class MastodonAccountsController {
 
     public function settings(): void {
         $userId = $this->userId();
+        $blog = $this->blog($userId);
+        if ($blog === null) {
+            header('Location: /settings/blogs');
+            return;
+        }
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             Security::verifyCsrf();
             $instance = is_string($_POST['instance_url'] ?? null) ? trim($_POST['instance_url']) : '';
@@ -45,9 +51,10 @@ final class MastodonAccountsController {
             try {
                 $instance = Mastodon::normalizeInstance($instance);
                 $capabilities = Mastodon::verify($instance, $token);
-                $this->assertAccountCapacity($userId, $instance, (string)$capabilities['account']);
+                $this->assertAccountCapacity($userId, (int)$blog['id'], $instance, (string)$capabilities['account']);
                 $this->saveAccount(
                     $userId,
+                    (int)$blog['id'],
                     $instance,
                     (string)$capabilities['account'],
                     $token,
@@ -65,6 +72,11 @@ final class MastodonAccountsController {
 
     public function oauthStart(): void {
         $userId = $this->userId();
+        $blog = BlogContext::current(Database::connection(), $userId);
+        if ($blog === null) {
+            header('Location: /settings/blogs');
+            return;
+        }
         Security::verifyCsrf();
         $instance = is_string($_POST['instance_url'] ?? null) ? trim($_POST['instance_url']) : '';
         try {
@@ -78,6 +90,7 @@ final class MastodonAccountsController {
             $_SESSION['_mastodon_oauth'] = [
                 'state' => $state,
                 'user_id' => $userId,
+                'blog_id' => (int)$blog['id'],
                 'instance_url' => $instance,
                 'redirect_uri' => $redirectUri,
                 'client_id' => $application['client_id'],
@@ -102,6 +115,15 @@ final class MastodonAccountsController {
             $this->render($userId, 'The Mastodon authorization is invalid or has expired. Please initiate it again.');
             return;
         }
+        $blog = BlogContext::select(
+            Database::connection(),
+            $userId,
+            (int)($challenge['blog_id'] ?? 0)
+        );
+        if ($blog === null) {
+            $this->render($userId, 'The selected blog no longer exists. Choose a blog and authorize again.');
+            return;
+        }
         if (isset($_GET['error']) || !is_string($_GET['code'] ?? null)) {
             $this->render($userId, 'Mastodon authorization was cancelled.');
             return;
@@ -115,9 +137,15 @@ final class MastodonAccountsController {
                 (string)$challenge['redirect_uri']
             );
             $verified = Mastodon::verify((string)$challenge['instance_url'], $token);
-            $this->assertAccountCapacity($userId, (string)$challenge['instance_url'], (string)$verified['account']);
+            $this->assertAccountCapacity(
+                $userId,
+                (int)$blog['id'],
+                (string)$challenge['instance_url'],
+                (string)$verified['account']
+            );
             $this->saveAccount(
                 $userId,
+                (int)$blog['id'],
                 (string)$challenge['instance_url'],
                 (string)$verified['account'],
                 $token,
@@ -132,12 +160,17 @@ final class MastodonAccountsController {
 
     public function account(string $id): void {
         $userId = $this->userId();
+        $blog = BlogContext::current(Database::connection(), $userId);
+        if ($blog === null) {
+            header('Location: /settings/blogs');
+            return;
+        }
         Security::verifyCsrf();
         $accountId = (int)$id;
         $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
         $pdo = Database::connection();
-        $query = $pdo->prepare('SELECT id FROM mastodon_accounts WHERE id=? AND user_id=?');
-        $query->execute([$accountId, $userId]);
+        $query = $pdo->prepare('SELECT id FROM mastodon_accounts WHERE id=? AND user_id=? AND blog_id=?');
+        $query->execute([$accountId, $userId, (int)$blog['id']]);
         if ($query->fetchColumn() === false) {
             $this->render($userId, 'This Mastodon account was not found.');
             return;
@@ -152,9 +185,10 @@ final class MastodonAccountsController {
                 return;
             }
             $update = $pdo->prepare(
-                'UPDATE mastodon_accounts SET status_template=?,auto_publish=?,updated_at=? WHERE id=? AND user_id=?'
+                'UPDATE mastodon_accounts SET status_template=?,auto_publish=?,updated_at=?
+                 WHERE id=? AND user_id=? AND blog_id=?'
             );
-            $update->execute([$template, isset($_POST['auto_publish']) ? 1 : 0, time(), $accountId, $userId]);
+            $update->execute([$template, isset($_POST['auto_publish']) ? 1 : 0, time(), $accountId, $userId, (int)$blog['id']]);
             header('Location: /settings/mastodon?saved=1');
             return;
         }
@@ -165,7 +199,8 @@ final class MastodonAccountsController {
                     "UPDATE mastodon_account_outbox SET status='cancelled',last_error=?,updated_at=?
                      WHERE account_id=? AND status IN ('pending','retry')"
                 )->execute(['Mastodon account removed.', time(), $accountId]);
-                $pdo->prepare('DELETE FROM mastodon_accounts WHERE id=? AND user_id=?')->execute([$accountId, $userId]);
+                $pdo->prepare('DELETE FROM mastodon_accounts WHERE id=? AND user_id=? AND blog_id=?')
+                    ->execute([$accountId, $userId, (int)$blog['id']]);
                 $pdo->commit();
             } catch (\Throwable $error) {
                 if ($pdo->inTransaction()) {
@@ -181,11 +216,17 @@ final class MastodonAccountsController {
 
     public function test(string $id): void {
         $userId = $this->userId();
+        $blog = BlogContext::current(Database::connection(), $userId);
+        if ($blog === null) {
+            header('Location: /settings/blogs');
+            return;
+        }
         Security::verifyCsrf();
         $query = Database::connection()->prepare(
-            'SELECT instance_url,account_handle,access_token_encrypted FROM mastodon_accounts WHERE id=? AND user_id=?'
+            'SELECT instance_url,account_handle,access_token_encrypted FROM mastodon_accounts
+             WHERE id=? AND user_id=? AND blog_id=?'
         );
-        $query->execute([(int)$id, $userId]);
+        $query->execute([(int)$id, $userId, (int)$blog['id']]);
         $account = $query->fetch();
         if (!$account) {
             $this->render($userId, 'This Mastodon account was not found.');
@@ -210,16 +251,17 @@ final class MastodonAccountsController {
         $userId = $this->userId();
         Security::verifyCsrf();
         $query = Database::connection()->prepare(
-            "SELECT p.id FROM posts p JOIN blogs b ON b.id=p.blog_id
+            "SELECT p.id,p.blog_id FROM posts p JOIN blogs b ON b.id=p.blog_id
              WHERE p.id=? AND b.user_id=? AND p.status='published'"
         );
         $query->execute([(int)$postId, $userId]);
-        if ($query->fetchColumn() === false) {
+        $post = $query->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($post)) {
             header('Location: /dashboard?error=mastodon_not_ready');
             return;
         }
-        $accounts = Database::connection()->prepare('SELECT id FROM mastodon_accounts WHERE user_id=?');
-        $accounts->execute([$userId]);
+        $accounts = Database::connection()->prepare('SELECT id FROM mastodon_accounts WHERE blog_id=? AND user_id=?');
+        $accounts->execute([(int)$post['blog_id'], $userId]);
         $accountIds = $accounts->fetchAll(PDO::FETCH_COLUMN);
         if ($accountIds === []) {
             header('Location: /dashboard?error=mastodon_not_ready');
@@ -234,25 +276,26 @@ final class MastodonAccountsController {
         header('Location: /dashboard?' . ($queued > 0 ? 'mastodon_queued=1' : 'mastodon_existing=1'));
     }
 
-    private function assertAccountCapacity(int $userId, string $instance, string $handle): void {
+    private function assertAccountCapacity(int $userId, int $blogId, string $instance, string $handle): void {
         $pdo = Database::connection();
         $existing = $pdo->prepare(
-            'SELECT COUNT(*) FROM mastodon_accounts WHERE user_id=? AND instance_url=? AND account_handle=?'
+            'SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=? AND instance_url=? AND account_handle=?'
         );
-        $existing->execute([$userId, $instance, mb_substr($handle, 0, 190)]);
+        $existing->execute([$blogId, $instance, mb_substr($handle, 0, 190)]);
         if ((int)$existing->fetchColumn() > 0) {
             return;
         }
-        $count = $pdo->prepare('SELECT COUNT(*) FROM mastodon_accounts WHERE user_id=?');
-        $count->execute([$userId]);
+        $count = $pdo->prepare('SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=?');
+        $count->execute([$blogId]);
         $limit = max(1, min(20, (int)setting('mastodon_account_limit', '3')));
         if ((int)$count->fetchColumn() >= $limit) {
-            throw new RuntimeException('The administrative limit of ' . $limit . ' Mastodon accounts has been reached.');
+            throw new RuntimeException('This blog has reached its limit of ' . $limit . ' Mastodon accounts.');
         }
     }
 
     private function saveAccount(
         int $userId,
+        int $blogId,
         string $instance,
         string $handle,
         string $token,
@@ -263,15 +306,16 @@ final class MastodonAccountsController {
         $pdo = Database::connection();
         $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         $sql = $driver === 'sqlite'
-            ? 'INSERT INTO mastodon_accounts(user_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,instance_url,account_handle) DO UPDATE SET
+            ? 'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(blog_id,instance_url,account_handle) DO UPDATE SET
                access_token_encrypted=excluded.access_token_encrypted,status_template=excluded.status_template,
                auto_publish=excluded.auto_publish,updated_at=excluded.updated_at'
-            : 'INSERT INTO mastodon_accounts(user_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE access_token_encrypted=VALUES(access_token_encrypted),
+            : 'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE access_token_encrypted=VALUES(access_token_encrypted),
                status_template=VALUES(status_template),auto_publish=VALUES(auto_publish),updated_at=VALUES(updated_at)';
         $pdo->prepare($sql)->execute([
             $userId,
+            $blogId,
             $instance,
             $handle,
             Security::encrypt($token),
@@ -290,22 +334,29 @@ final class MastodonAccountsController {
         bool $saved = false
     ): void {
         $pdo = Database::connection();
+        $blog = $this->blog($userId);
+        if ($blog === null) {
+            header('Location: /settings/blogs');
+            return;
+        }
         $accounts = $pdo->prepare(
             'SELECT id,instance_url,account_handle,status_template,auto_publish,updated_at
-             FROM mastodon_accounts WHERE user_id=? ORDER BY id'
+             FROM mastodon_accounts WHERE blog_id=? AND user_id=? ORDER BY id'
         );
-        $accounts->execute([$userId]);
+        $accounts->execute([(int)$blog['id'], $userId]);
         $outbox = $pdo->prepare(
             'SELECT o.status,o.last_error,o.updated_at,p.title,p.slug,a.account_handle
              FROM mastodon_account_outbox o JOIN posts p ON p.id=o.post_id
              JOIN mastodon_accounts a ON a.id=o.account_id
-             JOIN blogs b ON b.id=p.blog_id WHERE b.user_id=? ORDER BY o.created_at DESC LIMIT 20'
+             JOIN blogs b ON b.id=p.blog_id
+             WHERE b.id=? AND b.user_id=? ORDER BY o.created_at DESC LIMIT 20'
         );
-        $outbox->execute([$userId]);
+        $outbox->execute([(int)$blog['id'], $userId]);
         $limit = max(1, min(20, (int)setting('mastodon_account_limit', '3')));
-        $count = $pdo->prepare('SELECT COUNT(*) FROM mastodon_accounts WHERE user_id=?');
-        $count->execute([$userId]);
+        $count = $pdo->prepare('SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=?');
+        $count->execute([(int)$blog['id']]);
         View::render('mastodon_settings', [
+            'blog' => $blog,
             'accounts' => $accounts->fetchAll(),
             'outbox' => $outbox->fetchAll(),
             'accountCount' => (int)$count->fetchColumn(),
@@ -316,5 +367,17 @@ final class MastodonAccountsController {
             'saved' => $saved,
             'disconnected' => ($_GET['disconnected'] ?? '') === '1',
         ]);
+    }
+
+    private function blog(int $userId): ?array {
+        $requestedBlogId = filter_var(
+            $_GET['blog_id'] ?? null,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+        if ($requestedBlogId !== false && $requestedBlogId !== null) {
+            return BlogContext::select(Database::connection(), $userId, (int)$requestedBlogId);
+        }
+        return BlogContext::current(Database::connection(), $userId);
     }
 }
