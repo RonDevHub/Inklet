@@ -1,24 +1,69 @@
 <?php
 declare(strict_types=1);
-require dirname(__DIR__).'/bootstrap.php';
 use Inklet\Core\App;
 use Inklet\Core\ContentSecurityPolicy;
 use Inklet\Core\Migrator;
 use Inklet\Core\Security;
 use Inklet\Services\Captcha;
+
+function inkletStaticErrorPage(string $title, string $message): void {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex, nofollow');
+    $safeTitle = htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $safeMessage = htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width"><title>' . $safeTitle . ' · Inklet</title>'
+        . '<style>@font-face{font-family:"Inklet SF Pro";src:url("/assets/fonts/SF-Pro.ttf") format("truetype");font-style:normal;'
+        . 'font-weight:400;font-display:swap}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f1eb;color:#222a28;'
+        . 'font:16px/1.6 "Inklet SF Pro",Arial,sans-serif}.card{width:min(90%,38rem);padding:2rem;border:1px solid #d5d9d3;'
+        . 'border-radius:1.25rem;background:#fff;box-shadow:0 1.5rem 4rem #26372e14}.orbit{display:grid;place-items:center;'
+        . 'width:6rem;height:6rem;margin:0 auto 1.5rem;border:1px dashed #568b71;border-radius:50%;color:#38664f;'
+        . 'font-weight:750;animation:turn 18s linear infinite}.card{text-align:center}h1{line-height:1.15}'
+        . 'a{display:inline-block;margin-top:1rem;padding:.65rem 1rem;border-radius:.5rem;background:#38664f;color:white;'
+        . 'text-decoration:none}@keyframes turn{to{rotate:1turn}}@media(prefers-reduced-motion:reduce){.orbit{animation:none}}'
+        . '</style></head><body><main class="card"><div class="orbit" aria-hidden="true">INKLET</div><h1>'
+        . $safeTitle . '</h1><p>' . $safeMessage . '</p><a href="/">Try again</a></main></body></html>';
+}
+
+set_exception_handler(static function (Throwable $error): void {
+    error_log('Inklet request failed (' . get_class($error) . '): ' . $error->getMessage());
+    if (headers_sent()) {
+        return;
+    }
+    try {
+        \Inklet\Services\ErrorPages::render('server-error');
+    } catch (Throwable $renderError) {
+        error_log('Inklet server-error page rendering failed (' . get_class($renderError) . ').');
+        inkletStaticErrorPage(
+            'Something went wrong.',
+            'Inklet could not complete this request. Please try again in a moment.'
+        );
+    }
+});
+
+require dirname(__DIR__).'/bootstrap.php';
+
 try {
     Migrator::run(App::$basePath);
 } catch (Throwable $e) {
     error_log('Inklet database bootstrap failed (' . get_class($e) . ').');
-    http_response_code(500);
-    exit('The database could not be set up. Please check the database connection and file permissions.');
+    inkletStaticErrorPage(
+        'Inklet is unavailable.',
+        'The database could not be set up. Please check the database connection and file permissions.'
+    );
+    exit;
 }
 try {
     Security::assertKeyConfigured();
 } catch (RuntimeException $e) {
     error_log('Inklet refused to start because APP_KEY is invalid.');
-    http_response_code(500);
-    exit('Application encryption key is missing, invalid, or cannot be stored securely.');
+    inkletStaticErrorPage(
+        'Inklet is unavailable.',
+        'The application encryption key is missing, invalid, or cannot be stored securely.'
+    );
+    exit;
 }
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
