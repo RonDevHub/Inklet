@@ -100,6 +100,7 @@ final class AdminController {
             'inactivity_reminder_days' => (string)max(0, min(3650, (int)($_POST['inactivity_reminder_days'] ?? 0))),
             'inactivity_delete_days' => (string)max(0, min(3650, (int)($_POST['inactivity_delete_days'] ?? 0))),
             'mastodon_account_limit' => (string)max(1, min(20, (int)($_POST['mastodon_account_limit'] ?? 3))),
+            'blog_signature_max_length' => (string)max(2001, min(100000, (int)($_POST['blog_signature_max_length'] ?? 10000))),
             'notify_admin_pending' => $mode === 'multi' && isset($_POST['notify_admin_pending']) ? '1' : '0',
             'admin_css' => self::postString('admin_css'),
             'admin_head_code' => self::postString('admin_head_code'),
