@@ -1,6 +1,7 @@
 ### Changelog
 
 ### Added
+* Add administrator-configurable multiple blogs per account, with a blog manager and independent Mastodon connections and limits for each blog.
 * Add per-blog custom CSS, scoped to public blog content.
 * Add administrator-managed privacy, imprint, and blogging-rules pages, with optional footer links and required registration consent when rules are configured.
 * Add token-confirmed email-address changes for both account holders and administrators.

@@ -15,6 +15,7 @@ use Inklet\Controllers\MaintenanceController;
 use Inklet\Controllers\UnderAttackController;
 use Inklet\Controllers\LegalController;
 use Inklet\Controllers\EmailChangeController;
+use Inklet\Controllers\BlogManagementController;
 return [
  ['GET','~^/under-attack$~',[UnderAttackController::class,'challenge']],
  ['POST','~^/under-attack/verify$~',[UnderAttackController::class,'verify']],
@@ -48,6 +49,10 @@ return [
  ['GET','~^/dashboard/export$~',[PostTransferController::class,'export']],
  ['POST','~^/dashboard/import$~',[PostTransferController::class,'import']],
  ['GET','~^/settings$~',[AccountController::class,'settings']],['POST','~^/settings$~',[AccountController::class,'settings']],
+ ['GET','~^/settings/blogs$~',[BlogManagementController::class,'index']],
+ ['POST','~^/settings/blogs/create$~',[BlogManagementController::class,'create']],
+ ['POST','~^/settings/blogs/select$~',[BlogManagementController::class,'select']],
+ ['POST','~^/settings/blogs/delete/([0-9]+)$~',[BlogManagementController::class,'delete']],
  ['POST','~^/settings/delete-blog$~',[AccountController::class,'deleteBlog']],
  ['POST','~^/settings/delete-account$~',[AccountController::class,'deleteAccount']],
  ['GET','~^/settings/security$~',[SecurityController::class,'settings']],['POST','~^/settings/security$~',[SecurityController::class,'settings']],
