@@ -9,6 +9,13 @@ declare(strict_types=1);
     <label for="username">Username (3-30 characters)</label><input id="username" name="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{2,29}" autocomplete="username">
     <label for="email">E-Mail</label><input id="email" type="email" name="email" required maxlength="254">
     <label for="password">Password (at least 12 characters)</label><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password">
+    <?php if (!empty($bloggingRulesConfigured)): ?>
+        <input type="hidden" name="blogging_rules_hash" value="<?= \Inklet\Core\Security::e($bloggingRulesHash ?? '') ?>">
+        <label class="toggle-option">
+            <input class="toggle-switch" type="checkbox" name="accept_blog_rules" value="1" required>
+            <span>I have read and agree to the <a href="/legal/blogging-rules" target="_blank" rel="noopener noreferrer">blogging rules</a>.</span>
+        </label>
+    <?php endif; ?>
     <?php if (!empty($captcha['enabled'])): ?>
         <?php if ($captcha['provider'] === 'turnstile'): ?>
             <div class="cf-turnstile" data-sitekey="<?= \Inklet\Core\Security::e($captcha['site_key']) ?>"></div>
