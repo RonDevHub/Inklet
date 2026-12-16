@@ -8,6 +8,7 @@ use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\Captcha;
+use Inklet\Services\EmailChange;
 use Inklet\Services\Mailer;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\Maintenance;
@@ -34,12 +35,16 @@ final class AdminController {
         $this->admin();
         header('Cache-Control: no-store');
         header('Referrer-Policy: no-referrer');
-        $users = Database::connection()->query(
+        $userQuery = Database::connection()->prepare(
             'SELECT u.id,u.email,p.username,u.status,u.is_admin,u.created_at,u.last_login_at,
-                    b.title AS blog_title
+                    b.title AS blog_title,ect.pending_email
              FROM users u LEFT JOIN user_profiles p ON p.user_id=u.id
-             LEFT JOIN blogs b ON b.user_id=u.id ORDER BY u.created_at DESC'
-        )->fetchAll();
+             LEFT JOIN blogs b ON b.user_id=u.id
+             LEFT JOIN email_change_tokens ect ON ect.user_id=u.id AND ect.expires_at>=?
+             ORDER BY u.created_at DESC'
+        );
+        $userQuery->execute([time()]);
+        $users = $userQuery->fetchAll();
         View::render('admin', [
             'users' => $users,
             'settings' => all_settings(),
@@ -93,6 +98,9 @@ final class AdminController {
             'registration_enabled' => $mode === 'multi' && isset($_POST['registration_enabled']) ? '1' : '0',
             'approval_required' => $mode === 'multi' && isset($_POST['approval_required']) ? '1' : '0',
             'service_name' => mb_substr(trim(self::postString('service_name', 'Inklet')), 0, 120),
+            'legal_privacy' => self::postString('legal_privacy'),
+            'legal_imprint' => self::postString('legal_imprint'),
+            'blogging_rules' => self::postString('blogging_rules'),
             'blocked_domains' => mb_substr(trim(self::postString('blocked_domains')), 0, 2000),
             'login_attempts' => (string)max(1, min(100, (int)($_POST['login_attempts'] ?? 5))),
             'login_lock_minutes' => (string)max(1, min(1440, (int)($_POST['login_lock_minutes'] ?? 15))),
@@ -107,6 +115,12 @@ final class AdminController {
             'admin_script_origins' => implode(', ', $scriptOrigins),
             'admin_footer_code' => self::postString('admin_footer_code'),
         ];
+        if (mb_strlen($values['legal_privacy']) > 30000
+            || mb_strlen($values['legal_imprint']) > 30000
+            || mb_strlen($values['blogging_rules']) > 30000) {
+            header('Location: /admin?error=legal_text_too_long');
+            return;
+        }
         if (strlen($values['admin_css']) > 20000 || strlen($values['admin_head_code']) > 10000
             || strlen($values['admin_footer_code']) > 10000) {
             header('Location: /admin?error=custom_code_too_long');
@@ -348,7 +362,11 @@ final class AdminController {
              WHERE u.email=? OR p.username=? LIMIT 1'
         );
         $duplicate->execute([$email, $username]);
-        if ($duplicate->fetchColumn() !== false) {
+        $reservedEmail = $pdo->prepare(
+            'SELECT user_id FROM email_change_tokens WHERE pending_email=? AND expires_at>=? LIMIT 1'
+        );
+        $reservedEmail->execute([$email, time()]);
+        if ($duplicate->fetchColumn() !== false || $reservedEmail->fetchColumn() !== false) {
             header('Location: /admin?error=duplicate_user');
             return;
         }
@@ -412,7 +430,7 @@ final class AdminController {
         $pdo->beginTransaction();
         try {
             ActiveAdministratorGuard::lockActive($pdo);
-            $query = $pdo->prepare('SELECT id,is_admin,status FROM users WHERE id=?');
+            $query = $pdo->prepare('SELECT id,email,is_admin,status FROM users WHERE id=?');
             $query->execute([$userId]);
             $target = $query->fetch();
             if (!$target) {
@@ -477,12 +495,24 @@ final class AdminController {
                 header('Location: /admin?error=duplicate_user');
                 return;
             }
+            $emailChanged = mb_strtolower((string)$target['email']) !== $email;
+            if ($emailChanged && !Mailer::isConfigured()) {
+                $pdo->rollBack();
+                header('Location: /admin?error=email_change_smtp_unavailable');
+                return;
+            }
+            $emailChangeToken = null;
+            if ($emailChanged) {
+                $emailChangeToken = EmailChange::queue($pdo, $userId, $email);
+            } elseif (isset($_POST['cancel_pending_email'])) {
+                $pdo->prepare('DELETE FROM email_change_tokens WHERE user_id=?')->execute([$userId]);
+            }
             if ($password === '') {
-                $update = $pdo->prepare('UPDATE users SET email=?,status=?,is_admin=? WHERE id=?');
-                $update->execute([$email, $status, $isAdmin, $userId]);
+                $update = $pdo->prepare('UPDATE users SET status=?,is_admin=? WHERE id=?');
+                $update->execute([$status, $isAdmin, $userId]);
             } else {
-                $update = $pdo->prepare('UPDATE users SET email=?,status=?,is_admin=?,password_hash=? WHERE id=?');
-                $update->execute([$email, $status, $isAdmin, password_hash($password, PASSWORD_DEFAULT), $userId]);
+                $update = $pdo->prepare('UPDATE users SET status=?,is_admin=?,password_hash=? WHERE id=?');
+                $update->execute([$status, $isAdmin, password_hash($password, PASSWORD_DEFAULT), $userId]);
             }
             $profile = $pdo->prepare('UPDATE user_profiles SET username=? WHERE user_id=?');
             $profile->execute([$username, $userId]);
@@ -490,11 +520,25 @@ final class AdminController {
                 $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$userId]);
             }
             $pdo->commit();
+        } catch (\InvalidArgumentException $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            header('Location: /admin?error=email_change_unavailable');
+            return;
         } catch (\Throwable $error) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             throw $error;
+        }
+        if ($emailChangeToken !== null) {
+            try {
+                EmailChange::send($email, $emailChangeToken);
+            } catch (\RuntimeException $error) {
+                header('Location: /admin?error=email_confirmation_failed');
+                return;
+            }
         }
         header('Location: /admin?saved=1');
     }

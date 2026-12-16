@@ -145,6 +145,14 @@ final class AuthController {
             return;
         }
         Security::verifyCsrf();
+        $bloggingRules = setting('blogging_rules');
+        $bloggingRulesConfigured = trim($bloggingRules) !== '';
+        $bloggingRulesHash = $bloggingRulesConfigured ? hash('sha256', $bloggingRules) : '';
+        if ($bloggingRulesConfigured && ($this->postString('accept_blog_rules') !== '1'
+            || !hash_equals($bloggingRulesHash, $this->postString('blogging_rules_hash')))) {
+            $this->renderRegister('You must accept the blogging rules to create an account.');
+            return;
+        }
         if (!$this->verifyCaptcha('registration')) {
             $emailInput = is_string($_POST['email'] ?? null)
                 ? mb_substr(mb_strtolower(trim($_POST['email'])), 0, 254)
@@ -186,6 +194,15 @@ final class AuthController {
         $pdo = Database::connection();
         try {
             $pdo->beginTransaction();
+            $reservedEmail = $pdo->prepare(
+                'SELECT user_id FROM email_change_tokens WHERE pending_email=? AND expires_at>=? LIMIT 1'
+            );
+            $reservedEmail->execute([$email, time()]);
+            if ($reservedEmail->fetchColumn() !== false) {
+                $pdo->rollBack();
+                $this->renderRegister('Registration not possible (email or username may already be assigned).');
+                return;
+            }
             $existingUsername = $pdo->prepare(
                 'SELECT COUNT(*) FROM user_profiles WHERE username=?'
             );
@@ -196,9 +213,18 @@ final class AuthController {
                 return;
             }
             $create = $pdo->prepare(
-                'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,?,?)'
+                'INSERT INTO users(email,password_hash,status,is_admin,created_at,blogging_rules_accepted_at,blogging_rules_hash)
+                 VALUES(?,?,?,?,?,?,?)'
             );
-            $create->execute([$email, password_hash($password, PASSWORD_DEFAULT), $status, 0, time()]);
+            $create->execute([
+                $email,
+                password_hash($password, PASSWORD_DEFAULT),
+                $status,
+                0,
+                time(),
+                $bloggingRulesConfigured ? time() : null,
+                $bloggingRulesConfigured ? hash('sha256', $bloggingRules) : null,
+            ]);
             $userId = (int)$pdo->lastInsertId();
             $profile = $pdo->prepare('INSERT INTO user_profiles(user_id,username) VALUES(?,?)');
             $profile->execute([$userId, $username]);
@@ -522,7 +548,14 @@ final class AuthController {
     }
 
     private function renderRegister(?string $error = null): void {
-        View::render('register', ['error' => $error, 'captcha' => $this->captchaView('registration')]);
+        $bloggingRules = setting('blogging_rules');
+        $bloggingRulesConfigured = trim($bloggingRules) !== '';
+        View::render('register', [
+            'error' => $error,
+            'captcha' => $this->captchaView('registration'),
+            'bloggingRulesConfigured' => $bloggingRulesConfigured,
+            'bloggingRulesHash' => $bloggingRulesConfigured ? hash('sha256', $bloggingRules) : '',
+        ]);
     }
 
     private function captchaView(string $context): array {

@@ -379,7 +379,30 @@ final class BlogController {
             || (is_string($rawBlogSlug) && preg_match('/^[a-z0-9-]+$/', $rawBlogSlug) === 1);
         $blogSlug = $validBlogScope && is_string($rawBlogSlug) ? $rawBlogSlug : null;
         $posts = $term === '' || !$validBlogScope ? [] : $this->posts($term, $blogSlug);
-        View::render('search', ['posts' => $posts, 'term' => $term, 'blogSlug' => $blogSlug]);
+        $viewData = ['posts' => $posts, 'term' => $term, 'blogSlug' => $blogSlug];
+        if ($blogSlug !== null) {
+            $query = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
+            $query->execute([$blogSlug]);
+            $blog = $query->fetch();
+            if (!$blog) {
+                http_response_code(404);
+                return;
+            }
+            $imageQuery = Database::connection()->prepare(
+                'SELECT kind,filename FROM upload_metadata WHERE blog_id=?'
+            );
+            $imageQuery->execute([(int)$blog['id']]);
+            $images = [];
+            foreach ($imageQuery->fetchAll() as $image) {
+                $images[$image['kind']] = $image;
+            }
+            $viewData['blog'] = $blog;
+            $viewData['images'] = $images;
+            $viewData['blogDescriptionHtml'] = $this->blogDescription($blog);
+            $viewData['title'] = ($term === '' ? 'Search' : 'Search: ' . $term)
+                . ' · ' . (string)$blog['title'];
+        }
+        View::render('search', $viewData);
     }
 
     public function tag(string $slug): void {
