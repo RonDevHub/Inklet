@@ -8,9 +8,40 @@ declare(strict_types=1);
 <?php if (($_GET['error'] ?? '') === 'no_posts_selected'): ?><p class="error">Select at least one post to delete.</p><?php endif; ?>
 <?php if (($_GET['error'] ?? '') === 'invalid_post_selection'): ?><p class="error">The selected posts could not be verified. Please refresh the dashboard and try again.</p><?php endif; ?>
 <p>Logged in as <?= \Inklet\Core\Security::e($user['email']) ?></p>
+<?php if ($blogs !== []): ?>
+    <section class="active-blog-panel" aria-label="Current blog">
+        <div>
+            <p class="active-blog-panel__eyebrow">Currently working in</p>
+            <h2><?= \Inklet\Core\Security::e($activeBlog['title']) ?></h2>
+            <a href="<?= \Inklet\Core\Security::e(blog_path((string)$activeBlog['slug'])) ?>"><?= \Inklet\Core\Security::e(blog_path((string)$activeBlog['slug'])) ?></a>
+        </div>
+        <?php if (count($blogs) > 1): ?>
+            <form method="post" action="/settings/blogs/select" class="active-blog-switcher">
+                <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+                <input type="hidden" name="return_to" value="dashboard">
+                <label for="active-blog-id">Switch blog</label>
+                <div>
+                    <select id="active-blog-id" name="blog_id">
+                        <?php foreach ($blogs as $listedBlog): ?>
+                            <option value="<?= (int)$listedBlog['id'] ?>" <?= (int)$listedBlog['id'] === (int)$activeBlog['id'] ? 'selected' : '' ?>><?= \Inklet\Core\Security::e($listedBlog['title']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit">Switch</button>
+                </div>
+            </form>
+        <?php endif; ?>
+        <a class="button active-blog-panel__manage" href="/settings/blogs">Manage blogs <span><?= count($blogs) ?> / <?= (int)$blogLimit ?></span></a>
+    </section>
+<?php else: ?>
+    <section class="post-list__empty">
+        <strong>No blog yet</strong>
+        <p>Create a blog to start writing and publishing.</p>
+        <a class="button" href="/settings/blogs">Create your first blog</a>
+    </section>
+<?php endif; ?>
 <?php if (!empty($blogUrl)): ?><p>Your Blog: <a href="<?= \Inklet\Core\Security::e($blogUrl) ?>"><?= \Inklet\Core\Security::e($blogUrl) ?></a></p><?php endif; ?>
 <div class="dashboard-toolbar">
-    <a class="button" href="/editor">Write a new post</a>
+    <?php if ($activeBlog !== false): ?><a class="button" href="/editor">Write a new post in <?= \Inklet\Core\Security::e($activeBlog['title']) ?></a><?php endif; ?>
     <a class="button" href="/settings">Account Settings</a>
     <?php if ($user['is_admin']): ?><a class="button" href="/admin">Administration</a><?php endif; ?>
     <form method="post" action="/logout" class="post-card__inline-form">

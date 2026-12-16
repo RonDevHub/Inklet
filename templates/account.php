@@ -57,15 +57,17 @@ declare(strict_types=1);
     </div>
     <?php if ($blog): ?>
         <section class="destructive-actions settings-danger-card">
-            <h3>Delete your blog</h3>
-            <p>Delete <?= \Inklet\Core\Security::e($blog['title']) ?> and permanently remove all its posts and uploads. Your user account will remain active.</p>
+            <h3>Manage your blogs</h3>
+            <p>Currently selected: <?= \Inklet\Core\Security::e($blog['title']) ?>. Manage all your blogs, switch between them, or create another one.</p>
+            <a class="button" href="/settings/blogs">Manage blogs</a>
             <button type="button" class="danger-button" data-confirm-open="delete-blog-dialog" aria-haspopup="dialog" aria-controls="delete-blog-dialog">Delete blog</button>
         </section>
         <dialog class="confirm-dialog" id="delete-blog-dialog" aria-labelledby="delete-blog-title"<?= !empty($deleteBlogError) ? ' data-confirm-autoshow' : '' ?>>
             <form method="post" action="/settings/delete-blog">
                 <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-                <h2 id="delete-blog-title">Permanently delete your blog?</h2>
-                <p>This deletes the blog, every post, and its uploaded media. Your account will not be deleted. This cannot be undone.</p>
+                <input type="hidden" name="blog_id" value="<?= (int)$blog['id'] ?>">
+                <h2 id="delete-blog-title">Permanently delete this blog?</h2>
+                <p>This deletes <?= \Inklet\Core\Security::e($blog['title']) ?>, its posts, media, and Mastodon connections. Your account and other blogs will remain.</p>
                 <?php if (!empty($deleteBlogError)): ?><p class="error"><?= \Inklet\Core\Security::e($deleteBlogError) ?></p><?php endif; ?>
                 <label for="delete-blog-password">Current password</label>
                 <input id="delete-blog-password" name="current_password" type="password" required autocomplete="current-password">
@@ -80,23 +82,23 @@ declare(strict_types=1);
     <?php endif; ?>
     <section class="destructive-actions settings-danger-card">
         <h3>Delete your account</h3>
-        <p>This permanently deletes your user account, blog, all posts, and associated uploads. You will be signed out and this cannot be undone.</p>
+        <p>This permanently deletes your user account, all blogs, posts, Mastodon connections, and associated uploads. You will be signed out and this cannot be undone.</p>
         <?php if (!empty($lastActiveAdministrator)): ?>
             <p class="error">The last active administrator cannot delete this account. Promote another active administrator first.</p>
         <?php else: ?>
-            <button type="button" class="danger-button" data-confirm-open="delete-account-dialog" aria-haspopup="dialog" aria-controls="delete-account-dialog">Delete account and blog</button>
+            <button type="button" class="danger-button" data-confirm-open="delete-account-dialog" aria-haspopup="dialog" aria-controls="delete-account-dialog">Delete account and all blogs</button>
             <dialog class="confirm-dialog" id="delete-account-dialog" aria-labelledby="delete-account-title"<?= !empty($deleteAccountError) ? ' data-confirm-autoshow' : '' ?>>
                 <form method="post" action="/settings/delete-account">
                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                     <h2 id="delete-account-title">Permanently delete your account?</h2>
-                    <p>Your account, blog, all posts, settings, and associated uploads will be deleted permanently. This does not remove copies already published to Mastodon.</p>
+                    <p>Your account, all blogs, posts, settings, Mastodon connections, and associated uploads will be deleted permanently. This does not remove copies already published to Mastodon.</p>
                     <?php if (!empty($deleteAccountError)): ?><p class="error"><?= \Inklet\Core\Security::e($deleteAccountError) ?></p><?php endif; ?>
                     <label for="delete-account-password">Current password</label>
                     <input id="delete-account-password" name="current_password" type="password" required autocomplete="current-password">
                     <label for="delete-account-confirmation">Type <code>DELETE ACCOUNT</code> to confirm</label>
                     <input id="delete-account-confirmation" name="delete_confirmation" required pattern="DELETE ACCOUNT" title="Type DELETE ACCOUNT exactly" autocomplete="off">
                     <div class="confirm-dialog-actions">
-                        <button class="danger-button">Delete account and blog</button>
+                        <button class="danger-button">Delete account and all blogs</button>
                         <button type="button" data-confirm-close>Cancel</button>
                     </div>
                 </form>

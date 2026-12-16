@@ -267,6 +267,34 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <style>
 <?php foreach (\Inklet\Services\BlogFonts::assets() as $font): ?>@font-face{font-family:<?= json_encode($font['family'], JSON_THROW_ON_ERROR) ?>;src:url("/assets/fonts/<?= \Inklet\Core\Security::e($font['file']) ?>") format("<?= str_ends_with($font['file'], '.woff2') ? 'woff2' : 'truetype' ?>");font-style:normal;font-weight:400;font-display:swap}<?php endforeach; ?>
 :root{--accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>;--background:<?= \Inklet\Core\Security::e($palette['background']) ?>;--text:<?= \Inklet\Core\Security::e($palette['text']) ?>;--button-text:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;--surface:color-mix(in srgb,var(--background) 94%,var(--text));--border:color-mix(in srgb,var(--text) 24%,transparent);font-family:ui-serif,Georgia,serif;color:var(--text);background:var(--background);line-height:1.7;color-scheme:light<?php if ($usesBlogDesign): ?>;--blog-title-font:<?= $blogTitleFont ?>;--blog-article-font:<?= $blogArticleFont ?>;--blog-code-font:<?= $blogCodeFont ?><?php endif; ?>}*{box-sizing:border-box}body{margin:0;font-family:var(--blog-article-font,ui-serif,Georgia,serif)}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid var(--border)}header a{text-decoration:none}h1,h2,h3,h4,h5,h6,.site-brand strong{font-family:var(--blog-title-font,inherit);line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid var(--border);border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:var(--accent);color:var(--button-text);padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:color-mix(in srgb,var(--text) 62%,var(--background))}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:var(--blog-code-font,ui-monospace,monospace)}pre{overflow:auto;background:var(--surface);padding:1rem}.error{color:#a22}.post-body img,.post-body audio{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid var(--border);margin-top:4rem;color:color-mix(in srgb,var(--text) 62%,var(--background))}.reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:9999;background:rgba(128,128,128,.25);pointer-events:none}.reading-progress>span{display:block;width:0;height:100%;background:var(--reading-accent);transition:width .1s linear}@media(prefers-reduced-motion:reduce){.reading-progress>span{transition:none}}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid var(--border);border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
+.active-blog-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,20rem) auto;align-items:center;gap:1rem;margin:1.2rem 0;padding:1rem 1.15rem;border:1px solid color-mix(in srgb,var(--accent) 25%,var(--border));border-radius:14px;background:color-mix(in srgb,var(--accent) 5%,var(--background))}
+.active-blog-panel__eyebrow{margin:0;color:var(--accent);font-size:.72rem;font-weight:750;letter-spacing:.1em;text-transform:uppercase}
+.active-blog-panel h2{margin:.12rem 0;font-size:1.25rem}
+.active-blog-panel>div>a{font-size:.85rem;text-decoration:none}
+.active-blog-switcher label{display:block;margin:0 0 .25rem;font-size:.8rem;font-weight:700}
+.active-blog-switcher>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem}
+.active-blog-switcher select{min-width:0;margin:0;padding:.48rem .6rem}
+.active-blog-switcher button{padding:.45rem .7rem}
+.active-blog-panel__manage{display:flex;align-items:center;gap:.55rem;white-space:nowrap}
+.active-blog-panel__manage span{padding:.1rem .42rem;border-radius:999px;background:#ffffff30;font-size:.75rem}
+.blog-manager-summary{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin:1rem 0;padding:.9rem 1rem;border:1px solid var(--border);border-radius:12px;background:color-mix(in srgb,var(--text) 2%,var(--background));color:color-mix(in srgb,var(--text) 70%,var(--background))}
+.blog-manager-summary__count{padding:.25rem .7rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 12%,var(--background));color:var(--accent);font-weight:750}
+.blog-manager-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1rem;margin:1rem 0}
+.blog-manager-card{min-width:0;padding:1.1rem;border:1px solid var(--border);border-radius:14px;background:color-mix(in srgb,var(--text) 2%,var(--background));box-shadow:0 5px 18px color-mix(in srgb,var(--text) 5%,transparent)}
+.blog-manager-card--active{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 12%,transparent),0 5px 18px color-mix(in srgb,var(--text) 5%,transparent)}
+.blog-manager-card__top{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-height:2.6rem}
+.blog-manager-card__mark{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:12px;background:color-mix(in srgb,var(--accent) 14%,var(--background));color:var(--accent);font-size:1.2rem;font-weight:800}
+.blog-manager-card h2{margin:.8rem 0 .1rem;font-size:1.35rem}
+.blog-manager-card__url{display:block;overflow-wrap:anywhere;font-size:.86rem}
+.blog-manager-card__stats{margin:.65rem 0;color:color-mix(in srgb,var(--text) 65%,var(--background));font-size:.84rem}
+.blog-manager-card__actions{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:1rem}
+.blog-manager-card__actions form{margin:0}
+.blog-manager-card__actions .button,.blog-manager-card__actions button{display:inline-flex;align-items:center;min-height:2.5rem;padding:.5rem .7rem;font-size:.84rem;text-decoration:none}
+.blog-manager-card__secondary{border:1px solid var(--border);background:transparent;color:inherit}
+.blog-manager-create{max-width:38rem}
+.blog-manager-create form{margin:0}
+@media(max-width:720px){.active-blog-panel{grid-template-columns:minmax(0,1fr) auto}.active-blog-switcher{grid-column:1/-1;grid-row:2}.active-blog-panel__manage{grid-column:2;grid-row:1}}
+@media(max-width:420px){.active-blog-panel{grid-template-columns:1fr}.active-blog-panel__manage{grid-column:1;grid-row:auto;justify-content:center}.active-blog-switcher{grid-column:1;grid-row:auto}}
 .blog-search,.search-form{max-width:42rem;margin:1.5rem 0;padding:1.15rem 1.25rem;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--border));border-radius:16px;background:color-mix(in srgb,var(--accent) 4%,var(--background));box-shadow:0 8px 26px color-mix(in srgb,var(--text) 6%,transparent)}
 .blog-search>label,.search-form>label{display:block;margin:0 0 .45rem;font-size:.88rem;font-weight:700;letter-spacing:.015em}
 .blog-search__controls,.search-form__controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.55rem;align-items:center}
@@ -424,6 +452,7 @@ input[type=file]::file-selector-button{margin-right:.75rem;padding:.42rem .75rem
 .settings-recovery-card li{padding:.45rem .65rem;border:1px solid color-mix(in srgb,var(--text) 14%,transparent);border-radius:7px}
 .settings-security-uri code{overflow-wrap:anywhere}
 .confirm-dialog{width:min(34rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);overflow:auto;padding:1.5rem;border:1px solid var(--border);border-radius:12px;background:var(--background);color:var(--text);box-shadow:0 16px 48px #0005}
+.confirm-dialog--fallback-open{position:fixed;inset:0;margin:auto;z-index:1000;box-shadow:0 0 0 100vmax #0009,0 16px 48px #0005}
 .confirm-dialog::backdrop{background:#0009}
 .confirm-dialog form{margin:0}
 .confirm-dialog-actions{display:flex;justify-content:flex-end;gap:.75rem;flex-wrap:wrap;margin-top:1.25rem}
@@ -717,7 +746,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 <?= $footer_code ?? '' ?>
 <?= setting('admin_footer_code', '') ?>
 <?php if ($name === 'admin'): ?><script src="/assets/admin-tabs.js" defer></script><?php endif; ?>
-<?php if (in_array($name, ['admin', 'account'], true)): ?><script src="/assets/confirm-dialog.js" defer></script><?php endif; ?>
+<?php if (in_array($name, ['admin', 'account', 'blogs'], true)): ?><script src="/assets/confirm-dialog.js" defer></script><?php endif; ?>
 <?php if ($name === 'editor'): ?><script src="/assets/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/editor.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'blog_settings'): ?><script src="/assets/blog-settings.js" defer></script><?php endif; ?>
 <?php if ($name === 'dashboard'): ?><script src="/assets/dashboard.js" defer></script><?php endif; ?>

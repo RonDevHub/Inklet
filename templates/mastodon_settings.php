@@ -3,8 +3,9 @@ declare(strict_types=1);
 ?>
 <h1>Mastodon accounts</h1>
 <?php require __DIR__ . '/settings_tabs.php'; ?>
-<p class="settings-status">Linked <?= (int)$accountCount ?> of <?= (int)$accountLimit ?> allowed accounts</p>
-<p class="settings-intro">Connect Mastodon accounts to publish your posts. OAuth requires a valid public HTTPS site URL.</p>
+<p class="settings-intro">Connections for <strong><?= \Inklet\Core\Security::e($blog['title'] ?? 'this blog') ?></strong> are separate from your other blogs.</p>
+<p class="settings-status">This blog: <?= (int)$accountCount ?> of <?= (int)$accountLimit ?> Mastodon accounts</p>
+<p class="settings-intro">Connect accounts to publish this blog's posts. OAuth requires a valid public HTTPS site URL.</p>
 <?php if (!empty($saved)): ?><p>The Mastodon settings have been saved.</p><?php endif; ?>
 <?php if (!empty($disconnected)): ?><p>The account has been disconnected.</p><?php endif; ?>
 <?php if (!empty($message)): ?><p class="<?= str_starts_with($message, 'Connection successful:') || str_starts_with($message, 'Mastodon account @') ? '' : 'error' ?>"><?= \Inklet\Core\Security::e($message) ?></p><?php endif; ?>
