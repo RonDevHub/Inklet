@@ -13,6 +13,8 @@ use Inklet\Controllers\MastodonAccountsController;
 use Inklet\Controllers\PostTransferController;
 use Inklet\Controllers\MaintenanceController;
 use Inklet\Controllers\UnderAttackController;
+use Inklet\Controllers\LegalController;
+use Inklet\Controllers\EmailChangeController;
 return [
  ['GET','~^/under-attack$~',[UnderAttackController::class,'challenge']],
  ['POST','~^/under-attack/verify$~',[UnderAttackController::class,'verify']],
@@ -25,6 +27,7 @@ return [
  ['GET','~^/draft-preview/([a-f0-9]{64})$~',[BlogController::class,'draftPreview']],
  ['GET','~^/blog/([a-z0-9-]+)/feed\.xml$~',[BlogController::class,'blogRss']],
  ['GET','~^/dokumentation$~',[HelpController::class,'writingGuide']],
+ ['GET','~^/legal/(privacy|imprint|blogging-rules)$~',[LegalController::class,'show']],
  ['GET','~^/cron/([a-f0-9]{64})$~',[MaintenanceController::class,'run']],
  ['GET','~^/search$~',[BlogController::class,'search']],
  ['GET','~^/tag/([a-z0-9-]+)$~',[BlogController::class,'tag']],
@@ -34,6 +37,7 @@ return [
  ['GET','~^/login$~',[AuthController::class,'login']],['POST','~^/login$~',[AuthController::class,'login']],
  ['GET','~^/register$~',[AuthController::class,'register']],['POST','~^/register$~',[AuthController::class,'register']],
  ['GET','~^/confirm$~',[AuthController::class,'confirmEmail']],['POST','~^/confirm$~',[AuthController::class,'confirmEmail']],
+ ['GET','~^/confirm-email-change$~',[EmailChangeController::class,'confirm']],['POST','~^/confirm-email-change$~',[EmailChangeController::class,'confirm']],
  ['GET','~^/resend-confirmation$~',[AuthController::class,'resendConfirmation']],['POST','~^/resend-confirmation$~',[AuthController::class,'resendConfirmation']],
  ['GET','~^/forgot-password$~',[AuthController::class,'forgotPassword']],['POST','~^/forgot-password$~',[AuthController::class,'forgotPassword']],
  ['GET','~^/reset-password$~',[AuthController::class,'resetPassword']],['POST','~^/reset-password$~',[AuthController::class,'resetPassword']],

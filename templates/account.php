@@ -23,6 +23,10 @@ declare(strict_types=1);
                 <input id="email" name="email" type="email" maxlength="254" required value="<?= \Inklet\Core\Security::e($account['email']) ?>">
             </div>
         </div>
+        <?php if (!empty($pendingEmail)): ?>
+            <p>Confirmation is pending for <?= \Inklet\Core\Security::e($pendingEmail) ?>. Your current address remains active until it is confirmed. Enter that address again to resend the confirmation.</p>
+            <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="cancel_pending_email" value="1"><span>Cancel this pending email change</span></label>
+        <?php endif; ?>
     </section>
     <section class="settings-card">
         <div class="settings-card__heading">

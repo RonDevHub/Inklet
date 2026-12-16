@@ -6,6 +6,8 @@ use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\ActiveAdministratorGuard;
+use Inklet\Services\EmailChange;
+use Inklet\Services\Mailer;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\RememberMe;
 
@@ -32,6 +34,7 @@ final class AccountController {
     public function settings(): void {
         $account = $this->account();
         $pdo = Database::connection();
+        $pendingEmail = EmailChange::pendingForUser($pdo, (int)$account['id']);
         $blogQuery = $pdo->prepare('SELECT id,title,description,slug,theme,accent_color FROM blogs WHERE user_id=?');
         $blogQuery->execute([$account['id']]);
         $blog = $blogQuery->fetch() ?: null;
@@ -74,39 +77,75 @@ final class AccountController {
 
             if ($error !== null) {
                 http_response_code(422);
-                View::render('account', compact('account', 'blog', 'error', 'lastActiveAdministrator'));
+                View::render('account', compact('account', 'blog', 'error', 'lastActiveAdministrator', 'pendingEmail'));
                 return;
             }
 
+            $emailChanged = mb_strtolower((string)$account['email']) !== $email;
+            if ($emailChanged && !Mailer::isConfigured()) {
+                http_response_code(422);
+                $error = 'Configure email delivery before changing your email address.';
+                View::render('account', compact('account', 'blog', 'error', 'lastActiveAdministrator', 'pendingEmail'));
+                return;
+            }
+
+            $emailChangeToken = null;
+            $passwordHash = $newPassword === '' ? $account['password_hash'] : password_hash($newPassword, PASSWORD_DEFAULT);
             $pdo->beginTransaction();
             try {
-                $updateAccount = $pdo->prepare('UPDATE users SET email=?,password_hash=? WHERE id=?');
-                $passwordHash = $newPassword === '' ? $account['password_hash'] : password_hash($newPassword, PASSWORD_DEFAULT);
-                $updateAccount->execute([$email, $passwordHash, $account['id']]);
+                if ($emailChanged) {
+                    $emailChangeToken = EmailChange::queue($pdo, (int)$account['id'], $email);
+                } elseif (isset($_POST['cancel_pending_email'])) {
+                    $pdo->prepare('DELETE FROM email_change_tokens WHERE user_id=?')->execute([(int)$account['id']]);
+                }
+                $updateAccount = $pdo->prepare('UPDATE users SET password_hash=? WHERE id=?');
+                $updateAccount->execute([$passwordHash, $account['id']]);
                 $updateProfile = $pdo->prepare('UPDATE user_profiles SET username=? WHERE user_id=?');
                 $updateProfile->execute([$username, $account['id']]);
                 if ($newPassword !== '') {
                     $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([(int)$account['id']]);
                 }
                 $pdo->commit();
-                if ($newPassword !== '') {
-                    RememberMe::clearCookie();
-                    session_regenerate_id(true);
-                    unset($_SESSION['_csrf']);
-                }
-                header('Location: /settings?saved=1');
-            } catch (\Throwable $error) {
+            } catch (\InvalidArgumentException $exception) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                throw $error;
+                http_response_code(422);
+                $error = 'That email address is already in use or awaiting confirmation.';
+                View::render('account', compact('account', 'blog', 'error', 'lastActiveAdministrator', 'pendingEmail'));
+                return;
+            } catch (\Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $exception;
             }
+            if ($newPassword !== '') {
+                RememberMe::clearCookie();
+                session_regenerate_id(true);
+                unset($_SESSION['_csrf']);
+            }
+            $account['username'] = $username;
+            $account['password_hash'] = $passwordHash;
+            if ($emailChangeToken !== null) {
+                try {
+                    EmailChange::send($email, $emailChangeToken);
+                } catch (\RuntimeException $deliveryError) {
+                    http_response_code(502);
+                    $pendingEmail = EmailChange::pendingForUser($pdo, (int)$account['id']);
+                    $error = 'The new address is pending, but its confirmation email could not be sent. Re-enter it and save to retry.';
+                    View::render('account', compact('account', 'blog', 'error', 'lastActiveAdministrator', 'pendingEmail'));
+                    return;
+                }
+            }
+            header('Location: /settings?saved=1');
             return;
         }
 
         View::render('account', [
             'account' => $account,
             'blog' => $blog,
+            'pendingEmail' => $pendingEmail,
             'saved' => ($_GET['saved'] ?? '') === '1',
             'blogDeleted' => ($_GET['blog_deleted'] ?? '') === '1',
             'lastActiveAdministrator' => $lastActiveAdministrator,

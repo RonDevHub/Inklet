@@ -5,6 +5,10 @@ $adminErrors = [
     'self_change' => 'Your own administrator account cannot be locked, downgraded, or deleted here.',
     'invalid_user' => 'User data is invalid. Passwords must be at least 12 characters long.',
     'duplicate_user' => 'Email address or username has already been assigned.',
+    'legal_text_too_long' => 'Legal page content must not exceed 30,000 characters per page.',
+    'email_change_smtp_unavailable' => 'Configure SMTP before changing a user email address.',
+    'email_change_unavailable' => 'That email address is already in use or awaiting confirmation.',
+    'email_confirmation_failed' => 'The new email is pending, but its confirmation message could not be sent. Save the user again to retry.',
     'invalid_settings' => 'The service settings are invalid.',
     'custom_code_too_long' => 'CSS and additional code must not exceed the allowed length.',
     'invalid_smtp' => 'The SMTP settings are invalid.',
@@ -48,6 +52,14 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <label for="public_url">Public page address (HTTPS)</label>
         <input id="public_url" name="public_url" type="url" maxlength="500" placeholder="https://blog.example.org" value="<?= \Inklet\Core\Security::e($settings['public_url'] ?? (string)\Inklet\Core\App::config('url')) ?>">
         <small>The external address without a path; it is used, among other things, for blog links, emails, feeds, and Mastodon OAuth. For local tests, HTTP is allowed on localhost.</small>
+        <h3>Legal pages</h3>
+        <p>Leave a page blank to keep it unpublished. Content supports sanitized Markdown.</p>
+        <label for="legal_privacy">Privacy policy</label>
+        <textarea id="legal_privacy" name="legal_privacy" maxlength="30000" rows="8"><?= \Inklet\Core\Security::e($settings['legal_privacy'] ?? '') ?></textarea>
+        <label for="legal_imprint">Imprint</label>
+        <textarea id="legal_imprint" name="legal_imprint" maxlength="30000" rows="8"><?= \Inklet\Core\Security::e($settings['legal_imprint'] ?? '') ?></textarea>
+        <label for="blogging_rules">Blogging rules (required for registration when provided)</label>
+        <textarea id="blogging_rules" name="blogging_rules" maxlength="30000" rows="8"><?= \Inklet\Core\Security::e($settings['blogging_rules'] ?? '') ?></textarea>
         </section>
         <section class="admin-settings-group">
         <h3>GIF search in the editor</h3>
@@ -259,6 +271,10 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
                 <input type="hidden" name="action" value="update">
                 <label for="user_email_<?= (int)$user['id'] ?>">E-Mail</label>
                 <input id="user_email_<?= (int)$user['id'] ?>" type="email" name="email" value="<?= \Inklet\Core\Security::e($user['email']) ?>" required>
+                <?php if (!empty($user['pending_email'])): ?>
+                    <small>Pending confirmation: <?= \Inklet\Core\Security::e($user['pending_email']) ?>. The current address remains active. Re-enter the pending address to resend.</small>
+                    <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="cancel_pending_email" value="1"><span>Cancel pending email change</span></label>
+                <?php endif; ?>
                 <label for="user_name_<?= (int)$user['id'] ?>">Username</label>
                 <input id="user_name_<?= (int)$user['id'] ?>" name="username" value="<?= \Inklet\Core\Security::e($user['username'] ?? '') ?>" required>
                 <label for="user_status_<?= (int)$user['id'] ?>">Status</label>

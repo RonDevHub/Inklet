@@ -8,7 +8,7 @@ if (!$siteAssetsProvided) {
         $siteAssets[$asset['kind']] = $asset;
     }
 }
-$usesBlogDesign = in_array($name, ['blog', 'post'], true) && is_array($blog ?? null);
+$usesBlogDesign = in_array($name, ['blog', 'post', 'search'], true) && is_array($blog ?? null);
 $blogImages = $usesBlogDesign && isset($images) && is_array($images) ? $images : [];
 $blogFavicon = $blogImages['favicon']['filename'] ?? null;
 if (!is_string($blogFavicon) || preg_match('/^[a-f0-9]{64}\.png$/', $blogFavicon) !== 1) {
@@ -32,6 +32,16 @@ $feedSlug = $blog['slug'] ?? $post['blog_slug'] ?? null;
 $rssPath = is_string($feedSlug) && $feedSlug !== ''
     ? '/blog/' . rawurlencode($feedSlug) . '/feed.xml'
     : '/feed.xml';
+$legalLinks = [];
+foreach ([
+    'legal_privacy' => ['/legal/privacy', 'Privacy'],
+    'legal_imprint' => ['/legal/imprint', 'Imprint'],
+    'blogging_rules' => ['/legal/blogging-rules', 'Blogging rules'],
+] as $settingKey => [$legalPath, $legalLabel]) {
+    if (trim(setting($settingKey)) !== '') {
+        $legalLinks[] = [$legalPath, $legalLabel];
+    }
+}
 $usesSystemBlogTheme = $usesBlogDesign && ($blog['theme'] ?? null) === 'system';
 $blogVisualTheme = $usesBlogDesign ? (string)($blog['visual_theme'] ?? 'paper') : '';
 $blogTitleFont = $usesBlogDesign ? \Inklet\Services\BlogFonts::stack($blog['title_font'] ?? null, 'title') : '';
@@ -257,6 +267,37 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <style>
 <?php foreach (\Inklet\Services\BlogFonts::assets() as $font): ?>@font-face{font-family:<?= json_encode($font['family'], JSON_THROW_ON_ERROR) ?>;src:url("/assets/fonts/<?= \Inklet\Core\Security::e($font['file']) ?>") format("<?= str_ends_with($font['file'], '.woff2') ? 'woff2' : 'truetype' ?>");font-style:normal;font-weight:400;font-display:swap}<?php endforeach; ?>
 :root{--accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>;--background:<?= \Inklet\Core\Security::e($palette['background']) ?>;--text:<?= \Inklet\Core\Security::e($palette['text']) ?>;--button-text:<?= $palette['text'] === '#e8e5df' ? '#171918' : '#fff' ?>;--surface:color-mix(in srgb,var(--background) 94%,var(--text));--border:color-mix(in srgb,var(--text) 24%,transparent);font-family:ui-serif,Georgia,serif;color:var(--text);background:var(--background);line-height:1.7;color-scheme:light<?php if ($usesBlogDesign): ?>;--blog-title-font:<?= $blogTitleFont ?>;--blog-article-font:<?= $blogArticleFont ?>;--blog-code-font:<?= $blogCodeFont ?><?php endif; ?>}*{box-sizing:border-box}body{margin:0;font-family:var(--blog-article-font,ui-serif,Georgia,serif)}a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}header,main,footer{max-width:760px;margin:auto;padding:1.25rem}header{display:flex;justify-content:space-between;border-bottom:1px solid var(--border)}header a{text-decoration:none}h1,h2,h3,h4,h5,h6,.site-brand strong{font-family:var(--blog-title-font,inherit);line-height:1.2}h1{font-size:clamp(2rem,6vw,3rem)}article{margin:2.5rem 0}input,textarea,select{width:100%;padding:.75rem;border:1px solid var(--border);border-radius:5px;background:transparent;color:inherit;font:inherit;margin:.25rem 0 1rem}textarea{min-height:320px}button,.button{border:0;border-radius:5px;background:var(--accent);color:var(--button-text);padding:.7rem 1rem;font:inherit;cursor:pointer}small,.muted{color:color-mix(in srgb,var(--text) 62%,var(--background))}nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}pre,code{font-family:var(--blog-code-font,ui-monospace,monospace)}pre{overflow:auto;background:var(--surface);padding:1rem}.error{color:#a22}.post-body img,.post-body audio{max-width:100%}.post-body{overflow-wrap:anywhere}footer{border-top:1px solid var(--border);margin-top:4rem;color:color-mix(in srgb,var(--text) 62%,var(--background))}.reading-progress{position:fixed;inset:0 0 auto;height:3px;z-index:9999;background:rgba(128,128,128,.25);pointer-events:none}.reading-progress>span{display:block;width:0;height:100%;background:var(--reading-accent);transition:width .1s linear}@media(prefers-reduced-motion:reduce){.reading-progress>span{transition:none}}.admin-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.5rem 0}.admin-tabs button[aria-selected="true"]{outline:2px solid currentColor}.admin-tab-panel[hidden]{display:none}.admin-disabled{opacity:.5}.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.editor-grid textarea{min-height:28rem}.editor-grid section{min-width:0}.editor-grid #editor-preview{border:1px solid var(--border);border-radius:5px;padding:1rem;min-height:28rem;overflow-wrap:anywhere}
+.blog-search,.search-form{max-width:42rem;margin:1.5rem 0;padding:1.15rem 1.25rem;border:1px solid color-mix(in srgb,var(--accent) 22%,var(--border));border-radius:16px;background:color-mix(in srgb,var(--accent) 4%,var(--background));box-shadow:0 8px 26px color-mix(in srgb,var(--text) 6%,transparent)}
+.blog-search>label,.search-form>label{display:block;margin:0 0 .45rem;font-size:.88rem;font-weight:700;letter-spacing:.015em}
+.blog-search__controls,.search-form__controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.55rem;align-items:center}
+.blog-search input,.search-form input{min-width:0;margin:0;padding:.75rem .9rem;border-color:color-mix(in srgb,var(--text) 18%,transparent);border-radius:10px;background:var(--background)}
+.blog-search input:focus,.search-form input:focus{border-color:var(--accent);outline:3px solid color-mix(in srgb,var(--accent) 18%,transparent);outline-offset:1px}
+.blog-search button,.search-form button{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:2.9rem;padding:.65rem 1rem;border-radius:10px;font-weight:700}
+.blog-search button span,.search-form button span{font-size:1.35rem;line-height:1}
+.search-page{max-width:44rem;margin:1.5rem auto 3rem}
+.search-page__eyebrow{margin:0;color:var(--accent);font-size:.78rem;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.search-page>h1{margin:.25rem 0 .1rem}
+.search-page__back{margin:.35rem 0 1.2rem;font-size:.9rem}
+.search-page__back a{text-decoration:none}
+.search-page .search-form{max-width:none;margin:1.3rem 0 2rem;padding:1.2rem 1.3rem}
+.search-results__heading{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin:0 0 .6rem;padding-bottom:.65rem;border-bottom:1px solid var(--border)}
+.search-results__heading h2{margin:0;font-size:1.25rem}
+.search-results__heading>span{padding:.2rem .65rem;border:1px solid var(--border);border-radius:999px;font-size:.82rem;font-weight:650}
+.search-result{margin:0;padding:1.2rem .15rem 1.35rem;border-bottom:1px solid var(--border)}
+.search-result__meta{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;font-size:.82rem}
+.search-result__meta a{text-decoration:none;font-weight:700}
+.search-result h3{margin:.35rem 0 .45rem;font-size:1.35rem}
+.search-result h3 a{text-decoration:none}
+.search-result h3 a:hover,.search-page__back a:hover{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:4px}
+.search-result .post-body{font-size:.96rem;line-height:1.65}
+.search-result .post-body p{margin:.35rem 0}
+.search-result>p a{font-weight:650}
+.search-hint{margin:1rem .2rem;color:color-mix(in srgb,var(--text) 68%,var(--background))}
+.search-empty{margin:1rem 0;padding:2rem 1.25rem;border:1px dashed color-mix(in srgb,var(--text) 22%,transparent);border-radius:14px;text-align:center;background:color-mix(in srgb,var(--text) 2%,var(--background))}
+.search-empty__icon{display:grid;place-items:center;width:2.7rem;height:2.7rem;margin:0 auto .65rem;border-radius:50%;background:color-mix(in srgb,var(--accent) 12%,var(--background));color:var(--accent);font-size:1.65rem}
+.search-empty h3{margin:.25rem 0;font-size:1.12rem}
+.search-empty p{margin:.25rem 0;color:color-mix(in srgb,var(--text) 68%,var(--background))}
+@media(max-width:520px){.blog-search,.search-form{padding:.9rem}.blog-search__controls,.search-form__controls{grid-template-columns:1fr}.blog-search button,.search-form button{width:100%}.search-result{padding-block:1rem}.search-result h3{font-size:1.2rem}}
 html[data-blog-style="paper"] main{border-radius:12px;background-image:radial-gradient(color-mix(in srgb,var(--text) 7%,transparent) .45px,transparent .7px);background-size:5px 5px}
 html[data-blog-style="notebook"] main{border-inline-start:2px solid color-mix(in srgb,var(--accent) 30%,transparent);background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(1.7rem - 1px),color-mix(in srgb,var(--accent) 12%,transparent) calc(1.7rem - 1px),color-mix(in srgb,var(--accent) 12%,transparent) 1.7rem)}
 html[data-blog-style="glass"]{background-image:radial-gradient(ellipse at 12% 8%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 38%),radial-gradient(ellipse at 88% 82%,color-mix(in srgb,var(--text) 10%,transparent),transparent 34%);background-attachment:fixed}
@@ -672,7 +713,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
     </nav>
 </header>
 <main><?php require __DIR__ . '/' . $name . '.php'; ?></main>
-<footer>Published with <a href="https://codeberg.org/RonDevHub/Inklet" target="_blank" noreferrer noopener>Inklet</a> · <a href="/">Homepage</a> · <a href="/dokumentation">Writing Instructions</a> · <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a> · <a href="/atom.xml">Atom</a><br><b>Inklet</b> was created with a lot of ♥️ and care by <a href="https://rondev.de/" target="_blank" rel="noreferrer noopener">RonDev</a> · <a href="https://rondev.de/donate" target="_blank" rel="noreferrer noopener">Donate</a></footer>
+<footer>Published with <a href="https://codeberg.org/RonDevHub/Inklet" target="_blank" noreferrer noopener>Inklet</a> · <a href="/">Homepage</a> · <a href="/dokumentation">Writing Instructions</a> · <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a> · <a href="/atom.xml">Atom</a><?php foreach ($legalLinks as [$legalPath, $legalLabel]): ?> · <a href="<?= \Inklet\Core\Security::e($legalPath) ?>"><?= \Inklet\Core\Security::e($legalLabel) ?></a><?php endforeach; ?><br><b>Inklet</b> was created with a lot of ♥️ and care by <a href="https://rondev.de/" target="_blank" rel="noreferrer noopener">RonDev</a> · <a href="https://rondev.de/donate" target="_blank" rel="noreferrer noopener">Donate</a></footer>
 <?= $footer_code ?? '' ?>
 <?= setting('admin_footer_code', '') ?>
 <?php if ($name === 'admin'): ?><script src="/assets/admin-tabs.js" defer></script><?php endif; ?>
