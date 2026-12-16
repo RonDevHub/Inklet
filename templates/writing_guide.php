@@ -58,7 +58,7 @@ echo "Code is displayed as code";
 ![Sized image](/media/FILENAME =10%)
 ![Public static image](/image/image.png =10%)
 [A link](https://example.org)</code></pre>
-    <p>Blog signatures support the same formatting, links, images, and line breaks. The <code>&lt;sub&gt;</code>, <code>&lt;sup&gt;</code>, and <code>&lt;ins&gt;</code> tags are also supported there, without attributes.</p>
+    <p>Blog signatures support the same formatting, links, images, line breaks, and sanitized HTML such as <code>&lt;span&gt;</code> and <code>&lt;div&gt;</code>. Unclosed tags are automatically closed at the end of the signature.</p>
     <p>For public static images, use an image file under <code>public/image/</code> and refer to it with a root-relative path such as <code>/image/image.png</code>. Uploaded images continue to use their <code>/media/</code> paths.</p>
     <p>Use the paperclip menu in the editor to upload up to four media files (10 MB each, 25 MB total). The Docker image includes GD with WebP support, so JPEG and PNG images are converted when WebP is smaller. GIF animations are converted to animated WebP when Imagick supports WebP. Otherwise, or when conversion would increase the file size, the original is kept and the editor reports that. A subtle progress bar shows transfer and conversion activity. Uploads are available immediately, inserted at the current cursor position, and shown with a working media link. Use the trash icon to delete an attachment immediately. Images appear inline and OGG audio is embedded as an audio player. Mastodon receives these attachments upon publishing.</p>
     <h2>Publish article</h2>

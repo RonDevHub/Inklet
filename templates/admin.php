@@ -68,6 +68,8 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <input id="login_lock_minutes" name="login_lock_minutes" type="number" min="1" max="1440" value="<?= \Inklet\Core\Security::e($settings['login_lock_minutes'] ?? '15') ?>">
         <label for="mastodon_account_limit">Maximum Mastodon accounts per user</label>
         <input id="mastodon_account_limit" name="mastodon_account_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['mastodon_account_limit'] ?? '3') ?>">
+        <label for="blog_signature_max_length">Maximum blog signature length (characters)</label>
+        <input id="blog_signature_max_length" name="blog_signature_max_length" type="number" min="2001" max="100000" value="<?= \Inklet\Core\Security::e($settings['blog_signature_max_length'] ?? '10000') ?>">
         </section>
         <section class="admin-settings-group">
         <h3>External Cronjob</h3>
