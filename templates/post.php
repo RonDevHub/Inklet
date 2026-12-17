@@ -2,7 +2,6 @@
 declare(strict_types=1);
 $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
 ?>
-<div id="reading-progress" class="reading-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="--reading-accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>"><span></span></div>
 <article id="post-article"<?= $showPostReactions ? ' class="post-article--with-reactions"' : '' ?>>
     <?php if (!empty($isDraftPreview)): ?>
         <p class="muted">Unpublished draft preview · Anyone with this link can read this draft.</p>

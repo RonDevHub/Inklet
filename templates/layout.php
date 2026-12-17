@@ -821,6 +821,9 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
         <?php endif; ?>
     </nav>
 </header>
+<?php if ($name === 'post'): ?>
+<div id="reading-progress" class="reading-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="--reading-accent:<?= \Inklet\Core\Security::e($palette['accent']) ?>"><span></span></div>
+<?php endif; ?>
 <main><?php require __DIR__ . '/' . $name . '.php'; ?></main>
 <footer>Published with <a href="https://codeberg.org/RonDevHub/Inklet" target="_blank" noreferrer noopener>Inklet</a> · <a href="/">Homepage</a> · <a href="/dokumentation">Writing Instructions</a> · <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a> · <a href="/atom.xml">Atom</a><?php foreach ($legalLinks as [$legalPath, $legalLabel]): ?> · <a href="<?= \Inklet\Core\Security::e($legalPath) ?>"><?= \Inklet\Core\Security::e($legalLabel) ?></a><?php endforeach; ?><br><b>Inklet</b> was created with a lot of ♥️ and care by <a href="https://rondev.de/" target="_blank" rel="noreferrer noopener">RonDev</a> · <a href="https://rondev.de/donate" target="_blank" rel="noreferrer noopener">Donate</a></footer>
 <?= $footer_code ?? '' ?>
