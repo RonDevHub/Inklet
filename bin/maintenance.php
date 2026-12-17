@@ -8,5 +8,5 @@ if (PHP_SAPI !== 'cli') {
 }
 require dirname(__DIR__).'/bootstrap.php';
 Security::assertKeyConfigured();
-$mastodonSent = Maintenance::run();
-echo 'Inklet maintenance complete. Mastodon posts sent: ' . $mastodonSent . ".\n";
+$remoteSent = Maintenance::run();
+echo 'Inklet maintenance complete. Remote posts sent: ' . $remoteSent . ".\n";
