@@ -4,6 +4,8 @@ namespace Inklet\Services;
 
 use RuntimeException;
 
+final class MastodonStatusNotFound extends RuntimeException {}
+
 final class Mastodon {
     public static function normalizeInstance(string $instance): string {
         $parts = parse_url(trim($instance));
@@ -101,7 +103,7 @@ final class Mastodon {
         $response = self::requestWithToken($instance, null, '/api/v1/apps', 'POST', [
             'client_name' => 'Inklet',
             'redirect_uris' => $redirectUri,
-            'scopes' => 'read:accounts write:statuses write:media',
+            'scopes' => 'read:accounts read:statuses write:statuses write:media',
             'website' => rtrim((string)\Inklet\Core\App::config('url'), '/'),
         ]);
         if (!is_string($response['client_id'] ?? null) || !is_string($response['client_secret'] ?? null)) {
@@ -121,7 +123,7 @@ final class Mastodon {
             'response_type' => 'code',
             'client_id' => $clientId,
             'redirect_uri' => $redirectUri,
-            'scope' => 'read:accounts write:statuses write:media',
+            'scope' => 'read:accounts read:statuses write:statuses write:media',
             'state' => $state,
         ], '', '&', PHP_QUERY_RFC3986);
     }
@@ -152,6 +154,29 @@ final class Mastodon {
 
     public static function renderStatus(string $template, string $title, string $url): string {
         return trim(strtr($template, ['{title}' => $title, '{url}' => $url]));
+    }
+
+    public static function statusExists(string $instance, string $token, string $statusId): bool {
+        if (preg_match('/^[a-zA-Z0-9_-]{1,200}$/', $statusId) !== 1) {
+            throw new RuntimeException('The saved Mastodon post ID is invalid.');
+        }
+        try {
+            $status = self::requestWithToken(
+                self::normalizeInstance($instance),
+                $token,
+                '/api/v1/statuses/' . rawurlencode($statusId),
+                'GET',
+                [],
+                [],
+                true
+            );
+        } catch (MastodonStatusNotFound) {
+            return false;
+        }
+        if (!is_string($status['id'] ?? null) || $status['id'] !== $statusId) {
+            throw new RuntimeException('Mastodon returned a different post than requested.');
+        }
+        return true;
     }
 
     public static function uploadMedia(
@@ -245,7 +270,8 @@ final class Mastodon {
         string $path,
         string $method = 'GET',
         array $fields = [],
-        array $additionalHeaders = []
+        array $additionalHeaders = [],
+        bool $statusNotFoundIsExpected = false
     ): array {
         if ($token !== null && preg_match('/[\r\n]/', $token) === 1) {
             throw new RuntimeException('The Mastodon access token contains invalid characters.');
@@ -290,6 +316,9 @@ final class Mastodon {
         curl_close($curl);
         if ($body === false) {
             throw new RuntimeException('Mastodon connection failed: ' . ($curlError ?: 'Network error'));
+        }
+        if ($code === 404 && $statusNotFoundIsExpected) {
+            throw new MastodonStatusNotFound('Mastodon post not found.');
         }
         if ($code < 200 || $code >= 300) {
             throw new RuntimeException('Mastodon returned HTTP ' . $code . '.');

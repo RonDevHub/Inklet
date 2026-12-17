@@ -56,6 +56,8 @@ final class Maintenance {
             SocialProfileRefresh::refreshAvailable();
             $sent = MastodonOutbox::processAvailable(20);
             $sent += BlueskyOutbox::processAvailable(20);
+            MastodonOutbox::checkRemotePosts(5);
+            BlueskyOutbox::checkRemotePosts(5);
 
             $deleteDays = (int)setting('inactivity_delete_days', '0');
             if ($deleteDays > 0) {

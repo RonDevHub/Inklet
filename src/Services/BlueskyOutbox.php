@@ -9,6 +9,10 @@ use PDO;
 use RuntimeException;
 
 final class BlueskyOutbox {
+    private const REMOTE_CHECK_INTERVAL = 43200;
+    private const REMOTE_CHECK_RETRY_INTERVAL = 3600;
+    private const REMOTE_CHECK_LEASE = 300;
+
     public static function enqueue(int $postId, ?int $accountId = null): bool {
         $pdo = Database::connection();
         if ($accountId === null) {
@@ -44,7 +48,9 @@ final class BlueskyOutbox {
             return true;
         }
         $retry = $pdo->prepare(
-            "UPDATE bluesky_account_outbox SET status='pending',attempts=0,last_error=NULL,updated_at=? 
+            "UPDATE bluesky_account_outbox
+             SET status='pending',attempts=0,last_error=NULL,remote_status_id=NULL,remote_status_url=NULL,
+                 published_at=NULL,remote_checked_at=NULL,remote_check_requested=0,updated_at=?
              WHERE post_id=? AND account_id=? AND event_key='published-v1' AND status IN ('failed','cancelled')"
         );
         $retry->execute([$now, $postId, $accountId]);
@@ -77,6 +83,85 @@ final class BlueskyOutbox {
             }
         }
         return $sent;
+    }
+
+    public static function checkRemotePosts(int $limit = 5): int {
+        $checked = 0;
+        foreach (self::claimRemoteChecks($limit) as $job) {
+            try {
+                $exists = Bluesky::postExists(
+                    (string)$job['service_url'],
+                    (string)$job['account_handle'],
+                    (string)$job['account_did'],
+                    Security::decrypt((string)$job['app_password_encrypted']),
+                    (string)$job['remote_status_id']
+                );
+                if ($exists) {
+                    Database::connection()->prepare(
+                        'UPDATE bluesky_account_outbox SET remote_checked_at=?,last_error=NULL WHERE id=?'
+                    )->execute([time(), (int)$job['id']]);
+                } else {
+                    Database::connection()->prepare(
+                        "UPDATE bluesky_account_outbox
+                         SET status='failed',last_error=? WHERE id=?"
+                    )->execute([
+                        'This post is no longer available on Bluesky. You can send it again.',
+                        (int)$job['id'],
+                    ]);
+                }
+            } catch (RuntimeException $error) {
+                $message = 'Could not verify the Bluesky post: ' . $error->getMessage();
+                $retryAt = time() - self::REMOTE_CHECK_INTERVAL + self::REMOTE_CHECK_RETRY_INTERVAL;
+                Database::connection()->prepare(
+                    'UPDATE bluesky_account_outbox SET remote_checked_at=?,last_error=? WHERE id=?'
+                )->execute([$retryAt, mb_substr($message, 0, 500), (int)$job['id']]);
+            }
+            $checked++;
+        }
+        return $checked;
+    }
+
+    private static function claimRemoteChecks(int $limit): array {
+        $pdo = Database::connection();
+        $limit = max(1, min(100, $limit));
+        $dueBefore = time() - self::REMOTE_CHECK_INTERVAL;
+        $sql = "SELECT o.id,o.remote_status_id,a.service_url,a.account_handle,a.account_did,a.app_password_encrypted
+                FROM bluesky_account_outbox o
+                JOIN bluesky_accounts a ON a.id=o.account_id
+                WHERE o.status='sent' AND o.remote_status_id IS NOT NULL
+                  AND (o.remote_check_requested=1 OR o.remote_checked_at IS NULL OR o.remote_checked_at<=?)
+                ORDER BY o.remote_check_requested DESC,COALESCE(o.remote_checked_at,0),o.id
+                LIMIT $limit";
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $sql .= ' FOR UPDATE';
+        }
+        $pdo->beginTransaction();
+        try {
+            $query = $pdo->prepare($sql);
+            $query->execute([$dueBefore]);
+            $jobs = $query->fetchAll();
+            $claim = $pdo->prepare(
+                "UPDATE bluesky_account_outbox
+                 SET remote_check_requested=0,remote_checked_at=?
+                 WHERE id=? AND status='sent'
+                   AND (remote_check_requested=1 OR remote_checked_at IS NULL OR remote_checked_at<=?)"
+            );
+            $now = time() - self::REMOTE_CHECK_INTERVAL + self::REMOTE_CHECK_LEASE;
+            $claimed = [];
+            foreach ($jobs as $job) {
+                $claim->execute([$now, (int)$job['id'], $dueBefore]);
+                if ($claim->rowCount() === 1) {
+                    $claimed[] = $job;
+                }
+            }
+            $pdo->commit();
+            return $claimed;
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
     }
 
     private static function claim(): ?int {
