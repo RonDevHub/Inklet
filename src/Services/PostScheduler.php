@@ -3,6 +3,8 @@ declare(strict_types=1);
 namespace Inklet\Services;
 
 use Inklet\Core\Database;
+use Inklet\Services\MastodonOutbox;
+use Inklet\Services\BlueskyOutbox;
 use PDO;
 use Throwable;
 
@@ -40,6 +42,7 @@ final class PostScheduler {
                     $pdo->prepare('DELETE FROM draft_shares WHERE post_id=?')->execute([$postId]);
                     if ($post['published_at'] === null) {
                         MastodonOutbox::queuePublishedPost($postId);
+                        BlueskyOutbox::queuePublishedPost($postId);
                     }
                     $published++;
                 }

@@ -124,7 +124,7 @@ final class MastodonOutbox {
         $pdo = Database::connection();
         $query = $pdo->prepare(
             'SELECT o.id,o.post_id,o.attempts,p.status,p.title,p.slug,b.slug AS blog_slug,
-                    c.id AS account_id,c.instance_url,c.access_token_encrypted,c.status_template
+                    c.id AS account_id,c.instance_url,c.account_handle,c.access_token_encrypted,c.status_template
              FROM mastodon_account_outbox o
              JOIN posts p ON p.id=o.post_id
              JOIN blogs b ON b.id=p.blog_id
@@ -181,14 +181,22 @@ final class MastodonOutbox {
                 $mediaIds
             );
             $now = time();
+            $remoteUrl = $published['url'] ?? null;
+            if (!is_string($remoteUrl) || $remoteUrl === '') {
+                $remoteUrl = Mastodon::statusUrl(
+                    (string)$job['instance_url'],
+                    (string)$job['account_handle'],
+                    (string)$published['id']
+                );
+            }
             $updatePost = $pdo->prepare(
                 'UPDATE posts SET mastodon_status_id=?,mastodon_published_at=?,mastodon_error=NULL WHERE id=?'
             );
             $updatePost->execute([$published['id'], $now, $job['post_id']]);
             $updateJob = $pdo->prepare(
-                "UPDATE mastodon_account_outbox SET status='sent',remote_status_id=?,published_at=?,last_error=NULL,updated_at=? WHERE id=?"
+                "UPDATE mastodon_account_outbox SET status='sent',remote_status_id=?,remote_status_url=?,published_at=?,last_error=NULL,updated_at=? WHERE id=?"
             );
-            $updateJob->execute([$published['id'], $now, $now, $jobId]);
+            $updateJob->execute([$published['id'], $remoteUrl, $now, $now, $jobId]);
             return true;
         } catch (RuntimeException $error) {
             self::retry($jobId, (int)$job['attempts'], $error->getMessage());

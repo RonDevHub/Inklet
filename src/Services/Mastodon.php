@@ -34,10 +34,43 @@ final class Mastodon {
         } catch (RuntimeException) {
             // Older compatible instances may not expose the v2 instance endpoint.
         }
+        $profileUrl = self::safeHttpsUrl($account['url'] ?? null);
+        if ($profileUrl !== null
+            && strtolower((string)parse_url($profileUrl, PHP_URL_HOST))
+                !== strtolower((string)parse_url($instance, PHP_URL_HOST))) {
+            $profileUrl = null;
+        }
         return [
             'account' => is_string($account['acct'] ?? null) ? $account['acct'] : 'verbunden',
             'max_characters' => $maxCharacters,
+            'profile_url' => $profileUrl,
+            'avatar_url' => self::safeHttpsUrl($account['avatar'] ?? null),
         ];
+    }
+
+    public static function profileUrl(string $instance, string $handle): string {
+        $instance = self::normalizeInstance($instance);
+        $localHandle = explode('@', ltrim($handle, '@'), 2)[0];
+        return $instance . '/@' . rawurlencode($localHandle);
+    }
+
+    public static function statusUrl(string $instance, string $handle, string $statusId): ?string {
+        if ($statusId === '' || preg_match('/^[a-zA-Z0-9_-]{1,200}$/', $statusId) !== 1) {
+            return null;
+        }
+        return self::profileUrl($instance, $handle) . '/' . rawurlencode($statusId);
+    }
+
+    public static function safeHttpsUrl(mixed $value): ?string {
+        if (!is_string($value) || strlen($value) > 2000 || filter_var($value, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+        $parts = parse_url($value);
+        if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https'
+            || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) {
+            return null;
+        }
+        return $value;
     }
 
     public static function registerOAuthApplication(string $instance, string $redirectUri): array {
@@ -160,7 +193,16 @@ final class Mastodon {
         if (!is_string($response['id'] ?? null) || $response['id'] === '') {
             throw new RuntimeException('Mastodon did not return a post identifier.');
         }
-        return ['id' => $response['id']];
+        $statusUrl = self::safeHttpsUrl($response['url'] ?? null);
+        if ($statusUrl !== null
+            && strtolower((string)parse_url($statusUrl, PHP_URL_HOST))
+                !== strtolower((string)parse_url($instance, PHP_URL_HOST))) {
+            $statusUrl = null;
+        }
+        return [
+            'id' => $response['id'],
+            'url' => $statusUrl,
+        ];
     }
 
     private static function request(
