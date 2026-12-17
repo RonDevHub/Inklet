@@ -38,6 +38,38 @@ final class Bluesky {
         return trim(strtr($template, ['{title}' => $title, '{url}' => $url]));
     }
 
+    public static function linkFacets(string $text): array {
+        if (preg_match_all('~https?://[^\s<>"\']+~u', $text, $matches, PREG_OFFSET_CAPTURE) === false) {
+            return [];
+        }
+        $facets = [];
+        foreach ($matches[0] as [$candidate, $byteStart]) {
+            $url = rtrim($candidate, '.,!?;:');
+            while (str_ends_with($url, ')') && substr_count($url, '(') < substr_count($url, ')')) {
+                $url = substr($url, 0, -1);
+            }
+            if ($url === '' || strlen($url) > 2048) {
+                continue;
+            }
+            $parts = parse_url($url);
+            if (!is_array($parts) || !in_array(strtolower((string)($parts['scheme'] ?? '')), ['http', 'https'], true)
+                || empty($parts['host'])) {
+                continue;
+            }
+            $facets[] = [
+                'index' => [
+                    'byteStart' => $byteStart,
+                    'byteEnd' => $byteStart + strlen($url),
+                ],
+                'features' => [[
+                    '$type' => 'app.bsky.richtext.facet#link',
+                    'uri' => $url,
+                ]],
+            ];
+        }
+        return $facets;
+    }
+
     public static function profileUrl(string $handle): string {
         return 'https://bsky.app/profile/' . rawurlencode(self::normalizeHandle($handle));
     }
@@ -146,6 +178,10 @@ final class Bluesky {
             'text' => $text,
             'createdAt' => gmdate('Y-m-d\TH:i:s\Z'),
         ];
+        $facets = self::linkFacets($text);
+        if ($facets !== []) {
+            $record['facets'] = $facets;
+        }
         if ($images !== []) {
             $record['embed'] = ['$type' => 'app.bsky.embed.images', 'images' => $images];
         }
