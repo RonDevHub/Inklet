@@ -15,15 +15,21 @@ use Inklet\Core\Migrator;
 use Inklet\Controllers\BlogSettingsController;
 use Inklet\Controllers\AdminController;
 use Inklet\Controllers\BlogController;
+use Inklet\Controllers\BlueskyAccountsController;
+use Inklet\Controllers\LegalController;
 use Inklet\Controllers\DashboardController;
 use Inklet\Controllers\AuthController;
 use Inklet\Controllers\InstallController;
 use Inklet\Controllers\MaintenanceController;
+use Inklet\Controllers\ReactionController;
 use Inklet\Services\Mastodon;
 use Inklet\Services\MastodonOutbox;
+use Inklet\Services\Bluesky;
+use Inklet\Services\BlueskyOutbox;
 use Inklet\Services\Klipy;
 use Inklet\Services\PostScheduler;
 use Inklet\Services\MediaUploadException;
+use Inklet\Services\Reactions;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\Captcha;
 use Inklet\Services\DraftSharing;
@@ -34,6 +40,8 @@ use Inklet\Services\Totp;
 use Inklet\Services\Maintenance;
 use Inklet\Services\WritingActivity;
 use Inklet\Services\BlogCustomCss;
+use Inklet\Services\EmailChange;
+use Inklet\Services\BlogContext;
 
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -62,6 +70,11 @@ check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AN
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='under_attack_configuration'")->fetchColumn() === 1, 'Migrations create Under Attack configuration storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_schedules'")->fetchColumn() === 1, 'Migrations create scheduled post storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='draft_shares'")->fetchColumn() === 1, 'Migrations create draft-share token storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_accounts'")->fetchColumn() === 1, 'Migrations create Bluesky account storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_account_outbox'")->fetchColumn() === 1, 'Migrations create the Bluesky account outbox');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_reactions'")->fetchColumn() === 1
+    && (int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='reaction_rate_limits'")->fetchColumn() === 1,
+    'Migrations create anonymous reaction and hashed rate-limit storage');
 
 $encrypted = Security::encrypt('test secret');
 check(Security::decrypt($encrypted) === 'test secret', 'Encrypted values round-trip');
@@ -88,6 +101,16 @@ try {
 } catch (InvalidArgumentException) {
     check(true, 'CSP admin origins reject paths and non-HTTPS sources');
 }
+check(Bluesky::normalizeServiceUrl('') === 'https://bsky.social',
+    'Bluesky defaults to the public PDS');
+check(Bluesky::normalizeHandle('@Example.Bsky.Social') === 'example.bsky.social',
+    'Bluesky handles are normalized');
+check(Bluesky::renderPost('New: {title} {url}', 'Hello', 'https://example.test/post') === 'New: Hello https://example.test/post',
+    'Bluesky post templates render title and URL placeholders');
+check(Bluesky::postUrl('at://did:plc:testaccount/app.bsky.feed.post/3jzfcijpj2z2a')
+    === 'https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a'
+    && Bluesky::postUrl('javascript:alert(1)') === null,
+    'Bluesky post links are derived only from valid record URIs');
 $originalCookieEnv = [];
 foreach (['SESSION_SECURE_COOKIE', 'APP_URL'] as $key) {
     $originalCookieEnv[$key] = [array_key_exists($key, $_ENV), $_ENV[$key] ?? null];
@@ -500,12 +523,78 @@ check(is_array($issuedRememberToken)
 $pdo->prepare('DELETE FROM remember_tokens WHERE selector=?')->execute([$issuedRememberToken['selector']]);
 $_SESSION = [];
 $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Test','test',1)");
+$_GET = [];
+ob_start();
+(new BlogController())->blogPost('test', 'missing-post');
+$missingPostPage = (string)ob_get_clean();
+check(http_response_code() === 404
+    && str_contains($missingPostPage, 'data-error-kind="post-not-found"')
+    && str_contains($missingPostPage, 'data-blog-style='),
+    'Missing blog posts render a themed 404 page inside their blog');
+http_response_code(200);
+header_remove('Cache-Control');
+header_remove('X-Robots-Tag');
+ob_start();
+(new BlogController())->blog('missing-blog');
+$missingBlogPage = (string)ob_get_clean();
+check(http_response_code() === 404
+    && str_contains($missingBlogPage, 'data-error-kind="blog-not-found"')
+    && str_contains($missingBlogPage, '<html lang="en" data-design="instance"')
+    && str_contains($missingBlogPage, 'font-family:"Inklet SF Pro",Arial,sans-serif'),
+    'Missing blogs render a general instance 404 page');
+http_response_code(200);
+header_remove('Cache-Control');
+header_remove('X-Robots-Tag');
 $pdo->exec("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,'A title','a-title','### A title\n\nBody','draft',1,1)");
+$pdo->exec('SAVEPOINT anonymous_reactions_test');
+$reactionToken = str_repeat('a', 64);
+$_COOKIE[Reactions::cookieName()] = $reactionToken;
+$visitorHash = Reactions::visitorHash();
+unset($_COOKIE[Reactions::cookieName()]);
+$pdo->prepare('INSERT INTO post_reactions(post_id,visitor_hash,reaction,created_at,updated_at) VALUES(1,?,?,?,?)')
+    ->execute([$visitorHash, 'love', time(), time()]);
+$reactionCounts = Reactions::counts($pdo, 1);
+$duplicateReactionRejected = false;
+try {
+    $pdo->prepare('INSERT INTO post_reactions(post_id,visitor_hash,reaction,created_at,updated_at) VALUES(1,?,?,?,?)')
+        ->execute([$visitorHash, 'thanks', time(), time()]);
+} catch (PDOException) {
+    $duplicateReactionRejected = true;
+}
+check($reactionCounts['love'] === 1 && $reactionCounts['thanks'] === 0 && $duplicateReactionRejected
+    && is_string($visitorHash) && preg_match('/^[a-f0-9]{64}$/D', $visitorHash) === 1
+    && $visitorHash !== $reactionToken && Reactions::current($pdo, 1, $visitorHash) === 'love',
+    'A browser has one active reaction per post, represented by a keyed hash and aggregate totals');
+$originalRemoteAddress = $_SERVER['REMOTE_ADDR'] ?? null;
+$_SERVER['REMOTE_ADDR'] = '192.0.2.44';
+Reactions::consumeRateLimit($pdo);
+$storedRateIdentity = (string)$pdo->query('SELECT address_hash FROM reaction_rate_limits LIMIT 1')->fetchColumn();
+check($storedRateIdentity !== '' && $storedRateIdentity !== '192.0.2.44'
+    && preg_match('/^[a-f0-9]{64}$/D', $storedRateIdentity) === 1,
+    'Reaction rate limiting stores only an HMAC of REMOTE_ADDR');
+$_SERVER['REMOTE_ADDR'] = '192.0.2.45';
+$allowedReactionRequests = 0;
+for ($attempt = 0; $attempt < 13; $attempt++) {
+    if (Reactions::consumeRateLimit($pdo)) {
+        $allowedReactionRequests++;
+    }
+}
+check($allowedReactionRequests === 12, 'Anonymous reaction requests are throttled per hashed client address');
+if ($originalRemoteAddress === null) {
+    unset($_SERVER['REMOTE_ADDR']);
+} else {
+    $_SERVER['REMOTE_ADDR'] = $originalRemoteAddress;
+}
+$pdo->exec('DELETE FROM posts WHERE id=1');
+$reactionCascadeCount = (int)$pdo->query('SELECT COUNT(*) FROM post_reactions WHERE post_id=1')->fetchColumn();
+$pdo->exec('ROLLBACK TO anonymous_reactions_test');
+$pdo->exec('RELEASE anonymous_reactions_test');
+check($reactionCascadeCount === 0, 'Post deletion cascades anonymous reaction records');
 $GLOBALS['config']['url'] = 'http://localhost:8080';
 $draftShareOriginalMethod = $_SERVER['REQUEST_METHOD'] ?? null;
 $draftShareOriginalPost = $_POST;
 $draftShareOriginalSession = $_SESSION;
-$_SESSION = ['user_id' => 1];
+$_SESSION['user_id'] = 1;
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_POST = ['_csrf' => Security::csrf(), 'action' => 'create'];
 ob_start();
@@ -544,16 +633,34 @@ ob_start();
 $publicBlogHtml = (string)ob_get_clean();
 check(!str_contains($publicBlogHtml, 'A title'), 'Shared drafts remain absent from public blog listings');
 check(str_contains($publicBlogHtml, 'data-design="blog"')
-    && str_contains($publicBlogHtml, 'data-blog-style="paper"'),
-    'Public blog pages use the default visual design');
+    && str_contains($publicBlogHtml, 'data-blog-style="paper"')
+    && str_contains($publicBlogHtml, 'data-error-kind="empty-blog"')
+    && str_contains($publicBlogHtml, 'data-live-feed')
+    && str_contains($publicBlogHtml, '/assets/blog-live.js')
+    && str_contains($publicBlogHtml, 'class="blog-search"')
+    && str_contains($publicBlogHtml, 'name="blog" value="test"'),
+    'Empty public blogs show their themed state and keep scoped search available');
 $pdo->exec("UPDATE blogs SET visual_theme='notebook',title_font='playfair-display',article_font='inter',code_font='jetbrains-mono' WHERE id=1");
 $pdo->exec("UPDATE posts SET status='published' WHERE id=1");
+$pdo->prepare(
+    'INSERT INTO blog_reaction_settings(blog_id,enabled) VALUES(?,?)
+     ON CONFLICT(blog_id) DO UPDATE SET enabled=excluded.enabled'
+)->execute([1, 1]);
+$originalReactionOrderSignature = $pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn();
+$pdo->prepare(
+    'INSERT INTO blog_metadata(blog_id,signature,footnote_margin_notes) VALUES(?,?,0)
+     ON CONFLICT(blog_id) DO UPDATE SET signature=excluded.signature'
+)->execute([1, 'Reaction order signature']);
 ob_start();
 (new BlogController())->blog('test');
 $notebookBlogHtml = (string)ob_get_clean();
 ob_start();
 (new BlogController())->blogPost('test', 'a-title');
 $notebookPostHtml = (string)ob_get_clean();
+check(str_contains($notebookBlogHtml, 'class="blog-post-feed" data-live-feed')
+    && str_contains($notebookBlogHtml, '/assets/blog-live.js')
+    && str_contains($notebookBlogHtml, 'id="toast-stack"'),
+    'Public blog post lists enable live refresh and render the shared toast stack');
 check(
     str_contains($notebookBlogHtml, 'data-blog-style="notebook"')
         && str_contains($notebookPostHtml, 'data-blog-style="notebook"')
@@ -567,6 +674,58 @@ check(
         && str_contains($notebookPostHtml, '/assets/fonts/playfair-display-v40-latin-regular.woff2'),
     'Selected visual styles and fonts apply to public blog and post pages'
 );
+$articleEnd = strpos($notebookPostHtml, '</article>');
+$reactionSection = strpos($notebookPostHtml, '<section class="post-reactions"');
+$signatureAfterReactions = strpos($notebookPostHtml, 'class="blog-signature blog-signature--after-reactions"');
+check($articleEnd !== false
+    && $reactionSection !== false
+    && $signatureAfterReactions !== false
+    && $reactionSection > $articleEnd
+    && $signatureAfterReactions > $reactionSection
+    && str_contains($notebookPostHtml, 'data-reaction-trigger')
+    && str_contains($notebookPostHtml, 'aria-expanded="false"')
+    && preg_match('/data-reaction-picker[^>]*hidden/', $notebookPostHtml) === 1
+    && str_contains($notebookPostHtml, '/assets/thumbs-up.svg')
+    && preg_match('/data-reaction-total="love"[^>]*hidden/', $notebookPostHtml) === 1
+    && !str_contains($notebookPostHtml, 'A little appreciation')
+    && !str_contains($notebookPostHtml, 'post-reactions__remove'),
+    'Post reactions render below the article and before the blog signature');
+if ($originalReactionOrderSignature === false) {
+    $pdo->exec('DELETE FROM blog_metadata WHERE blog_id=1');
+} else {
+    $pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute([$originalReactionOrderSignature, 1]);
+}
+$reactionGetRoute = false;
+foreach (require dirname(__DIR__) . '/routes.php' as $route) {
+    if ($route[0] === 'GET' && $route[1] === '~^/posts/([0-9]+)/reactions$~'
+        && $route[2] === [ReactionController::class, 'counts']) {
+        $reactionGetRoute = true;
+        break;
+    }
+}
+$originalRequestMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+$originalReactionRemoteAddress = $_SERVER['REMOTE_ADDR'] ?? null;
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REMOTE_ADDR'] = '192.0.2.46';
+ob_start();
+(new ReactionController())->counts('1');
+$liveReactionPayload = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+check($reactionGetRoute
+    && http_response_code() === 200
+    && isset($liveReactionPayload['counts']['love'])
+    && array_key_exists('current', $liveReactionPayload),
+    'Public reaction polling returns aggregate counts and the current browser reaction');
+if ($originalRequestMethod === null) {
+    unset($_SERVER['REQUEST_METHOD']);
+} else {
+    $_SERVER['REQUEST_METHOD'] = $originalRequestMethod;
+}
+if ($originalReactionRemoteAddress === null) {
+    unset($_SERVER['REMOTE_ADDR']);
+} else {
+    $_SERVER['REMOTE_ADDR'] = $originalReactionRemoteAddress;
+}
+$pdo->prepare('UPDATE blog_reaction_settings SET enabled=0 WHERE blog_id=?')->execute([1]);
 $pdo->exec("UPDATE posts SET status='draft' WHERE id=1");
 $pdo->exec("UPDATE blogs SET visual_theme='paper',title_font='system',article_font='system',code_font='system' WHERE id=1");
 $originalBlogDesign = $pdo->query(
@@ -754,6 +913,8 @@ ob_start();
 (new BlogController())->home();
 $singleUserHome = (string)ob_get_clean();
 check(str_contains($singleUserHome, '<h1>Test</h1>')
+    && str_contains($singleUserHome, 'class="blog-post-feed" data-live-feed')
+    && str_contains($singleUserHome, '/assets/blog-live.js')
     && str_contains($singleUserHome, 'rel="canonical" href="http://localhost:8080/"')
     && str_contains($singleUserHome, 'property="og:site_name"')
     && str_contains($singleUserHome, 'property="og:image" content="http://localhost:8080/assets/default-og.png"')
@@ -815,8 +976,12 @@ ob_start();
 (new BlogController())->search();
 $blogScopedSearch = (string)ob_get_clean();
 check(str_contains($blogScopedSearch, 'Cobalt lighthouse')
-    && !str_contains($blogScopedSearch, 'Cobalt observatory'),
-    'Full-text search restricts blog-scoped results to the selected blog');
+    && !str_contains($blogScopedSearch, 'Cobalt observatory')
+    && str_contains($blogScopedSearch, 'data-design="blog"')
+    && str_contains($blogScopedSearch, 'class="search-result"')
+    && str_contains($blogScopedSearch, 'name="blog" value="test"')
+    && str_contains($blogScopedSearch, 'Search: cobalt · Test'),
+    'Blog search keeps results scoped and renders them with the searched blog design');
 $_GET = ['q' => 'cobalt'];
 ob_start();
 (new BlogController())->search();
@@ -922,6 +1087,7 @@ $_POST = [
     'title' => 'Designed blog',
     'description' => 'A customized blog',
     'show_view_count' => '1',
+    'allow_reactions' => '1',
     'footnote_margin_notes' => '1',
     'post_word_goal' => '850',
     'theme' => 'forest',
@@ -965,6 +1131,10 @@ check(
     'Blog design settings persist public post view counts'
 );
 check(
+    (int)$pdo->query('SELECT enabled FROM blog_reaction_settings WHERE blog_id=1')->fetchColumn() === 1,
+    'Blog design settings persist the optional anonymous-reactions preference'
+);
+check(
     (int)$pdo->query('SELECT footnote_margin_notes FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 1,
     'Blog design settings persist the optional margin-note preference'
 );
@@ -994,13 +1164,17 @@ $_POST['post_word_goal'] = '850';
 ob_start();
 (new BlogSettingsController())->settings();
 ob_end_clean();
-unset($_POST['show_view_count'], $_POST['footnote_margin_notes']);
+unset($_POST['show_view_count'], $_POST['allow_reactions'], $_POST['footnote_margin_notes']);
 ob_start();
 (new BlogSettingsController())->settings();
 ob_end_clean();
 check(
     (int)$pdo->query('SELECT show_view_count FROM blog_view_settings WHERE blog_id=1')->fetchColumn() === 0,
     'Unchecking public post view counts disables the public display'
+);
+check(
+    (int)$pdo->query('SELECT enabled FROM blog_reaction_settings WHERE blog_id=1')->fetchColumn() === 0,
+    'Omitting the anonymous-reactions option disables it'
 );
 check(
     (int)$pdo->query('SELECT footnote_margin_notes FROM blog_metadata WHERE blog_id=1')->fetchColumn() === 0,
@@ -1108,7 +1282,8 @@ check(str_contains($legacyColorSettings, 'name="signature" maxlength="3000"')
     'Blog details expose the configured signature limit and custom CSS field');
 check(
     str_contains($legacyColorSettings, 'data-design="instance"')
-        && !str_contains($legacyColorSettings, 'data-blog-style=')
+        && preg_match('/<html\b[^>]*>/', $legacyColorSettings, $settingsDocumentTag) === 1
+        && !str_contains($settingsDocumentTag[0], 'data-blog-style=')
         && str_contains($legacyColorSettings, ':root{--accent:#315f56;--background:#faf9f6;--text:#252525;'),
     'Blog settings pages retain the instance design without applying a public blog style'
 );
@@ -1138,6 +1313,42 @@ check(isset($wordCountResponse['word_count']) && !isset($wordCountResponse['html
     'Editor word-count requests return the count without preview markup');
 $pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([0, 1]);
 $_SERVER['REQUEST_METHOD'] = 'GET';
+$warningAccountQuery = $pdo->prepare(
+    'SELECT u.id,u.email,u.password_hash,u.is_admin,u.status,p.username FROM users u
+     JOIN user_profiles p ON p.user_id=u.id WHERE u.id=?'
+);
+$warningAccountQuery->execute([1]);
+$warningAccount = $warningAccountQuery->fetch(PDO::FETCH_ASSOC);
+$warningBlog = BlogContext::current($pdo, 1);
+ob_start();
+$warningAccountPage = [
+    'account' => $warningAccount,
+    'blog' => $warningBlog,
+    'lastActiveAdministrator' => true,
+    'pendingEmail' => null,
+];
+\Inklet\Core\View::render('account', $warningAccountPage);
+$lastAdminSettingsHtml = (string)ob_get_clean();
+check(str_contains($lastAdminSettingsHtml, 'The last active administrator cannot delete this account')
+    && !str_contains($lastAdminSettingsHtml, 'data-toast="error">The last active administrator cannot delete this account'),
+    'Last administrator warning stays in the account danger zone instead of appearing as a page-load toast');
+$originalRequestedWith = $_SERVER['HTTP_X_REQUESTED_WITH'] ?? null;
+$activityRowCountBeforeRefresh = (int)$pdo->query('SELECT COUNT(*) FROM writing_daily_totals')->fetchColumn();
+$_SERVER['HTTP_X_REQUESTED_WITH'] = 'XMLHttpRequest';
+$_GET = [];
+ob_start();
+(new DashboardController())->index();
+$dashboardRefreshHtml = (string)ob_get_clean();
+if ($originalRequestedWith === null) {
+    unset($_SERVER['HTTP_X_REQUESTED_WITH']);
+} else {
+    $_SERVER['HTTP_X_REQUESTED_WITH'] = $originalRequestedWith;
+}
+check(str_contains($dashboardRefreshHtml, 'class="dashboard-posts" aria-labelledby="dashboard-posts-heading" data-live-feed')
+    && str_contains($dashboardRefreshHtml, 'id="toast-stack"')
+    && !str_contains($dashboardRefreshHtml, 'class="active-blog-panel"')
+    && (int)$pdo->query('SELECT COUNT(*) FROM writing_daily_totals')->fetchColumn() === $activityRowCountBeforeRefresh,
+    'Single-blog dashboard refresh hides blog management and does not write activity statistics');
 set_setting('klipy_api_key_encrypted', $encryptedKlipyKey);
 set_error_handler(static function (int $severity, string $message, string $file, int $line): never {
     throw new ErrorException($message, 0, $severity, $file, $line);
@@ -1273,8 +1484,25 @@ check(str_contains($adminHtml, 'class="admin-tabs settings-tabs"')
     && str_contains($adminHtml, 'input[type=file]::file-selector-button')
     && str_contains($adminHtml, 'name="remove_site_logo"')
     && str_contains($adminHtml, 'class="settings-image-delete-badge"')
+    && str_contains($adminHtml, 'name="legal_privacy"')
+    && str_contains($adminHtml, 'name="legal_imprint"')
+    && str_contains($adminHtml, 'name="blogging_rules"')
     && !str_contains($adminHtml, 'Remove existing image'),
     'Administration settings use toggles, styled uploads, and image delete badges');
+
+set_setting('legal_privacy', "Privacy **policy**.");
+set_setting('legal_imprint', '');
+set_setting('blogging_rules', 'Be respectful to other writers.');
+$_SESSION = [];
+http_response_code(200);
+ob_start();
+(new LegalController())->show('privacy');
+$legalPageHtml = (string)ob_get_clean();
+check(http_response_code() === 200 && str_contains($legalPageHtml, '<strong>policy</strong>')
+    && str_contains($legalPageHtml, 'href="/legal/privacy"')
+    && str_contains($legalPageHtml, 'href="/legal/blogging-rules"')
+    && !str_contains($legalPageHtml, 'href="/legal/imprint"'),
+    'Configured legal pages render sanitized Markdown and only configured footer links');
 
 set_setting('mode', 'single');
 set_setting('registration_enabled', '1');
@@ -1306,7 +1534,70 @@ ob_start();
 (new AuthController())->register();
 $enabledRegistration = (string)ob_get_clean();
 check(http_response_code() === 200 && str_contains($enabledRegistration, 'href="/register"')
-    && str_contains($enabledRegistration, '<form'), 'Enabled multi-user registration is accessible and linked');
+    && str_contains($enabledRegistration, '<form')
+    && str_contains($enabledRegistration, 'name="accept_blog_rules"')
+    && str_contains($enabledRegistration, 'name="blogging_rules_hash"')
+    && str_contains($enabledRegistration, ' required'),
+    'Enabled registration links and requires acceptance of configured blogging rules');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$registrationCountBeforeRulesCheck = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'username' => 'rules_test_user',
+    'email' => 'rules-test@example.org',
+    'password' => 'Rules test password 1234',
+    'password_confirm' => 'Rules test password 1234',
+    'blog_name' => 'Rules test blog',
+    'blog_slug' => 'rules-test-blog',
+    'blogging_rules_hash' => hash('sha256', 'Be respectful to other writers.'),
+];
+ob_start();
+(new AuthController())->register();
+$missingRulesHtml = (string)ob_get_clean();
+check(str_contains($missingRulesHtml, 'You must accept the blogging rules to create an account.')
+    && (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === $registrationCountBeforeRulesCheck,
+    'Registration rejects missing blogging-rules consent without creating an account');
+$_POST['accept_blog_rules'] = '1';
+$_POST['blogging_rules_hash'] = str_repeat('0', 64);
+ob_start();
+(new AuthController())->register();
+$staleRulesHtml = (string)ob_get_clean();
+check(str_contains($staleRulesHtml, 'You must accept the blogging rules to create an account.')
+    && (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === $registrationCountBeforeRulesCheck,
+    'Registration rejects consent for a stale blogging-rules version');
+set_setting('approval_required', '0');
+set_setting('confirmation_hours', '0');
+$pdo->exec("UPDATE captcha_configuration SET provider='none',registration_enabled=0 WHERE id=1");
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'accept_blog_rules' => '1',
+    'blogging_rules_hash' => hash('sha256', 'Be respectful to other writers.'),
+    'username' => 'rules_test_user',
+    'email' => 'rules-test@example.org',
+    'password' => 'Rules test password 1234',
+    'password_confirm' => 'Rules test password 1234',
+    'blog_name' => 'Rules test blog',
+    'blog_slug' => 'rules-test-blog',
+];
+ob_start();
+(new AuthController())->register();
+$acceptedRulesHtml = (string)ob_get_clean();
+$acceptedRulesQuery = $pdo->prepare(
+    'SELECT blogging_rules_accepted_at,blogging_rules_hash FROM users WHERE email=?'
+);
+$acceptedRulesQuery->execute(['rules-test@example.org']);
+$acceptedRules = $acceptedRulesQuery->fetch(PDO::FETCH_ASSOC);
+check(str_contains($acceptedRulesHtml, 'Account created. You can sign in now.')
+    && is_array($acceptedRules)
+    && (int)$acceptedRules['blogging_rules_accepted_at'] > 0
+    && hash_equals(hash('sha256', 'Be respectful to other writers.'), (string)$acceptedRules['blogging_rules_hash']),
+    'Registration stores the accepted blogging-rules version and timestamp');
+$pdo->prepare('DELETE FROM users WHERE email=?')->execute(['rules-test@example.org']);
+$pdo->exec("UPDATE captcha_configuration SET provider='self_hosted',registration_enabled=1 WHERE id=1");
+$_SERVER['REQUEST_METHOD'] = 'GET';
+set_setting('legal_privacy', '');
+set_setting('legal_imprint', '');
+set_setting('blogging_rules', '');
 set_setting('mode', 'single');
 ob_start();
 \Inklet\Core\View::render('login', ['captcha' => [
@@ -1328,21 +1619,70 @@ check(
 );
 set_setting('registration_enabled', '0');
 $_SESSION = ['user_id' => 1];
-$settingsTabPage = static function (string $page): string {
+$settingsTabPage = static function (string $page, ?array $blog = null): string {
     $name = $page;
     ob_start();
     require dirname(__DIR__) . '/templates/settings_tabs.php';
     return (string)ob_get_clean();
 };
-foreach ([
-    'account' => '/settings',
-    'blog_settings' => '/settings/blog',
-    'mastodon_settings' => '/settings/mastodon',
-    'security' => '/settings/security',
-] as $page => $href) {
-    $settingsTabsHtml = $settingsTabPage($page);
-    check(str_contains($settingsTabsHtml, 'href="' . $href . '" aria-current="page"'),
-        'Settings navigation marks the ' . $page . ' section as current');
+$settingsNavigationCases = [
+    'account' => [
+        'label' => 'Account settings sections',
+        'href' => '/settings',
+        'links' => ['/settings', '/settings/blogs', '/settings/security'],
+        'tabLabels' => ['Account Settings', 'My Blogs', 'Login security'],
+        'blog' => null,
+    ],
+    'blogs' => [
+        'label' => 'Account settings sections',
+        'href' => '/settings/blogs',
+        'links' => ['/settings', '/settings/blogs', '/settings/security'],
+        'tabLabels' => ['Account Settings', 'My Blogs', 'Login security'],
+        'blog' => null,
+    ],
+    'security' => [
+        'label' => 'Account settings sections',
+        'href' => '/settings/security',
+        'links' => ['/settings', '/settings/blogs', '/settings/security'],
+        'tabLabels' => ['Account Settings', 'My Blogs', 'Login security'],
+        'blog' => null,
+    ],
+    'blog_settings' => [
+        'label' => 'Blog settings sections',
+        'href' => '/settings/blog?blog_id=7',
+        'links' => ['/settings/blog?blog_id=7', '/settings/mastodon?blog_id=7', '/settings/bluesky?blog_id=7'],
+        'tabLabels' => ['Blog &amp; Design', 'Mastodon', 'Bluesky'],
+        'blog' => ['id' => 7, 'title' => 'Test blog'],
+    ],
+    'mastodon_settings' => [
+        'label' => 'Blog settings sections',
+        'href' => '/settings/mastodon?blog_id=7',
+        'links' => ['/settings/blog?blog_id=7', '/settings/mastodon?blog_id=7', '/settings/bluesky?blog_id=7'],
+        'tabLabels' => ['Blog &amp; Design', 'Mastodon', 'Bluesky'],
+        'blog' => ['id' => 7, 'title' => 'Test blog'],
+    ],
+    'bluesky_settings' => [
+        'label' => 'Blog settings sections',
+        'href' => '/settings/bluesky?blog_id=7',
+        'links' => ['/settings/blog?blog_id=7', '/settings/mastodon?blog_id=7', '/settings/bluesky?blog_id=7'],
+        'tabLabels' => ['Blog &amp; Design', 'Mastodon', 'Bluesky'],
+        'blog' => ['id' => 7, 'title' => 'Test blog'],
+    ],
+];
+foreach ($settingsNavigationCases as $page => $case) {
+    $settingsTabsHtml = $settingsTabPage($page, $case['blog']);
+    $allExpectedLinksPresent = true;
+    foreach ($case['links'] as $link) {
+        $allExpectedLinksPresent = $allExpectedLinksPresent && str_contains($settingsTabsHtml, 'href="' . $link . '"');
+    }
+    foreach ($case['tabLabels'] as $tabLabel) {
+        $allExpectedLinksPresent = $allExpectedLinksPresent && str_contains($settingsTabsHtml, '>' . $tabLabel . '</a>');
+    }
+    check(str_contains($settingsTabsHtml, 'aria-label="' . $case['label'] . '"')
+        && str_contains($settingsTabsHtml, 'href="' . $case['href'] . '" aria-current="page"')
+        && substr_count($settingsTabsHtml, '<a href=') === 3
+        && $allExpectedLinksPresent,
+        'Settings navigation separates account and blog sections for ' . $page);
 }
 ob_start();
 \Inklet\Core\View::render('account', [
@@ -1353,12 +1693,34 @@ ob_start();
 $accountSettingsHtml = (string)ob_get_clean();
 $settingsHeaderEnd = strpos($accountSettingsHtml, '</header>');
 $settingsHeader = $settingsHeaderEnd === false ? $accountSettingsHtml : substr($accountSettingsHtml, 0, $settingsHeaderEnd);
-check(str_contains($accountSettingsHtml, 'aria-label="Settings sections"')
-    && !str_contains($settingsHeader, '<a href="/settings/security">Security</a>')
+check(str_contains($accountSettingsHtml, 'aria-label="Account settings sections"')
+    && str_contains($accountSettingsHtml, 'href="/settings/security">Login security</a>')
+    && !str_contains($settingsHeader, '/settings/mastodon')
+    && !str_contains($settingsHeader, '/settings/bluesky')
     && str_contains($accountSettingsHtml, 'class="settings-card"')
     && str_contains($accountSettingsHtml, 'class="settings-field-grid"')
     && str_contains($accountSettingsHtml, 'aria-labelledby="settings-danger-heading"'),
     'Account settings use cards, tab navigation, and a distinct danger zone');
+ob_start();
+\Inklet\Core\View::render('blogs', [
+    'blogs' => [[
+        'id' => 1,
+        'title' => 'Test blog',
+        'slug' => 'test',
+        'post_count' => 0,
+        'published_count' => 0,
+    ]],
+    'activeBlogId' => 1,
+    'blogLimit' => 2,
+    'error' => '',
+    'created' => false,
+    'deleted' => false,
+]);
+$blogManagerHtml = (string)ob_get_clean();
+check(str_contains($blogManagerHtml, 'data-confirm-open="delete-blog-1"')
+    && str_contains($blogManagerHtml, 'id="delete-blog-1"')
+    && str_contains($blogManagerHtml, '<script src="/assets/confirm-dialog.js" defer></script>'),
+    'Blog manager loads the confirmation dialog script for its delete buttons');
 $renderSettingsPage = static function (string $page, array $data): string {
     ob_start();
     \Inklet\Core\View::render($page, $data);
@@ -1554,6 +1916,8 @@ $pdo->exec(
             'published',1,1,1)"
 );
 $originalBlogSignature = $pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn();
+$originalReactionSetting = (int)$pdo->query('SELECT enabled FROM blog_reaction_settings WHERE blog_id=1')->fetchColumn();
+$pdo->exec('UPDATE blog_reaction_settings SET enabled=1 WHERE blog_id=1');
 $pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute([
     "**Bold**\nnext ++underlined++\n\n<span class=\"signature-accent\">accent</span>\n<div class=\"signature-layout\">boxed</div>",
     1,
@@ -1564,6 +1928,9 @@ $_GET = [];
 ob_start();
 (new BlogController())->blogPost('test', 'post-views');
 $firstPostViewHtml = (string)ob_get_clean();
+$postArticleEnd = strpos($firstPostViewHtml, '</article>');
+$postReactionPosition = strpos($firstPostViewHtml, '<section class="post-reactions"');
+$postSignaturePosition = strpos($firstPostViewHtml, 'class="blog-signature blog-signature--after-reactions"');
 check(str_contains($firstPostViewHtml, '01.01.1970 · ≈ 1 Minute · 1 view · <a')
     && str_contains($firstPostViewHtml, 'id="reading-progress"')
     && str_contains($firstPostViewHtml, 'style="--reading-accent:#315b3c"')
@@ -1577,9 +1944,15 @@ check(str_contains($firstPostViewHtml, '01.01.1970 · ≈ 1 Minute · 1 view · 
     && str_contains($firstPostViewHtml, 'class="footnote-reference footnote-margin"')
     && str_contains($firstPostViewHtml, 'A public footnote.')
     && str_contains($firstPostViewHtml, '<br')
+    && $postArticleEnd !== false
+    && $postReactionPosition !== false
+    && $postSignaturePosition !== false
+    && $postArticleEnd < $postReactionPosition
+    && $postReactionPosition < $postSignaturePosition
     && (int)$pdo->query("SELECT view_count FROM post_view_counts WHERE post_id=(SELECT id FROM posts WHERE slug='post-views')")->fetchColumn() === 1,
-    'Post page renders reading time, theme-colored progress, and formatted blog signature');
+    'Post page renders reactions between the article and formatted blog signature');
 $pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute([$originalBlogSignature, 1]);
+$pdo->prepare('UPDATE blog_reaction_settings SET enabled=? WHERE blog_id=?')->execute([$originalReactionSetting, 1]);
 $pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=? WHERE blog_id=?')->execute([0, 1]);
 ob_start();
 (new BlogController())->blogPost('test', 'post-views');
@@ -1721,16 +2094,25 @@ $pdo->prepare(
 $bulkMediaId = (int)$pdo->lastInsertId();
 $pdo->prepare('INSERT INTO post_media(post_id,media_id,position) VALUES(?,?,?)')
     ->execute([$firstBulkId, $bulkMediaId, 0]);
+$pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Bulk delete isolation','bulk-delete-isolation',3)");
+$bulkOtherBlogId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at)
+     VALUES(?,?,'bulk-delete-other-blog','Body','draft',1,1)"
+)->execute([$bulkOtherBlogId, 'Other blog post']);
+$bulkOtherBlogPostId = (int)$pdo->lastInsertId();
+BlogContext::select($pdo, 1, 1);
 $_POST = [
     '_csrf' => Security::csrf(),
-    'post_ids' => [$firstBulkId, 999999],
+    'post_ids' => [$firstBulkId, $bulkOtherBlogPostId],
     'return_filter' => 'views',
 ];
 ob_start();
 (new DashboardController())->deleteSelected();
 ob_end_clean();
-check((int)$pdo->query("SELECT COUNT(*) FROM posts WHERE slug LIKE 'bulk-delete-%'")->fetchColumn() === 2,
-    'Bulk delete rejects selections containing posts outside the account');
+check((int)$pdo->query("SELECT COUNT(*) FROM posts WHERE slug LIKE 'bulk-delete-%'")->fetchColumn() === 3,
+    'Bulk delete rejects posts from another blog owned by the same account');
+$pdo->exec('DELETE FROM blogs WHERE id=' . $bulkOtherBlogId);
 $_POST = [
     '_csrf' => Security::csrf(),
     'post_ids' => [$firstBulkId, $secondBulkId],
@@ -1894,16 +2276,48 @@ check(str_contains($articlePreviewHtml, 'property="og:type" content="article"')
 $pdo->exec("DELETE FROM posts WHERE slug='article-preview'");
 
 $pdo->prepare(
-    'INSERT INTO mastodon_accounts(user_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?)'
-)->execute([1, 'https://social.example', 'first@social.example', Security::encrypt('test-token'), '{title} {url}', 1, time(), time()]);
+    'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?)'
+)->execute([1, 1, 'https://social.example', 'first@social.example', Security::encrypt('test-token'), '{title} {url}', 1, time(), time()]);
 $pdo->prepare(
-    'INSERT INTO mastodon_accounts(user_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?)'
-)->execute([1, 'https://elsewhere.example', 'second@elsewhere.example', Security::encrypt('second-token'), '{title}', 1, time(), time()]);
+    'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?)'
+)->execute([1, 1, 'https://elsewhere.example', 'second@elsewhere.example', Security::encrypt('second-token'), '{title}', 1, time(), time()]);
+$pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Second test blog','second-test-blog',2)");
+$separateBlogId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO blog_metadata(blog_id,footnote_margin_notes) VALUES(?,0)')
+    ->execute([$separateBlogId]);
+$pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=1 WHERE blog_id=?')->execute([1]);
+check(BlogContext::select($pdo, 1, $separateBlogId) !== null
+    && (int)BlogContext::current($pdo, 1)['id'] === $separateBlogId
+    && BlogContext::select($pdo, 2, $separateBlogId) === null,
+    'Blog switching selects only blogs owned by the signed-in user');
+$_SESSION['user_id'] = 1;
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['_csrf' => Security::csrf(), 'body_markdown' => "Text[^1]\n\n[^1]: Note"];
+ob_start();
+(new DashboardController())->preview();
+$separateBlogPreview = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+check(!str_contains($separateBlogPreview['html'], 'footnote-margin'),
+    'Editor preview uses the selected blog footnote layout');
+$pdo->prepare('UPDATE blog_metadata SET footnote_margin_notes=0 WHERE blog_id=?')->execute([1]);
+BlogContext::select($pdo, 1, 1);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_POST = [];
+$pdo->prepare(
+    'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?)'
+)->execute([1, $separateBlogId, 'https://social.example', 'first@social.example', Security::encrypt('separate-token'), '{title}', 1, time(), time()]);
+$separateAccountId = (int)$pdo->lastInsertId();
+check(MastodonOutbox::enqueue(1, $separateAccountId) === false,
+    'A Mastodon account connected to another blog cannot publish this blog post');
 $pdo->exec("UPDATE posts SET status='published',published_at=1 WHERE id=1");
 check(MastodonOutbox::queuePublishedPost(1), 'Auto-publishing queues newly published posts');
 check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=1')->fetchColumn() === 2, 'Auto-publishing queues one job for each linked account');
+check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=1')->fetchColumn() === 2
+    && (int)$pdo->query('SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=' . $separateBlogId)->fetchColumn() === 1,
+    'Mastodon connections remain isolated and separately counted per blog');
+$pdo->exec('DELETE FROM blogs WHERE id=' . $separateBlogId);
 check(!MastodonOutbox::queuePublishedPost(1), 'Outbox prevents duplicate publish jobs per account');
 $pdo->exec("UPDATE mastodon_account_outbox SET status='failed',attempts=5 WHERE post_id=1 AND account_id=1");
 check(MastodonOutbox::enqueue(1, 1), 'Failed Mastodon jobs can be manually retried');
@@ -2087,22 +2501,80 @@ check((int)$todayActivityQuery->fetchColumn() === 0,
 $pdo->prepare('DELETE FROM posts WHERE id=?')->execute([$trackingPostId]);
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $_POST = [];
+$pdo->prepare(
+    'INSERT INTO bluesky_accounts(user_id,blog_id,service_url,account_handle,account_did,app_password_encrypted,status_template,auto_publish,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?)'
+)->execute([
+    1, 1, 'https://bsky.social', 'stoeckchen.bsky.social', 'did:plc:testaccount',
+    Security::encrypt('test-app-password'), '{title} {url}', 0, time(), time(),
+]);
+$blueskyDashboardAccountId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO bluesky_account_outbox(post_id,account_id,event_key,status,attempts,remote_status_id,remote_status_url,published_at,created_at,updated_at)
+     VALUES(?,?,'published-v1','sent',1,?,?,?,?,?)"
+)->execute([
+    1,
+    $blueskyDashboardAccountId,
+    'at://did:plc:testaccount/app.bsky.feed.post/3jzfcijpj2z2a',
+    'https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a',
+    time(),
+    time(),
+    time(),
+]);
+$pdo->prepare(
+    'INSERT INTO bluesky_accounts(user_id,blog_id,service_url,account_handle,account_did,app_password_encrypted,status_template,auto_publish,profile_url,avatar_url,profile_checked_at,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)'
+)->execute([
+    1, 1, 'https://bsky.social', 'other.bsky.social', 'did:plc:otheraccount',
+    Security::encrypt('test-app-password'), '{title} {url}', 0,
+    'https://bsky.app/profile/other.bsky.social', 'https://cdn.bsky.app/avatar/test', time(), time(), time(),
+]);
+$unpublishedBlueskyAccountId = (int)$pdo->lastInsertId();
 ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
 $lastError = $pdo->query("SELECT last_error FROM mastodon_account_outbox WHERE post_id=1 AND status='retry'")->fetchColumn();
 check(str_contains($dashboardHtml, '@first@social.example') && str_contains($dashboardHtml, '@second@elsewhere.example')
     && str_contains($dashboardHtml, 'retry') && str_contains($dashboardHtml, 'pending')
+    && str_contains($dashboardHtml, 'class="active-blog-panel"')
+    && str_contains($dashboardHtml, 'href="/settings/blog?blog_id=1">Blog Settings</a>')
+    && str_contains($dashboardHtml, 'class="post-card__social-grid" role="group" aria-label="Social account publishing"')
+    && str_contains($dashboardHtml, 'class="post-card__social-card post-card__social-card--mastodon"')
+    && str_contains($dashboardHtml, 'class="post-card__social-card post-card__social-card--bluesky"')
+    && str_contains($dashboardHtml, 'data-status="retry"')
+    && str_contains($dashboardHtml, 'data-status="sent"')
     && is_string($lastError) && $lastError !== '' && str_contains($dashboardHtml, Security::e($lastError))
+    && str_contains($dashboardHtml, 'Bluesky @stoeckchen.bsky.social')
+    && str_contains($dashboardHtml, '(https://bsky.social)')
+    && str_contains($dashboardHtml, 'href="https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a"')
+    && str_contains($dashboardHtml, 'Send as Bluesky @other.bsky.social')
+    && str_contains($dashboardHtml, '/bluesky/publish/1/' . $unpublishedBlueskyAccountId)
+    && !str_contains($dashboardHtml, 'Mastodon @stoeckchen.bsky.social')
     && !str_contains($dashboardHtml, 'Send now to Mastodon'),
-    'Dashboard shows each account, queued state and delivery error without a duplicate send button');
+    'Dashboard keeps Bluesky and Mastodon account labels and delivery states separate');
+$_SESSION['user_id'] = 1;
+$_POST = ['_csrf' => Security::csrf()];
+(new BlueskyAccountsController())->publish('1', (string)$unpublishedBlueskyAccountId);
+check($pdo->query(
+    "SELECT status FROM bluesky_account_outbox WHERE post_id=1 AND account_id=" . $unpublishedBlueskyAccountId
+)->fetchColumn() === 'pending'
+    && $pdo->query(
+        'SELECT status FROM bluesky_account_outbox WHERE post_id=1 AND account_id=' . $blueskyDashboardAccountId
+    )->fetchColumn() === 'sent',
+    'Manual Bluesky publishing queues only the account selected in the dashboard');
+$_POST = [];
 $pdo->exec("UPDATE mastodon_account_outbox SET status='failed' WHERE post_id=1 AND account_id=1");
-$pdo->exec("UPDATE mastodon_account_outbox SET status='sent' WHERE post_id=1 AND account_id=2");
+$pdo->exec(
+    "UPDATE mastodon_account_outbox SET status='sent',remote_status_id='123456',
+     remote_status_url='https://elsewhere.example/@second/123456' WHERE post_id=1 AND account_id=2"
+);
 ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
 check(str_contains($dashboardHtml, 'failed') && str_contains($dashboardHtml, 'sent')
-    && str_contains($dashboardHtml, 'Send now to Mastodon')
+    && str_contains($dashboardHtml, 'Send as Mastodon @first@social.example')
+    && !str_contains($dashboardHtml, 'Send as Mastodon @second@elsewhere.example')
+    && str_contains($dashboardHtml, 'href="https://elsewhere.example/@second/123456"')
     && !MastodonOutbox::enqueue(1, 2) && MastodonOutbox::enqueue(1, 1),
     'Only failed jobs are requeued when another account has already published');
 $scheduledNow = time();
@@ -2207,6 +2679,9 @@ $_FILES = [];
 check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox WHERE post_id=' . $manualRepublishPostId)->fetchColumn() === 0,
     'Manually republishing an existing post does not queue a duplicate Mastodon publication');
 check(Mastodon::normalizeInstance('https://social.example/') === 'https://social.example', 'Mastodon instance URLs are normalized');
+check(Mastodon::statusUrl('https://mastodon.social', 'herrstoeckchen', '123456')
+    === 'https://mastodon.social/@herrstoeckchen/123456',
+    'Mastodon status links are derived from the connected instance and status identifier');
 $resolveMethod = new ReflectionMethod(Mastodon::class, 'pinnedResolution');
 check(
     $resolveMethod->invoke(null, 'social.example', ['1.1.1.1', '8.8.8.8', '2001:4860:4860::8888'])
@@ -2363,6 +2838,33 @@ $pdo->prepare(
     'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,0,?)'
 )->execute([$authEmail, password_hash($authPassword, PASSWORD_DEFAULT), 'active', time()]);
 $authUserId = (int)$pdo->lastInsertId();
+$emailChangeUser = $pdo->prepare(
+    'INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES(?,?,?,0,?)'
+);
+$emailChangeUser->execute([
+    'email-change-before@example.org',
+    password_hash('Email change test password 1234', PASSWORD_DEFAULT),
+    'active',
+    time(),
+]);
+$emailChangeUserId = (int)$pdo->lastInsertId();
+$pdo->beginTransaction();
+$emailChangeToken = EmailChange::queue($pdo, $emailChangeUserId, 'email-change-after@example.org');
+$pdo->commit();
+$emailChangePending = EmailChange::pendingForUser($pdo, $emailChangeUserId);
+$emailChangeOriginal = $pdo->prepare('SELECT email FROM users WHERE id=?');
+$emailChangeOriginal->execute([$emailChangeUserId]);
+check($emailChangeOriginal->fetchColumn() === 'email-change-before@example.org'
+    && $emailChangePending === 'email-change-after@example.org'
+    && EmailChange::detailsForToken($emailChangeToken) === ['email' => 'email-change-after@example.org'],
+    'Email changes remain pending until a valid confirmation token is used');
+check(EmailChange::confirm($emailChangeToken) === 'confirmed'
+    && EmailChange::confirm($emailChangeToken) === 'invalid'
+    && EmailChange::pendingForUser($pdo, $emailChangeUserId) === null,
+    'Email confirmation applies the new address once and consumes its token');
+$emailChangeOriginal->execute([$emailChangeUserId]);
+check($emailChangeOriginal->fetchColumn() === 'email-change-after@example.org',
+    'Confirmed email address becomes the active account address');
 if (session_status() !== PHP_SESSION_ACTIVE && !session_start()) {
     throw new RuntimeException('Unable to start a session for authentication integration tests.');
 }
@@ -2518,6 +3020,24 @@ $adminDeleteUser = $pdo->prepare(
 $adminDeleteUser->execute(['admin-delete-test@example.org', password_hash('Test password 1234', PASSWORD_DEFAULT), 'active', 0, time()]);
 $adminDeleteUserId = (int)$pdo->lastInsertId();
 $pdo->prepare('INSERT INTO user_profiles(user_id,username) VALUES(?,?)')->execute([$adminDeleteUserId, 'admin_delete_test']);
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'action' => 'update',
+    'email' => 'admin-delete-changed@example.org',
+    'username' => 'admin_delete_test',
+    'status' => 'active',
+    'password' => '',
+];
+ob_start();
+(new AdminController())->user((string)$adminDeleteUserId);
+ob_end_clean();
+$adminEmailAfterChangeAttempt = $pdo->prepare('SELECT email FROM users WHERE id=?');
+$adminEmailAfterChangeAttempt->execute([$adminDeleteUserId]);
+check($adminEmailAfterChangeAttempt->fetchColumn() === 'admin-delete-test@example.org'
+    && EmailChange::pendingForUser($pdo, $adminDeleteUserId) === null,
+    'Admin email edits never replace the active address before confirmation is deliverable');
+$_SERVER['REQUEST_METHOD'] = 'GET';
 $pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
     ->execute([$adminDeleteUserId, 'Admin deletion test blog', 'admin-deletion-test', time()]);
 $adminDeleteBlogId = (int)$pdo->lastInsertId();
