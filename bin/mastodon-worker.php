@@ -25,5 +25,7 @@ while (true) {
     if ($sent > 0) {
         echo 'Published ' . $sent . ' Bluesky post(s).' . PHP_EOL;
     }
+    MastodonOutbox::checkRemotePosts(2);
+    BlueskyOutbox::checkRemotePosts(2);
     sleep(20);
 }
