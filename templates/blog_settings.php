@@ -67,6 +67,8 @@ foreach ($themeDefaultColors as $field => $themeValues) {
             <p>Choose which details appear on posts and in the writing editor.</p>
         </div>
     <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="show_view_count" value="1" <?= !empty($showViewCount) ? 'checked' : '' ?>><span>Show post view counts publicly</span></label>
+    <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="allow_reactions" value="1" <?= !empty($allowReactions) ? 'checked' : '' ?>><span>Allow anonymous reactions on published posts</span></label>
+    <small>Readers can choose one reaction per browser, change it, or remove it. Only aggregate counts are shown; reactions are off by default and never appear on draft previews.</small>
     <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="footnote_margin_notes" value="1" <?= !empty($footnoteMarginNotes) ? 'checked' : '' ?>><span>Show Markdown footnotes as side notes on wide screens</span></label>
     <label for="post_word_goal">Word goal per post (optional)</label>
     <input id="post_word_goal" name="post_word_goal" type="number" min="0" max="100000" step="1" value="<?= (int)($postWordGoal ?? 0) ?: '' ?>">
@@ -83,7 +85,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
             <option value="<?= \Inklet\Core\Security::e($theme) ?>" <?= ($blog['theme'] ?? 'paper') === $theme ? 'selected' : '' ?>><?= \Inklet\Core\Security::e($label) ?></option>
         <?php endforeach; ?>
     </select>
-    <small>System follows the visitor's light/dark preference and uses the instance colors. Custom blog colors apply only to fixed schemes.</small>
+    <small>System follows the visitor's light/dark preference and uses the instance colors. Custom blog colors apply only to fixed schemes.</small><br>
     <label for="visual_theme">Reading style</label>
     <select id="visual_theme" name="visual_theme">
         <?php foreach (($visualThemes ?? []) as $style => $styleLabel): ?>

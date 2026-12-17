@@ -763,6 +763,30 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 }
 @media(prefers-reduced-motion:reduce){.editor-toolbar-toggle svg{transition:none}}
 <?php endif; ?>
+.post-article--with-reactions{margin-bottom:.55rem}
+.post-reactions{margin:.4rem 0 .65rem;color:var(--text);font-family:var(--blog-article-font,inherit)}
+.post-reactions__row{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;min-height:2.7rem}
+.post-reactions__trigger{display:inline-grid;place-items:center;flex:0 0 2.65rem;width:2.65rem;height:2.65rem;margin:0;padding:0;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--surface) 94%,transparent);color:var(--accent);box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 9%,transparent);cursor:pointer;transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease}
+.post-reactions__trigger:hover,.post-reactions__trigger[aria-expanded="true"]{transform:translateY(-1px);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 16%,transparent)}
+.post-reactions__trigger:focus-visible,.post-reactions__option:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 48%,transparent);outline-offset:2px}
+.post-reactions__thumb-icon{display:block;width:1.2rem;height:1.2rem;background:currentColor;-webkit-mask:url("/assets/thumbs-up.svg") center/contain no-repeat;mask:url("/assets/thumbs-up.svg") center/contain no-repeat}
+.post-reactions__totals{display:flex;align-items:center;flex-wrap:wrap;gap:.38rem}
+.post-reactions__total{display:inline-flex;align-items:center;gap:.32rem;min-height:2rem;padding:.28rem .56rem;border:1px solid color-mix(in srgb,var(--accent) 15%,var(--border));border-radius:999px;background:color-mix(in srgb,var(--accent) 6%,var(--surface));color:color-mix(in srgb,var(--text) 82%,var(--accent));font-size:.8rem;font-variant-numeric:tabular-nums;line-height:1}
+.post-reactions__total.is-mine{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:var(--accent)}
+.post-reactions__total[hidden],.post-reactions__picker[hidden]{display:none}
+.post-reactions__picker{position:absolute;z-index:10;top:calc(100% + .45rem);left:0;display:flex;align-items:center;gap:.25rem;padding:.35rem;border:1px solid color-mix(in srgb,var(--accent) 24%,var(--border));border-radius:1rem;background:var(--surface);box-shadow:0 10px 28px rgba(0,0,0,.16);animation:reaction-picker-in .14s ease-out}
+.post-reactions__option{display:grid;place-items:center;width:2.55rem;height:2.55rem;margin:0;padding:0;border:0;border-radius:.72rem;background:transparent;color:var(--text);font-size:1.3rem;line-height:1;cursor:pointer;transition:transform .14s ease,background .14s ease}
+.post-reactions__option:hover{transform:translateY(-2px);background:color-mix(in srgb,var(--accent) 11%,var(--surface))}
+.post-reactions__option.is-selected{background:color-mix(in srgb,var(--accent) 16%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 42%,transparent)}
+.post-reactions__option:disabled,.post-reactions__trigger:disabled{cursor:wait;opacity:.65}
+.post-reactions[aria-busy="true"] .post-reactions__row{opacity:.72}
+.post-reactions__status{margin:0}
+.blog-signature{margin:4rem 0 0;padding-top:1rem;border-top:1px solid var(--border);color:color-mix(in srgb,var(--text) 62%,var(--background))}
+.blog-signature--after-reactions{margin-top:.4rem}
+@keyframes reaction-picker-in{from{opacity:0;transform:translateY(-.25rem) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+.editor-reactions-note{padding:.7rem .8rem;border-left:3px solid var(--accent);border-radius:.35rem;background:color-mix(in srgb,var(--accent) 8%,var(--surface));font-size:.82rem}
+@media(max-width:360px){.post-reactions__picker{gap:.12rem;padding:.28rem}.post-reactions__option{width:2.35rem;height:2.4rem}}
+@media(prefers-reduced-motion:reduce){.post-reactions__trigger,.post-reactions__option{transition:none}.post-reactions__trigger:hover,.post-reactions__option:hover{transform:none}.post-reactions__picker{animation:none}}
 </style>
 <?= $head_code ?? '' ?>
 <style id="admin-custom-css"><?= setting('admin_css', '') ?></style>
@@ -808,6 +832,6 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 <?php if ($name === 'dashboard'): ?><script src="/assets/dashboard.js" defer></script><?php endif; ?>
 <?php if (in_array($name, ['blog', 'home'], true)
     || ($name === 'error' && in_array($errorKind ?? '', ['empty-blog', 'empty-instance'], true))): ?><script src="/assets/blog-live.js" defer></script><?php endif; ?>
-<?php if ($name === 'post'): ?><script src="/assets/reading-progress.js" defer></script><?php endif; ?>
+<?php if ($name === 'post'): ?><script src="/assets/reading-progress.js" defer></script><?php if (!empty($reactionsEnabled) && empty($isDraftPreview)): ?><script src="/assets/reactions.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/reactions.js') ?>" defer></script><?php endif; ?><?php endif; ?>
 <script src="/assets/toasts.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/toasts.js') ?>" defer></script>
 </body></html>
