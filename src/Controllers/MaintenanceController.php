@@ -26,6 +26,6 @@ final class MaintenanceController {
             return;
         }
         Maintenance::log('success', $sent);
-        echo 'Inklet maintenance complete. Mastodon posts sent: ' . $sent . ".\n";
+        echo 'Inklet maintenance complete. Remote posts sent: ' . $sent . ".\n";
     }
 }

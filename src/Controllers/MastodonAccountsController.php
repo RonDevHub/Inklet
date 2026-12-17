@@ -59,7 +59,9 @@ final class MastodonAccountsController {
                     (string)$capabilities['account'],
                     $token,
                     $template,
-                    isset($_POST['auto_publish'])
+                    isset($_POST['auto_publish']),
+                    (string)($capabilities['profile_url'] ?? ''),
+                    (string)($capabilities['avatar_url'] ?? '')
                 );
                 header('Location: /settings/mastodon?saved=1');
             } catch (RuntimeException $error) {
@@ -150,7 +152,9 @@ final class MastodonAccountsController {
                 (string)$verified['account'],
                 $token,
                 '{title} {url}',
-                false
+                false,
+                (string)($verified['profile_url'] ?? ''),
+                (string)($verified['avatar_url'] ?? '')
             );
             $this->render($userId, 'Mastodon account @' . $verified['account'] . ' has been connected.');
         } catch (RuntimeException $error) {
@@ -237,6 +241,18 @@ final class MastodonAccountsController {
                 (string)$account['instance_url'],
                 Security::decrypt((string)$account['access_token_encrypted'])
             );
+            Database::connection()->prepare(
+                'UPDATE mastodon_accounts SET profile_url=?,avatar_url=?,profile_checked_at=?,updated_at=?
+                 WHERE id=? AND user_id=? AND blog_id=?'
+            )->execute([
+                $result['profile_url'],
+                $result['avatar_url'],
+                time(),
+                time(),
+                (int)$id,
+                $userId,
+                (int)$blog['id'],
+            ]);
             $this->render(
                 $userId,
                 'Connection successful: @' . $result['account'] . ' · maximum '
@@ -247,7 +263,7 @@ final class MastodonAccountsController {
         }
     }
 
-    public function publish(string $postId): void {
+    public function publish(string $postId, ?string $requestedAccountId = null): void {
         $userId = $this->userId();
         Security::verifyCsrf();
         $query = Database::connection()->prepare(
@@ -258,6 +274,19 @@ final class MastodonAccountsController {
         $post = $query->fetch(PDO::FETCH_ASSOC);
         if (!is_array($post)) {
             header('Location: /dashboard?error=mastodon_not_ready');
+            return;
+        }
+        if ($requestedAccountId !== null) {
+            $account = Database::connection()->prepare(
+                'SELECT id FROM mastodon_accounts WHERE id=? AND user_id=? AND blog_id=?'
+            );
+            $account->execute([(int)$requestedAccountId, $userId, (int)$post['blog_id']]);
+            if ($account->fetchColumn() === false) {
+                header('Location: /dashboard?error=mastodon_not_ready');
+                return;
+            }
+            $queued = MastodonOutbox::enqueue((int)$postId, (int)$requestedAccountId);
+            header('Location: /dashboard?' . ($queued ? 'mastodon_queued=1' : 'mastodon_existing=1'));
             return;
         }
         $accounts = Database::connection()->prepare('SELECT id FROM mastodon_accounts WHERE blog_id=? AND user_id=?');
@@ -300,19 +329,23 @@ final class MastodonAccountsController {
         string $handle,
         string $token,
         string $template,
-        bool $autoPublish
+        bool $autoPublish,
+        string $profileUrl,
+        string $avatarUrl
     ): void {
         $handle = mb_substr($handle, 0, 190);
         $pdo = Database::connection();
         $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         $sql = $driver === 'sqlite'
-            ? 'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(blog_id,instance_url,account_handle) DO UPDATE SET
+            ? 'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,profile_url,avatar_url,profile_checked_at,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(blog_id,instance_url,account_handle) DO UPDATE SET
                access_token_encrypted=excluded.access_token_encrypted,status_template=excluded.status_template,
-               auto_publish=excluded.auto_publish,updated_at=excluded.updated_at'
-            : 'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE access_token_encrypted=VALUES(access_token_encrypted),
-               status_template=VALUES(status_template),auto_publish=VALUES(auto_publish),updated_at=VALUES(updated_at)';
+               auto_publish=excluded.auto_publish,profile_url=excluded.profile_url,avatar_url=excluded.avatar_url,
+               profile_checked_at=excluded.profile_checked_at,updated_at=excluded.updated_at'
+            : 'INSERT INTO mastodon_accounts(user_id,blog_id,instance_url,account_handle,access_token_encrypted,status_template,auto_publish,profile_url,avatar_url,profile_checked_at,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE access_token_encrypted=VALUES(access_token_encrypted),
+               status_template=VALUES(status_template),auto_publish=VALUES(auto_publish),profile_url=VALUES(profile_url),
+               avatar_url=VALUES(avatar_url),profile_checked_at=VALUES(profile_checked_at),updated_at=VALUES(updated_at)';
         $pdo->prepare($sql)->execute([
             $userId,
             $blogId,
@@ -321,6 +354,9 @@ final class MastodonAccountsController {
             Security::encrypt($token),
             $template,
             $autoPublish ? 1 : 0,
+            $profileUrl !== '' ? $profileUrl : null,
+            $avatarUrl !== '' ? $avatarUrl : null,
+            time(),
             time(),
             time(),
         ]);
