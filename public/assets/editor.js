@@ -543,6 +543,8 @@
         previewBox.className = 'editor-media-preview';
         if (item.mime_type.startsWith('image/')) {
             const image = document.createElement('img');
+            image.className = 'image-reveal';
+            image.dataset.imageReveal = '';
             image.src = item.url;
             image.alt = typeof item.name === 'string' ? item.name : '';
             image.style.maxWidth = '16rem';
@@ -820,6 +822,8 @@
             button.title = `Insert ${label}${title ? `: ${title}` : ''} from KLIPY`;
             button.setAttribute('aria-label', `Insert ${label}`);
             const image = document.createElement('img');
+            image.className = 'image-reveal';
+            image.dataset.imageReveal = '';
             image.src = previewUrl;
             image.alt = title || `${label} preview`;
             image.loading = 'lazy';

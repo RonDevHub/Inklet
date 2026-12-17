@@ -27,7 +27,7 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
         <section class="post-attachments" aria-label="Media attachments">
             <?php foreach ($unplacedAttachments as $attachment): ?>
                 <?php if (str_starts_with($attachment['mime_type'], 'image/')): ?>
-                    <p><img src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>" alt=""></p>
+                    <p><img class="image-reveal" data-image-reveal src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>" alt="" width="<?= max(1, (int)($attachment['width'] ?? 1)) ?>" height="<?= max(1, (int)($attachment['height'] ?? 1)) ?>" decoding="async"></p>
                 <?php else: ?>
                     <audio controls src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>"></audio>
                 <?php endif; ?>
@@ -78,4 +78,29 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
 <?php endif; ?>
 <?php if (!empty($blogSignatureHtml)): ?>
     <div class="blog-signature<?= $showPostReactions ? ' blog-signature--after-reactions' : '' ?>"><?= $blogSignatureHtml ?></div>
+<?php endif; ?>
+<?php if (!empty($reportEnabled) && empty($isDraftPreview)): ?>
+    <?php if (($_GET['reported'] ?? '') === '1'): ?><p data-toast="success">Thank you. Your report was sent privately to the administrators.</p><?php endif; ?>
+    <?php if (($_GET['report_error'] ?? '') === 'invalid'): ?><p class="error" data-toast="error">Choose a reason and provide at least 10 characters of detail.</p><?php endif; ?>
+    <?php if (($_GET['report_error'] ?? '') === 'rate_limit'): ?><p class="error" data-toast="error">Too many reports were sent from this connection. Please try again later.</p><?php endif; ?>
+    <details class="post-report" id="report-post">
+        <summary>Report this post</summary>
+        <p>Use this form to privately notify the administrators about a possible rights or safety issue.</p>
+        <form method="post" action="/posts/<?= (int)$post['id'] ?>/report">
+            <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::e(\Inklet\Core\Security::csrf()) ?>">
+            <label for="post-report-reason">Reason</label>
+            <select id="post-report-reason" name="reason" required>
+                <option value="">Choose a reason</option>
+                <option value="copyright">Copyright or other rights</option>
+                <option value="privacy">Privacy or personal information</option>
+                <option value="harassment">Harassment or harmful content</option>
+                <option value="spam">Spam or misleading content</option>
+                <option value="other">Other concern</option>
+            </select>
+            <label for="post-report-details">What should the administrators review?</label>
+            <textarea id="post-report-details" name="details" minlength="10" maxlength="2000" required></textarea>
+            <small>Reports are private. Your name is not shown to the blog owner automatically.</small>
+            <button type="submit">Send private report</button>
+        </form>
+    </details>
 <?php endif; ?>

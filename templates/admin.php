@@ -26,6 +26,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
 <h1>Administration</h1>
 <p class="settings-intro">Manage the service, accounts, delivery, and security from one place.</p>
+<p><a class="button" href="/admin/community">Community workspace</a></p>
 <?php if (!empty($error) && isset($adminErrors[$error])): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($adminErrors[$error]) ?></p><?php endif; ?>
 <?php if (($_GET['saved'] ?? '') === '1'): ?><p data-toast="success">Changes saved.</p><?php endif; ?>
 <?php if (($_GET['smtp_saved'] ?? '') === '1'): ?><p data-toast="success">SMTP settings saved.</p><?php endif; ?>
@@ -143,7 +144,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
             <?php if (!empty($siteAssets[$kind]['filename'])): ?>
                 <div class="settings-image-preview">
                     <input class="settings-image-delete-input" type="checkbox" id="remove_site_<?= \Inklet\Core\Security::e($kind) ?>" name="remove_site_<?= \Inklet\Core\Security::e($kind) ?>" value="1">
-                    <img src="/media/<?= \Inklet\Core\Security::e($siteAssets[$kind]['filename']) ?>" alt="<?= \Inklet\Core\Security::e($label) ?>" style="max-width:16rem;max-height:8rem">
+                    <img class="image-reveal" data-image-reveal src="/media/<?= \Inklet\Core\Security::e($siteAssets[$kind]['filename']) ?>" alt="<?= \Inklet\Core\Security::e($label) ?>" width="<?= max(1, (int)($siteAssets[$kind]['width'] ?? 1)) ?>" height="<?= max(1, (int)($siteAssets[$kind]['height'] ?? 1)) ?>" decoding="async" style="max-width:16rem;max-height:8rem">
                     <label class="settings-image-delete-badge" for="remove_site_<?= \Inklet\Core\Security::e($kind) ?>" title="Remove image when saving">
                         <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M166.2-16c-13.3 0-25.3 8.3-30 20.8L120 48 24 48C10.7 48 0 58.7 0 72S10.7 96 24 96l400 0c13.3 0 24-10.7 24-24S437.3 48 424 48l-96 0-16.2-43.2C307.1-7.7 295.2-16 281.8-16L166.2-16zM32 144l0 304c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-304-48 0 0 304c0 8.8-7.2 16-16 16L96 464c-8.8 0-16-7.2-16-16l0-304-48 0zm160 72c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176zm112 0c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176z"/></svg>
                         <span class="sr-only">Remove <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?> when saving</span>

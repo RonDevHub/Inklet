@@ -2,3 +2,15 @@ Options -Indexes
 RewriteEngine On
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^ index.php [QSA,L]
+
+<IfModule mod_headers.c>
+    <FilesMatch "\.(?:css|js|svg|png|jpe?g|gif|webp|ico|woff2?|ttf)$">
+        Header set Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+    <FilesMatch "\.(?:css|js|svg|json|xml)$">
+        SetOutputFilter DEFLATE
+    </FilesMatch>
+</IfModule>

@@ -20,6 +20,8 @@ use Inklet\Controllers\LegalController;
 use Inklet\Controllers\DashboardController;
 use Inklet\Controllers\AuthController;
 use Inklet\Controllers\InstallController;
+use Inklet\Controllers\CommunityAdminController;
+use Inklet\Controllers\CommunityController;
 use Inklet\Controllers\MaintenanceController;
 use Inklet\Controllers\ReactionController;
 use Inklet\Services\Mastodon;
@@ -42,6 +44,9 @@ use Inklet\Services\WritingActivity;
 use Inklet\Services\BlogCustomCss;
 use Inklet\Services\EmailChange;
 use Inklet\Services\BlogContext;
+use Inklet\Services\Community;
+use Inklet\Services\BlogEntitlements;
+use Inklet\Services\BlogReach;
 
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -75,6 +80,9 @@ check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AN
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_reactions'")->fetchColumn() === 1
     && (int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='reaction_rate_limits'")->fetchColumn() === 1,
     'Migrations create anonymous reaction and hashed rate-limit storage');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('community_announcements','community_threads','community_messages','blog_verification_requests','post_reports','community_rate_limits','community_reach_restrictions')")->fetchColumn() === 7
+    && in_array('verified_at', array_column($pdo->query('PRAGMA table_info(blogs)')->fetchAll(PDO::FETCH_ASSOC), 'name'), true),
+    'Migrations create community inbox, announcements, verification, reports, and verified blog state');
 
 $encrypted = Security::encrypt('test secret');
 check(Security::decrypt($encrypted) === 'test secret', 'Encrypted values round-trip');
@@ -291,6 +299,9 @@ $extendedMarkdown = Markdown::render(
 check(
     str_contains($extendedMarkdown, '<img src="https://example.org/image.png"')
         && str_contains($extendedMarkdown, '<img src="https://example.org/inline.png"')
+        && substr_count($extendedMarkdown, 'data-image-reveal=""') === 2
+        && substr_count($extendedMarkdown, 'class="image-reveal"') === 2
+        && substr_count($extendedMarkdown, 'decoding="async"') === 2
         && str_contains($extendedMarkdown, '<sub>sub</sub>')
         && str_contains($extendedMarkdown, '<sup>sup</sup>')
         && str_contains($extendedMarkdown, '<ins>underlined</ins>'),
@@ -523,6 +534,121 @@ check(is_array($issuedRememberToken)
 $pdo->prepare('DELETE FROM remember_tokens WHERE selector=?')->execute([$issuedRememberToken['selector']]);
 $_SESSION = [];
 $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Test','test',1)");
+$previousVerifiedMastodonLimit = setting('verified_mastodon_account_limit');
+$previousVerifiedReactionMode = setting('verified_reactions_mode', 'all');
+$previousVerifiedSignatureLimit = setting('verified_blog_signature_max_length');
+$previousVerifiedCssMode = setting('verified_custom_css_mode', 'all');
+$previousVerificationEnabled = setting('community_verification_enabled', '0');
+set_setting('community_verification_enabled', '1');
+set_setting('verified_mastodon_account_limit', '5');
+set_setting('verified_blog_signature_max_length', '40000');
+set_setting('verified_custom_css_mode', 'verified_only');
+set_setting('verified_reactions_mode', 'verified_only');
+check(BlogEntitlements::accountLimit($pdo, 1, 'mastodon') === 3
+    && BlogEntitlements::signatureMaxLength($pdo, 1) === 10000
+    && !BlogEntitlements::canUseCustomCss($pdo, 1)
+    && !BlogEntitlements::canUseReactions($pdo, 1),
+    'Unverified blogs keep existing limits and do not receive verified-only features');
+$pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execute([time(), 1, 1]);
+check(BlogEntitlements::accountLimit($pdo, 1, 'mastodon') === 5
+    && BlogEntitlements::signatureMaxLength($pdo, 1) === 40000
+    && BlogEntitlements::canUseCustomCss($pdo, 1)
+    && BlogEntitlements::reactionsEnabled($pdo, 1, true)
+    && !BlogEntitlements::reactionsEnabled($pdo, 1, false),
+    'Verified blog benefits raise signature limits and grant CSS access without bypassing local reaction controls');
+set_setting('community_verification_enabled', '0');
+check(!BlogEntitlements::isVerified($pdo, 1)
+    && BlogEntitlements::accountLimit($pdo, 1, 'mastodon') === 3
+    && BlogEntitlements::signatureMaxLength($pdo, 1) === 10000
+    && !BlogEntitlements::canUseCustomCss($pdo, 1)
+    && !BlogEntitlements::reactionsEnabled($pdo, 1, true),
+    'Disabling verification hides existing approvals and removes their benefits without deleting approval data');
+set_setting('community_verification_enabled', '1');
+$pdo->prepare('UPDATE blogs SET verified_at=NULL,verified_by=NULL WHERE id=?')->execute([1]);
+set_setting('verified_mastodon_account_limit', $previousVerifiedMastodonLimit);
+set_setting('verified_reactions_mode', $previousVerifiedReactionMode);
+set_setting('verified_blog_signature_max_length', $previousVerifiedSignatureLimit);
+set_setting('verified_custom_css_mode', $previousVerifiedCssMode);
+set_setting('community_verification_enabled', $previousVerificationEnabled);
+
+$communityThreadId = Community::createThread($pdo, 1, 1, 'verification', 'Test verification', 'Initial request', 1);
+Community::appendMessage($pdo, $communityThreadId, 1, true, 'Please provide more context.');
+check((int)$pdo->query('SELECT user_unread FROM community_threads WHERE id=' . $communityThreadId)->fetchColumn() === 1
+    && Community::unreadCount($pdo, 1) === 1,
+    'Private community replies mark the account inbox unread');
+Community::appendMessage($pdo, $communityThreadId, 1, false, 'Here is more context.');
+check((int)$pdo->query('SELECT admin_unread FROM community_threads WHERE id=' . $communityThreadId)->fetchColumn() === 1
+    && Community::unreadCount($pdo, 1) === 0,
+    'User replies move the unread state back to the administrator inbox');
+$headerUnreadAdminFlag = (int)$pdo->query('SELECT is_admin FROM users WHERE id=1')->fetchColumn();
+$pdo->exec('UPDATE users SET is_admin=1 WHERE id=1');
+check(Community::headerUnreadCount($pdo, 1) === 1,
+    'Header unread count includes administrator inbox updates');
+$pdo->prepare('UPDATE users SET is_admin=? WHERE id=1')->execute([$headerUnreadAdminFlag]);
+$pdo->prepare('DELETE FROM community_threads WHERE id=?')->execute([$communityThreadId]);
+$unreadCountThreadId = Community::createThread(
+    $pdo,
+    1,
+    1,
+    'verification',
+    'Unread count test',
+    'An unread update',
+    1,
+    null,
+    true
+);
+$messageCountRoute = false;
+foreach (require dirname(__DIR__) . '/routes.php' as $route) {
+    if ($route[0] === 'GET' && $route[1] === '~^/messages/unread-count$~'
+        && $route[2] === [CommunityController::class, 'unreadCount']) {
+        $messageCountRoute = true;
+        break;
+    }
+}
+$previousMessageCountSession = $_SESSION;
+$_SESSION = ['user_id' => 1];
+ob_start();
+(new CommunityController())->unreadCount();
+$unreadCountResponse = json_decode((string)ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
+check($messageCountRoute && ($unreadCountResponse['count'] ?? null) === 1,
+    'Authenticated unread-count endpoint returns the current unread message badge count');
+$_SESSION = $previousMessageCountSession;
+$pdo->prepare('DELETE FROM community_threads WHERE id=?')->execute([$unreadCountThreadId]);
+header_remove('Cache-Control');
+header_remove('Content-Type');
+
+$announcementCookie = \Inklet\Core\Env::cookieName('announcement') . '_test';
+$pdo->prepare(
+    'INSERT INTO community_announcements(title,body_markdown,display_mode,status,published_at,created_at)
+     VALUES(?,?,?,?,?,?)'
+)->execute(['One-time update', '**Scheduled maintenance**', 'once', 'published', time(), time()]);
+$announcementId = (int)$pdo->lastInsertId();
+$announcementCookie = \Inklet\Core\Env::cookieName('announcement') . '_' . $announcementId;
+unset($_COOKIE[$announcementCookie]);
+$announcements = Community::activeAnnouncements($pdo);
+$alreadySeenAnnouncements = Community::activeAnnouncements($pdo);
+check(count($announcements) === 1 && str_contains($announcements[0]['body_html'], '<strong>Scheduled maintenance</strong>')
+    && $alreadySeenAnnouncements === [],
+    'One-time announcements render safely and are dismissed by a browser cookie');
+unset($_COOKIE[$announcementCookie]);
+$pdo->prepare('DELETE FROM community_announcements WHERE id=?')->execute([$announcementId]);
+
+$originalCommunityRemoteAddress = $_SERVER['REMOTE_ADDR'] ?? null;
+$_SERVER['REMOTE_ADDR'] = '198.51.100.27';
+$allowedPostReports = 0;
+for ($attempt = 0; $attempt < 6; $attempt++) {
+    if (Community::consumeReportRateLimit($pdo)) {
+        $allowedPostReports++;
+    }
+}
+$hashedReportAddress = (string)$pdo->query('SELECT address_hash FROM community_rate_limits LIMIT 1')->fetchColumn();
+check($allowedPostReports === 5 && $hashedReportAddress !== '198.51.100.27',
+    'Anonymous report submission is rate limited without storing raw IP addresses');
+if ($originalCommunityRemoteAddress === null) {
+    unset($_SERVER['REMOTE_ADDR']);
+} else {
+    $_SERVER['REMOTE_ADDR'] = $originalCommunityRemoteAddress;
+}
 $_GET = [];
 ob_start();
 (new BlogController())->blogPost('test', 'missing-post');
@@ -632,6 +758,35 @@ ob_start();
 (new BlogController())->blog('test');
 $publicBlogHtml = (string)ob_get_clean();
 check(!str_contains($publicBlogHtml, 'A title'), 'Shared drafts remain absent from public blog listings');
+set_setting('community_verification_enabled', '1');
+$originalBadgePostStatus = (string)$pdo->query('SELECT status FROM posts WHERE id=1')->fetchColumn();
+$pdo->exec("UPDATE posts SET status='published' WHERE id=1");
+ob_start();
+(new BlogController())->blog('test');
+$unverifiedPublishedBlogHtml = (string)ob_get_clean();
+check(!str_contains($unverifiedPublishedBlogHtml, 'verified-writing-badge.svg'),
+    'Unverified public blogs do not display the writing badge');
+$originalBlogVerification = $pdo->query('SELECT verified_at,verified_by FROM blogs WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+$pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execute([time(), 1, 1]);
+ob_start();
+(new BlogController())->blog('test');
+$verifiedBlogHtml = (string)ob_get_clean();
+check(str_contains($verifiedBlogHtml, '<h1>Test <img class="verified-blog-badge verified-blog-badge--title image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg"')
+    && str_contains($verifiedBlogHtml, 'class="site-brand"')
+    && str_contains($verifiedBlogHtml, 'src="/assets/verified-writing-badge.svg"'),
+    'Verified public blogs display the writing badge in the header and beside the blog title');
+set_setting('community_verification_enabled', '0');
+ob_start();
+(new BlogController())->blog('test');
+$pausedVerificationHtml = (string)ob_get_clean();
+check(!str_contains($pausedVerificationHtml, 'verified-writing-badge.svg'),
+    'Disabling verification hides badges for approvals that remain stored');
+$pdo->prepare('UPDATE posts SET status=? WHERE id=1')->execute([$originalBadgePostStatus]);
+if (is_array($originalBlogVerification)) {
+    $pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')
+        ->execute([$originalBlogVerification['verified_at'], $originalBlogVerification['verified_by'], 1]);
+}
+set_setting('community_verification_enabled', $previousVerificationEnabled);
 check(str_contains($publicBlogHtml, 'data-design="blog"')
     && str_contains($publicBlogHtml, 'data-blog-style="paper"')
     && str_contains($publicBlogHtml, 'data-error-kind="empty-blog"')
@@ -677,15 +832,21 @@ check(
 $articleEnd = strpos($notebookPostHtml, '</article>');
 $reactionSection = strpos($notebookPostHtml, '<section class="post-reactions"');
 $signatureAfterReactions = strpos($notebookPostHtml, 'class="blog-signature blog-signature--after-reactions"');
+$readingProgressPosition = strpos($notebookPostHtml, '<div id="reading-progress"');
+$mainPosition = strpos($notebookPostHtml, '<main>');
 check($articleEnd !== false
     && $reactionSection !== false
     && $signatureAfterReactions !== false
+    && $readingProgressPosition !== false
+    && $mainPosition !== false
+    && $readingProgressPosition < $mainPosition
     && $reactionSection > $articleEnd
     && $signatureAfterReactions > $reactionSection
     && str_contains($notebookPostHtml, 'data-reaction-trigger')
     && str_contains($notebookPostHtml, 'aria-expanded="false"')
     && preg_match('/data-reaction-picker[^>]*hidden/', $notebookPostHtml) === 1
     && str_contains($notebookPostHtml, '/assets/thumbs-up.svg')
+    && str_contains($notebookPostHtml, 'rel="preload" as="image" href="/assets/thumbs-up.svg" fetchpriority="high"')
     && preg_match('/data-reaction-total="love"[^>]*hidden/', $notebookPostHtml) === 1
     && !str_contains($notebookPostHtml, 'A little appreciation')
     && !str_contains($notebookPostHtml, 'post-reactions__remove'),
@@ -695,6 +856,186 @@ if ($originalReactionOrderSignature === false) {
 } else {
     $pdo->prepare('UPDATE blog_metadata SET signature=? WHERE blog_id=?')->execute([$originalReactionOrderSignature, 1]);
 }
+$previousCommunityMode = setting('mode', 'single');
+$previousCommunityVerification = setting('community_verification_enabled', '0');
+set_setting('mode', 'multi');
+set_setting('community_verification_enabled', '1');
+$pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execute([time(), 1, 1]);
+ob_start();
+(new BlogController())->home();
+$verifiedOverviewHtml = (string)ob_get_clean();
+check(str_contains($verifiedOverviewHtml, '<a href="/blog/test">Test</a> <img class="verified-blog-badge image-reveal" data-image-reveal')
+    && str_contains($verifiedOverviewHtml, 'src="/assets/verified-writing-badge.svg"'),
+    'Verified blog badge appears beside its name in the instance overview');
+$pdo->prepare('UPDATE blogs SET verified_at=NULL,verified_by=NULL WHERE id=?')->execute([1]);
+set_setting('mode', $previousCommunityMode);
+set_setting('community_verification_enabled', $previousCommunityVerification);
+$reachReport = $pdo->prepare(
+    'INSERT INTO post_reports(post_id,blog_id,owner_user_id,reason,details,post_title,post_url,status,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?)'
+);
+$reachReport->execute([
+    1,
+    1,
+    1,
+    'other',
+    'Please review this published post.',
+    'A title',
+    'http://localhost:8080/blog/test/a-title',
+    'reviewing',
+    time(),
+]);
+$reachReportId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    'INSERT INTO community_reach_restrictions(report_id,target_type,target_id,created_at)
+     VALUES(?,?,?,?)'
+)->execute([$reachReportId, 'post', 1, time()]);
+check(BlogReach::isPostRestricted($pdo, 1, 1), 'Post-level reach restrictions are recognized');
+$_GET = [];
+ob_start();
+(new BlogController())->blogPost('test', 'a-title');
+$restrictedPostHtml = (string)ob_get_clean();
+check(http_response_code() === 404
+    && str_contains($restrictedPostHtml, 'data-error-kind="post-restricted"')
+    && str_contains($restrictedPostHtml, 'data-design="blog"'),
+    'Restricted posts show a themed 404 to visitors');
+http_response_code(200);
+header_remove('Cache-Control');
+header_remove('X-Robots-Tag');
+ob_start();
+(new DashboardController())->edit('1');
+$restrictedPostEditorHtml = (string)ob_get_clean();
+check(str_contains($restrictedPostEditorHtml, 'name="title" value="A title"'),
+    'Authors can still edit a post while its public reach is restricted');
+$pdo->prepare('DELETE FROM community_reach_restrictions WHERE report_id=?')->execute([$reachReportId]);
+$pdo->prepare('DELETE FROM post_reports WHERE id=?')->execute([$reachReportId]);
+$reachReport->execute([
+    1,
+    1,
+    1,
+    'other',
+    'Please review this blog.',
+    'A title',
+    'http://localhost:8080/blog/test/a-title',
+    'reviewing',
+    time(),
+]);
+$reachReportId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    'INSERT INTO community_reach_restrictions(report_id,target_type,target_id,created_at)
+     VALUES(?,?,?,?)'
+)->execute([$reachReportId, 'blog', 1, time()]);
+ob_start();
+(new BlogController())->blog('test');
+$restrictedBlogHtml = (string)ob_get_clean();
+check(http_response_code() === 404
+    && str_contains($restrictedBlogHtml, 'data-error-kind="blog-restricted"')
+    && str_contains($restrictedBlogHtml, 'data-design="blog"'),
+    'Restricted blogs have their own themed 404 page');
+http_response_code(200);
+header_remove('Cache-Control');
+header_remove('X-Robots-Tag');
+$pdo->prepare(
+    'INSERT INTO community_announcements(title,body_markdown,display_mode,status,published_at,created_at)
+     VALUES(?,?,?,?,?,?)'
+)->execute(['Admin announcement test', 'Original message', 'persistent', 'published', time(), time()]);
+$adminAnnouncementId = (int)$pdo->lastInsertId();
+$previousAdminFlag = (int)$pdo->query('SELECT is_admin FROM users WHERE id=1')->fetchColumn();
+$previousAdminSession = $_SESSION;
+$pdo->exec('UPDATE users SET is_admin=1 WHERE id=1');
+$pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execute([time(), 1, 1]);
+set_setting('community_verification_enabled', '1');
+$_SESSION = ['user_id' => 1];
+ob_start();
+(new CommunityAdminController())->index();
+$communityAdminHtml = (string)ob_get_clean();
+check(str_contains($communityAdminHtml, 'Restore public reach')
+    && str_contains($communityAdminHtml, 'class="community-messages-link"')
+    && str_contains($communityAdminHtml, 'mask:url("/assets/envelope.svg")')
+    && str_contains($communityAdminHtml, 'rel="preload" as="image" href="/assets/envelope.svg" fetchpriority="high"')
+    && str_contains($communityAdminHtml, '/assets/community-nav.js?v=')
+    && str_contains($communityAdminHtml, '/admin/community/announcement/' . $adminAnnouncementId . '/edit')
+    && str_contains($communityAdminHtml, '/admin/community/announcement/' . $adminAnnouncementId . '/delete')
+    && str_contains($communityAdminHtml, '/admin/community/blog/1/revoke-verification'),
+    'Community admin page renders reach restoration, announcement editing/deletion, and verification revocation actions');
+check(str_contains($communityAdminHtml, '.community-message-list{display:grid;gap:.45rem;')
+    && str_contains($communityAdminHtml, '.community-message{margin:0;padding:.65rem .75rem;'),
+    'Community conversations use compact, consistent message spacing');
+check(str_contains($communityAdminHtml, '.community-announcement{display:grid;grid-template-columns:minmax(0,1fr) auto;')
+    && str_contains($communityAdminHtml, '.community-announcement>div:first-child{display:grid;')
+    && str_contains($communityAdminHtml, '.community-announcement__actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;')
+    && str_contains($communityAdminHtml, 'name="verified_blog_signature_max_length"')
+    && str_contains($communityAdminHtml, 'name="verified_custom_css_mode"'),
+    'Announcement cards use compact aligned actions and verified benefits expose signature and CSS policies');
+$originalCommunityRequestMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+$originalCommunityPost = $_POST;
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$communityCsrf = Security::csrf();
+$previousCommunityBenefitSettings = [];
+foreach ([
+    'community_verification_enabled',
+    'community_reports_enabled',
+    'verified_mastodon_account_limit',
+    'verified_bluesky_account_limit',
+    'verified_reactions_mode',
+    'verified_blog_signature_max_length',
+    'verified_custom_css_mode',
+] as $benefitSettingKey) {
+    $previousCommunityBenefitSettings[$benefitSettingKey] = setting($benefitSettingKey);
+}
+$_POST = [
+    '_csrf' => $communityCsrf,
+    'community_verification_enabled' => '1',
+    'community_reports_enabled' => '1',
+    'verified_mastodon_account_limit' => '',
+    'verified_bluesky_account_limit' => '',
+    'verified_reactions_mode' => 'all',
+    'verified_blog_signature_max_length' => '40000',
+    'verified_custom_css_mode' => 'verified_only',
+];
+(new CommunityAdminController())->saveSettings();
+check(setting('verified_blog_signature_max_length') === '40000'
+    && setting('verified_custom_css_mode') === 'verified_only',
+    'Administrators can save the verified signature limit and custom CSS access policy');
+$_POST = [
+    '_csrf' => $communityCsrf,
+    'title' => 'Updated announcement',
+    'body' => 'Updated message',
+    'display_mode' => 'once',
+    'expires_at' => '',
+];
+(new CommunityAdminController())->updateAnnouncement((string)$adminAnnouncementId);
+$updatedAnnouncement = $pdo->query(
+    'SELECT title,body_markdown,display_mode FROM community_announcements WHERE id=' . $adminAnnouncementId
+)->fetch(PDO::FETCH_ASSOC);
+check(is_array($updatedAnnouncement)
+    && $updatedAnnouncement['title'] === 'Updated announcement'
+    && $updatedAnnouncement['body_markdown'] === 'Updated message'
+    && $updatedAnnouncement['display_mode'] === 'once',
+    'Administrators can edit announcement content and display settings');
+$_POST = ['_csrf' => $communityCsrf];
+(new CommunityAdminController())->deleteAnnouncement((string)$adminAnnouncementId);
+check((int)$pdo->query(
+    'SELECT COUNT(*) FROM community_announcements WHERE id=' . $adminAnnouncementId
+)->fetchColumn() === 0, 'Administrators can permanently delete announcements');
+$_POST = ['_csrf' => $communityCsrf, 'note' => ''];
+(new CommunityAdminController())->revokeVerification('1');
+check($pdo->query('SELECT verified_at FROM blogs WHERE id=1')->fetchColumn() === null,
+    'Administrators can revoke a blog verification');
+if ($originalCommunityRequestMethod === null) {
+    unset($_SERVER['REQUEST_METHOD']);
+} else {
+    $_SERVER['REQUEST_METHOD'] = $originalCommunityRequestMethod;
+}
+$_POST = $originalCommunityPost;
+$pdo->prepare('UPDATE blogs SET verified_at=NULL,verified_by=NULL WHERE id=?')->execute([1]);
+$pdo->prepare('UPDATE users SET is_admin=? WHERE id=1')->execute([$previousAdminFlag]);
+$_SESSION = $previousAdminSession;
+foreach ($previousCommunityBenefitSettings as $key => $value) {
+    set_setting($key, $value);
+}
+$pdo->prepare('DELETE FROM community_reach_restrictions WHERE report_id=?')->execute([$reachReportId]);
+$pdo->prepare('DELETE FROM post_reports WHERE id=?')->execute([$reachReportId]);
 $reactionGetRoute = false;
 foreach (require dirname(__DIR__) . '/routes.php' as $route) {
     if ($route[0] === 'GET' && $route[1] === '~^/posts/([0-9]+)/reactions$~'
@@ -1280,6 +1621,56 @@ check(substr_count($legacyColorSettings, 'custom" value="0"') >= 3,
 check(str_contains($legacyColorSettings, 'name="signature" maxlength="3000"')
     && str_contains($legacyColorSettings, 'name="custom_css" maxlength="10000"'),
     'Blog details expose the configured signature limit and custom CSS field');
+$previousCustomCssMode = setting('verified_custom_css_mode', 'all');
+$previousVerifiedSignatureLimit = setting('verified_blog_signature_max_length');
+$previousCustomCssVerificationFlag = setting('community_verification_enabled', '0');
+$originalCssTestVerification = $pdo->query('SELECT verified_at,verified_by FROM blogs WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+set_setting('community_verification_enabled', '1');
+set_setting('verified_custom_css_mode', 'verified_only');
+set_setting('verified_blog_signature_max_length', '40000');
+$_POST = [];
+ob_start();
+(new BlogSettingsController())->settings();
+$unverifiedCssSettings = (string)ob_get_clean();
+check(str_contains($unverifiedCssSettings, '<textarea id="blog_custom_css" maxlength="10000" disabled>')
+    && !str_contains($unverifiedCssSettings, 'name="custom_css"')
+    && str_contains($unverifiedCssSettings, 'maxlength="3000"'),
+    'Unverified blogs see custom CSS disabled and retain the standard signature limit');
+$existingBlogCss = (string)$pdo->query('SELECT custom_css FROM blogs WHERE id=1')->fetchColumn();
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = [
+    '_csrf' => Security::csrf(),
+    'title' => 'Designed blog',
+    'description' => 'A customized blog',
+    'signature' => (string)$pdo->query('SELECT signature FROM blog_metadata WHERE blog_id=1')->fetchColumn(),
+    'custom_css' => 'h1 { color: red; }',
+    'theme' => 'forest',
+    'visual_theme' => 'paper',
+    'accent_color_custom' => '0',
+    'background_color_custom' => '0',
+    'text_color_custom' => '0',
+];
+ob_start();
+(new BlogSettingsController())->settings();
+ob_end_clean();
+check($pdo->query('SELECT custom_css FROM blogs WHERE id=1')->fetchColumn() === $existingBlogCss,
+    'Unverified blogs cannot bypass the custom CSS policy by submitting a crafted form');
+$pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execute([time(), 1, 1]);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_POST = [];
+ob_start();
+(new BlogSettingsController())->settings();
+$verifiedCssSettings = (string)ob_get_clean();
+check(str_contains($verifiedCssSettings, 'name="signature" maxlength="40000"')
+    && str_contains($verifiedCssSettings, '<textarea id="blog_custom_css" name="custom_css" maxlength="10000">'),
+    'Verified blogs receive the configured signature limit and custom CSS access');
+if (is_array($originalCssTestVerification)) {
+    $pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=1')
+        ->execute([$originalCssTestVerification['verified_at'], $originalCssTestVerification['verified_by']]);
+}
+set_setting('verified_custom_css_mode', $previousCustomCssMode);
+set_setting('verified_blog_signature_max_length', $previousVerifiedSignatureLimit);
+set_setting('community_verification_enabled', $previousCustomCssVerificationFlag);
 check(
     str_contains($legacyColorSettings, 'data-design="instance"')
         && preg_match('/<html\b[^>]*>/', $legacyColorSettings, $settingsDocumentTag) === 1
@@ -1430,7 +1821,7 @@ check(
         && str_contains($editorHtml, 'aria-pressed="false" aria-controls="preview-panel"')
         && str_contains($editorHtml, 'name="title" value="A title"')
         && str_contains($editorHtml, 'name="body_markdown"')
-        && str_contains($editorHtml, 'id="editor-word-count-value">1</span> words')
+        && str_contains($editorHtml, 'id="editor-word-count-value">3</span> words')
         && str_contains($editorHtml, ' · target 850')
         && str_contains($editorHtml, 'aria-label="Post in Markdown" required autofocus'),
     'Existing-post editor renders preview toggle without layout warnings'
@@ -1814,8 +2205,8 @@ $_GET = ['page' => '2'];
 ob_start();
 (new DashboardController())->index();
 $secondPage = (string)ob_get_clean();
-check(str_contains($secondPage, 'Seite 2 von 3') && str_contains($secondPage, 'Pagination 11')
-    && !str_contains($secondPage, '<strong>Pagination 21</strong>')
+check(str_contains($secondPage, 'Page 2 of 3') && str_contains($secondPage, 'Pagination 11')
+    && !str_contains($secondPage, '<strong class="post-card__title">Pagination 21</strong>')
     && str_contains($secondPage, 'href="/dashboard?page=3"')
     && str_contains($secondPage, '<div class="dashboard-post-controls">')
     && str_contains($secondPage, 'id="bulk-delete-form"')
@@ -1828,14 +2219,14 @@ $_GET = ['page' => '999'];
 ob_start();
 (new DashboardController())->index();
 $lastPage = (string)ob_get_clean();
-check(str_contains($lastPage, 'Seite 3 von 3')
+check(str_contains($lastPage, 'Page 3 of 3')
     && str_contains($lastPage, '<strong class="post-card__title">Pagination 1</strong>')
     && !str_contains($lastPage, 'href="/dashboard?page=4"'), 'Out-of-range dashboard page is clamped to the last page');
 $_GET = ['page' => '-1'];
 ob_start();
 (new DashboardController())->index();
 $firstPage = (string)ob_get_clean();
-check(str_contains($firstPage, 'Seite 1 von 3')
+check(str_contains($firstPage, 'Page 1 of 3')
     && str_contains($firstPage, '<strong class="post-card__title">Pagination 21</strong>'),
     'Invalid dashboard page falls back to the first page');
 $pdo->prepare(
@@ -1877,7 +2268,7 @@ ob_start();
 (new BlogController())->blog('test');
 $secondBlogPage = (string)ob_get_clean();
 check(substr_count($secondBlogPage, '<article>') === 10
-    && str_contains($secondBlogPage, 'Seite 2 von 11')
+    && str_contains($secondBlogPage, 'Page 2 of 11')
     && str_contains($secondBlogPage, '01.01.1970 · ≈ 1 Minute')
     && str_contains($secondBlogPage, 'Public page 91</a>') && str_contains($secondBlogPage, 'Public page 82</a>')
     && !str_contains($secondBlogPage, 'Public page 92</a>') && !str_contains($secondBlogPage, 'A title</a>')
@@ -1889,14 +2280,14 @@ $_GET = ['page' => '999'];
 ob_start();
 (new BlogController())->blog('test');
 $lastBlogPage = (string)ob_get_clean();
-check(str_contains($lastBlogPage, 'Seite 11 von 11') && str_contains($lastBlogPage, 'Public page 1</a>')
+check(str_contains($lastBlogPage, 'Page 11 of 11') && str_contains($lastBlogPage, 'Public page 1</a>')
     && !str_contains($lastBlogPage, 'href="/?page=12"'),
     'Blog reaches posts beyond the former 100-post limit and clamps an excessive page');
 $_GET = ['page' => '-1'];
 ob_start();
 (new BlogController())->blog('test');
 $firstBlogPage = (string)ob_get_clean();
-check(str_contains($firstBlogPage, 'Seite 1 von 11') && str_contains($firstBlogPage, 'Public page 101</a>')
+check(str_contains($firstBlogPage, 'Page 1 of 11') && str_contains($firstBlogPage, 'Public page 101</a>')
     && !str_contains($firstBlogPage, 'href="/?page=0"')
     && str_contains($firstBlogPage, 'rel="canonical" href="https://inklet.example/"'),
     'Invalid blog page falls back to the first page with its canonical URL');
@@ -2147,6 +2538,16 @@ $formattedBlogChecks = [
     'site brand link' => str_contains($formattedBlog, '<a href="/" class="site-brand">'),
     'blog logo overrides global logo in the navigation' => str_contains($formattedBlog, 'src="/media/' . $blogLogo . '"')
         && !str_contains($formattedBlog, 'src="/media/' . $globalLogo . '"'),
+    'blog logo is revealed only after decoding and reserves its intrinsic space' => str_contains(
+        $formattedBlog,
+        'href="/media/' . $blogLogo . '" fetchpriority="high"'
+    ) && str_contains(
+        $formattedBlog,
+        'src="/media/' . $blogLogo . '" alt="" width="100" height="100" decoding="async" fetchpriority="high"'
+    ) && str_contains(
+        $formattedBlog,
+        'class="image-reveal" data-image-reveal src="/media/' . $blogLogo . '"'
+    ),
     'italic formatting' => str_contains($formattedBlog, '<em>italic</em>'),
     'underline formatting' => str_contains($formattedBlog, '<ins>underlined</ins>'),
     'strikethrough formatting' => str_contains($formattedBlog, '<del>struck</del>'),
@@ -2167,7 +2568,8 @@ $pdo->prepare("DELETE FROM site_assets WHERE kind='logo'")->execute();
 ob_start();
 (new BlogController())->blog('test');
 $defaultLogoBlog = (string)ob_get_clean();
-check(str_contains($defaultLogoBlog, '<img src="/assets/favicon.svg" alt=""'),
+check(str_contains($defaultLogoBlog, 'class="image-reveal" data-image-reveal src="/assets/favicon.svg" alt=""')
+    && str_contains($defaultLogoBlog, '/assets/image-reveal.js?v='),
     'The navigation uses the bundled SVG when neither the blog nor administrator has a logo');
 $pdo->exec("DELETE FROM posts WHERE slug='editor-test'");
 $pdo->prepare('UPDATE blogs SET description=? WHERE id=?')->execute([$previousDescription, 1]);
@@ -2244,13 +2646,19 @@ check(
     'Administrator CAPTCHA test page validates a self-hosted challenge'
 );
 ob_start();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(1,'Metadata preview','metadata-preview','A published post for blog metadata.','published',?,?,?)"
+)->execute([time(), time(), time()]);
 (new BlogController())->blog('test');
 $blogHtml = (string)ob_get_clean();
 check(
     str_contains($blogHtml, 'href="/media/' . $blogFavicon . '"')
+        && str_contains($blogHtml, 'rel="canonical" href="https://inklet.example' . blog_path('test') . '"')
         && str_contains($blogHtml, 'property="og:image" content="https://inklet.example/media/' . $blogOgImage . '"'),
     'Blog-specific favicon and Open-Graph image override the global defaults'
 );
+$pdo->exec("DELETE FROM posts WHERE slug='metadata-preview'");
 $_GET = ['blog' => 'test'];
 ob_start();
 (new BlogController())->manifest();
@@ -2322,7 +2730,7 @@ check(!MastodonOutbox::queuePublishedPost(1), 'Outbox prevents duplicate publish
 $pdo->exec("UPDATE mastodon_account_outbox SET status='failed',attempts=5 WHERE post_id=1 AND account_id=1");
 check(MastodonOutbox::enqueue(1, 1), 'Failed Mastodon jobs can be manually retried');
 check($pdo->query('SELECT status FROM mastodon_account_outbox WHERE post_id=1 AND account_id=1')->fetchColumn() === 'pending', 'Mastodon retries reset the account outbox state');
-$pdo->exec("UPDATE mastodon_accounts SET instance_url='https://127.0.0.1'");
+$pdo->exec("UPDATE mastodon_accounts SET instance_url='https://127.0.0.1' WHERE id=1");
 check(
     $pdo->query('SELECT instance_url FROM mastodon_accounts WHERE id=1')->fetchColumn() === 'https://127.0.0.1',
     'Outbox test account is configured with a rejected loopback address'
@@ -2392,6 +2800,9 @@ $insertStatsPost->execute([
 ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
+check(str_contains($dashboardHtml, 'Mastodon @first@social.example')
+    && !str_contains($dashboardHtml, 'href="https://127.0.0.1/@first"'),
+    'Dashboard keeps unsafe Mastodon endpoints visible without linking to them');
 $todayActivityQuery = $pdo->prepare(
     'SELECT words_written FROM writing_daily_totals WHERE blog_id=? AND activity_date=?'
 );
@@ -2534,24 +2945,34 @@ ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
 $lastError = $pdo->query("SELECT last_error FROM mastodon_account_outbox WHERE post_id=1 AND status='retry'")->fetchColumn();
-check(str_contains($dashboardHtml, '@first@social.example') && str_contains($dashboardHtml, '@second@elsewhere.example')
-    && str_contains($dashboardHtml, 'retry') && str_contains($dashboardHtml, 'pending')
-    && str_contains($dashboardHtml, 'class="active-blog-panel"')
-    && str_contains($dashboardHtml, 'href="/settings/blog?blog_id=1">Blog Settings</a>')
-    && str_contains($dashboardHtml, 'class="post-card__social-grid" role="group" aria-label="Social account publishing"')
-    && str_contains($dashboardHtml, 'class="post-card__social-card post-card__social-card--mastodon"')
-    && str_contains($dashboardHtml, 'class="post-card__social-card post-card__social-card--bluesky"')
-    && str_contains($dashboardHtml, 'data-status="retry"')
-    && str_contains($dashboardHtml, 'data-status="sent"')
-    && is_string($lastError) && $lastError !== '' && str_contains($dashboardHtml, Security::e($lastError))
-    && str_contains($dashboardHtml, 'Bluesky @stoeckchen.bsky.social')
-    && str_contains($dashboardHtml, '(https://bsky.social)')
-    && str_contains($dashboardHtml, 'href="https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a"')
-    && str_contains($dashboardHtml, 'Send as Bluesky @other.bsky.social')
-    && str_contains($dashboardHtml, '/bluesky/publish/1/' . $unpublishedBlueskyAccountId)
-    && !str_contains($dashboardHtml, 'Mastodon @stoeckchen.bsky.social')
-    && !str_contains($dashboardHtml, 'Send now to Mastodon'),
-    'Dashboard keeps Bluesky and Mastodon account labels and delivery states separate');
+$dashboardSocialChecks = [
+    'first Mastodon account' => str_contains($dashboardHtml, '@first@social.example'),
+    'second Mastodon account' => str_contains($dashboardHtml, '@second@elsewhere.example'),
+    'retry status' => str_contains($dashboardHtml, 'retry'),
+    'pending status' => str_contains($dashboardHtml, 'pending'),
+    'single-blog panel hidden' => !str_contains($dashboardHtml, 'class="active-blog-panel"'),
+    'blog settings link' => str_contains($dashboardHtml, 'href="/settings/blog?blog_id=1">Blog Settings</a>'),
+    'social publishing group' => str_contains($dashboardHtml, 'class="post-card__social-grid" role="group" aria-label="Social account publishing"'),
+    'Mastodon card' => str_contains($dashboardHtml, 'class="post-card__social-card post-card__social-card--mastodon"'),
+    'Bluesky card' => str_contains($dashboardHtml, 'class="post-card__social-card post-card__social-card--bluesky"'),
+    'retry data status' => str_contains($dashboardHtml, 'data-status="retry"'),
+    'sent data status' => str_contains($dashboardHtml, 'data-status="sent"'),
+    'Mastodon failure detail' => is_string($lastError) && $lastError !== '' && str_contains($dashboardHtml, Security::e($lastError)),
+    'Bluesky account label' => str_contains($dashboardHtml, 'Bluesky @stoeckchen.bsky.social'),
+    'Bluesky service URL' => str_contains($dashboardHtml, 'https://bsky.social</small>'),
+    'Bluesky sent URL' => str_contains($dashboardHtml, 'href="https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a"'),
+    'Bluesky publish action' => str_contains($dashboardHtml, 'Send as Bluesky @other.bsky.social'),
+    'Bluesky publish route' => str_contains($dashboardHtml, '/bluesky/publish/1/' . $unpublishedBlueskyAccountId),
+    'no cross-network account label' => !str_contains($dashboardHtml, 'Mastodon @stoeckchen.bsky.social'),
+    'no obsolete Mastodon action' => !str_contains($dashboardHtml, 'Send now to Mastodon'),
+];
+$failedDashboardSocialChecks = array_keys(array_filter(
+    $dashboardSocialChecks,
+    static fn(bool $passed): bool => !$passed
+));
+check($failedDashboardSocialChecks === [],
+    'Dashboard keeps Bluesky and Mastodon account labels and delivery states separate'
+        . ($failedDashboardSocialChecks === [] ? '' : ' (failed: ' . implode(', ', $failedDashboardSocialChecks) . ')'));
 $_SESSION['user_id'] = 1;
 $_POST = ['_csrf' => Security::csrf()];
 (new BlueskyAccountsController())->publish('1', (string)$unpublishedBlueskyAccountId);
@@ -2571,12 +2992,22 @@ $pdo->exec(
 ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
-check(str_contains($dashboardHtml, 'failed') && str_contains($dashboardHtml, 'sent')
-    && str_contains($dashboardHtml, 'Send as Mastodon @first@social.example')
-    && !str_contains($dashboardHtml, 'Send as Mastodon @second@elsewhere.example')
-    && str_contains($dashboardHtml, 'href="https://elsewhere.example/@second/123456"')
-    && !MastodonOutbox::enqueue(1, 2) && MastodonOutbox::enqueue(1, 1),
-    'Only failed jobs are requeued when another account has already published');
+$requeueDashboardChecks = [
+    'failed state' => str_contains($dashboardHtml, 'failed'),
+    'sent state' => str_contains($dashboardHtml, 'sent'),
+    'failed account retry action' => str_contains($dashboardHtml, 'Send as Mastodon @first@social.example'),
+    'sent account has no retry action' => !str_contains($dashboardHtml, 'Send as Mastodon @second@elsewhere.example'),
+    'sent post URL' => str_contains($dashboardHtml, 'href="https://elsewhere.example/@second/123456"'),
+    'sent account cannot be requeued' => !MastodonOutbox::enqueue(1, 2),
+    'failed account can be requeued' => MastodonOutbox::enqueue(1, 1),
+];
+$failedRequeueDashboardChecks = array_keys(array_filter(
+    $requeueDashboardChecks,
+    static fn(bool $passed): bool => !$passed
+));
+check($failedRequeueDashboardChecks === [],
+    'Only failed jobs are requeued when another account has already published'
+        . ($failedRequeueDashboardChecks === [] ? '' : ' (failed: ' . implode(', ', $failedRequeueDashboardChecks) . ')'));
 $scheduledNow = time();
 $dueScheduledAt = $scheduledNow - 120;
 $insertScheduledPost = $pdo->prepare(
@@ -2735,14 +3166,17 @@ try {
     file_put_contents($exportPath, $export);
     $testFiles[] = $exportPath;
     $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('transfer@example.org','hash','active',0,1)");
-    $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(2,'Transfer','transfer',1)");
-    $result = PostTransfer::import($pdo, 2, $exportPath, 'inklet');
-    $again = PostTransfer::import($pdo, 2, $exportPath, 'inklet');
+    $transferUserId = (int)$pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
+        ->execute([$transferUserId, 'Transfer', 'transfer', 1]);
+    $transferBlogId = (int)$pdo->lastInsertId();
+    $result = PostTransfer::import($pdo, $transferBlogId, $exportPath, 'inklet');
+    $again = PostTransfer::import($pdo, $transferBlogId, $exportPath, 'inklet');
     $importedPostQuery = $pdo->prepare(
         'SELECT p.* FROM posts p JOIN imported_post_sources s ON s.post_id=p.id
          WHERE s.blog_id=? AND s.source_hash=?'
     );
-    $importedPostQuery->execute([2, $exportedPosts[0]['source']]);
+    $importedPostQuery->execute([$transferBlogId, $exportedPosts[0]['source']]);
     $importedPost = $importedPostQuery->fetch(PDO::FETCH_ASSOC);
     $importedMediaQuery = $pdo->prepare(
         'SELECT m.filename FROM post_media pm JOIN media_assets m ON m.id=pm.media_id WHERE pm.post_id=?'
@@ -2766,7 +3200,10 @@ try {
         'Inklet export and import preserve media bytes, tags and attachments');
 
     $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('rollback@example.org','hash','active',0,1)");
-    $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(3,'Rollback','rollback',1)");
+    $rollbackUserId = (int)$pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
+        ->execute([$rollbackUserId, 'Rollback', 'rollback', 1]);
+    $rollbackBlogId = (int)$pdo->lastInsertId();
     $invalidExport = json_decode($export, true, 64, JSON_THROW_ON_ERROR);
     $invalidExport['posts'][] = $invalidExport['posts'][0];
     $invalidExport['posts'][1]['source'] = str_repeat('f', 64);
@@ -2775,11 +3212,15 @@ try {
     file_put_contents($invalidPath, json_encode($invalidExport, JSON_THROW_ON_ERROR));
     $testFiles[] = $invalidPath;
     try {
-        PostTransfer::import($pdo, 3, $invalidPath, 'inklet');
+        PostTransfer::import($pdo, $rollbackBlogId, $invalidPath, 'inklet');
         check(false, 'Invalid import rolls back posts and uploaded media');
     } catch (RuntimeException) {
-        check((int)$pdo->query('SELECT COUNT(*) FROM posts WHERE blog_id=3')->fetchColumn() === 0
-            && (int)$pdo->query('SELECT COUNT(*) FROM media_assets WHERE blog_id=3')->fetchColumn() === 0
+        $rollbackPostCount = $pdo->prepare('SELECT COUNT(*) FROM posts WHERE blog_id=?');
+        $rollbackPostCount->execute([$rollbackBlogId]);
+        $rollbackMediaCount = $pdo->prepare('SELECT COUNT(*) FROM media_assets WHERE blog_id=?');
+        $rollbackMediaCount->execute([$rollbackBlogId]);
+        check((int)$rollbackPostCount->fetchColumn() === 0
+            && (int)$rollbackMediaCount->fetchColumn() === 0
             && count(glob($testUploads . DIRECTORY_SEPARATOR . '*') ?: []) === count($testMediaFiles),
             'Invalid import rolls back posts and uploaded media');
     }
@@ -2794,9 +3235,11 @@ try {
     fputcsv($csv, ['five','last-line','blog','https://write.example/five','2025-11-03T13:37:14Z','','# Einzelner Titel\n\n'], ',', '"', '');
     fclose($csv);
     $testFiles[] = $csvPath;
-    $result = PostTransfer::import($pdo, 2, $csvPath, 'writefreely');
-    $again = PostTransfer::import($pdo, 2, $csvPath, 'writefreely');
-    $csvPosts = $pdo->query("SELECT id,title,slug,status,body_markdown FROM posts WHERE blog_id=2 ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+    $result = PostTransfer::import($pdo, $transferBlogId, $csvPath, 'writefreely');
+    $again = PostTransfer::import($pdo, $transferBlogId, $csvPath, 'writefreely');
+    $csvPostQuery = $pdo->prepare('SELECT id,title,slug,status,body_markdown FROM posts WHERE blog_id=? ORDER BY id');
+    $csvPostQuery->execute([$transferBlogId]);
+    $csvPosts = $csvPostQuery->fetchAll(PDO::FETCH_ASSOC);
     $csvPosts = array_column($csvPosts, null, 'title');
     check($result === ['imported' => 5, 'skipped' => 0] && $again === ['imported' => 0, 'skipped' => 5]
         && $csvPosts['Erste Zeile']['slug'] === 'published'
@@ -2810,7 +3253,7 @@ try {
         && $csvPosts['Einzelner Titel']['body_markdown'] === "# Einzelner Titel\n\n",
         'WriteFreely CSV splits Markdown titles, preserves slugs and bodies, handles line endings and skips duplicates');
     App::boot(dirname(__DIR__));
-    $_SESSION = ['user_id' => 2];
+    $_SESSION = ['user_id' => $transferUserId];
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_POST = ['_csrf' => Security::csrf(), 'title' => 'Titel & Text', 'body_markdown' => 'Edited content', 'status' => 'published'];
     $_FILES = [];
@@ -2818,7 +3261,11 @@ try {
     check($pdo->query('SELECT slug FROM posts WHERE id=' . (int)$csvPosts['Titel & Text']['id'])->fetchColumn() === 'original-slug',
         'Editing an imported body without changing its title preserves its CSV slug');
     App::boot($testDirectory);
-    check((int)$pdo->query('SELECT COUNT(*) FROM mastodon_account_outbox o JOIN posts p ON p.id=o.post_id WHERE p.blog_id=2')->fetchColumn() === 0,
+    $importedOutboxQuery = $pdo->prepare(
+        'SELECT COUNT(*) FROM mastodon_account_outbox o JOIN posts p ON p.id=o.post_id WHERE p.blog_id=?'
+    );
+    $importedOutboxQuery->execute([$transferBlogId]);
+    check((int)$importedOutboxQuery->fetchColumn() === 0,
         'Importing published posts does not queue Mastodon jobs');
 } finally {
     foreach ($testMediaFiles as $testMediaFile) unlink($testUploads . DIRECTORY_SEPARATOR . $testMediaFile);
@@ -3105,6 +3552,7 @@ $_SERVER['REQUEST_METHOD'] = 'POST';
 $blogDeleteCsrf = Security::csrf();
 $_POST = [
     '_csrf' => $blogDeleteCsrf,
+    'blog_id' => (string)$blogDeleteBlogId,
     'current_password' => 'incorrect password',
     'delete_confirmation' => 'DELETE',
 ];
@@ -3119,6 +3567,7 @@ check((int)$blogStillExists->fetchColumn() === 1
 http_response_code(200);
 $_POST = [
     '_csrf' => $blogDeleteCsrf,
+    'blog_id' => (string)$blogDeleteBlogId,
     'current_password' => $blogDeletePassword,
     'delete_confirmation' => 'DELETE',
 ];

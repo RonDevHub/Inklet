@@ -876,6 +876,9 @@ final class Markdown {
                     $element->removeAttribute($attribute);
                 }
             }
+            $element->setAttribute('class', 'image-reveal');
+            $element->setAttribute('data-image-reveal', '');
+            $element->setAttribute('decoding', 'async');
         }
         if ($tag === 'audio' && (!$element->hasAttribute('src')
             || !self::isSafeAudioSource($element->getAttribute('src')))) {

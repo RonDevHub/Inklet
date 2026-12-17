@@ -8,6 +8,8 @@ use Inklet\Core\View;
 use Inklet\Services\BlogContext;
 use Inklet\Services\Bluesky;
 use Inklet\Services\BlueskyOutbox;
+use Inklet\Services\BlogEntitlements;
+use Inklet\Services\BlogReach;
 use PDO;
 use RuntimeException;
 
@@ -190,7 +192,11 @@ final class BlueskyAccountsController {
         );
         $query->execute([(int)$postId, $userId]);
         $post = $query->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($post)) {
+        if (!is_array($post) || BlogReach::isPostRestricted(
+            Database::connection(),
+            (int)$postId,
+            (int)$post['blog_id']
+        )) {
             header('Location: /dashboard?error=bluesky_not_ready');
             return;
         }
@@ -236,7 +242,7 @@ final class BlueskyAccountsController {
         }
         $count = $pdo->prepare('SELECT COUNT(*) FROM bluesky_accounts WHERE blog_id=?');
         $count->execute([$blogId]);
-        $limit = max(1, min(20, (int)setting('bluesky_account_limit', '3')));
+        $limit = BlogEntitlements::accountLimit($pdo, $blogId, 'bluesky');
         if ((int)$count->fetchColumn() >= $limit) {
             throw new RuntimeException('This blog has reached its limit of ' . $limit . ' Bluesky accounts.');
         }
@@ -303,7 +309,7 @@ final class BlueskyAccountsController {
              WHERE b.id=? AND b.user_id=? ORDER BY o.created_at DESC LIMIT 20'
         );
         $outbox->execute([(int)$blog['id'], $userId]);
-        $limit = max(1, min(20, (int)setting('bluesky_account_limit', '3')));
+        $limit = BlogEntitlements::accountLimit($pdo, (int)$blog['id'], 'bluesky');
         $count = $pdo->prepare('SELECT COUNT(*) FROM bluesky_accounts WHERE blog_id=?');
         $count->execute([(int)$blog['id']]);
         View::render('bluesky_settings', [

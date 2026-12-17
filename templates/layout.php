@@ -1,10 +1,18 @@
 <?php
 declare(strict_types=1);
 $siteUrl = rtrim((string)\Inklet\Core\App::config('url'), '/');
+$communityUnreadCount = 0;
+$sessionUserId = filter_var($_SESSION['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+if ($sessionUserId !== false) {
+    $communityUnreadCount = \Inklet\Services\Community::headerUnreadCount(
+        \Inklet\Core\Database::connection(),
+        (int)$sessionUserId
+    );
+}
 $siteAssetsProvided = isset($siteAssets) && is_array($siteAssets);
 $siteAssets = $siteAssetsProvided ? $siteAssets : [];
 if (!$siteAssetsProvided) {
-    foreach (\Inklet\Core\Database::connection()->query('SELECT kind,filename,mime_type FROM site_assets')->fetchAll() as $asset) {
+    foreach (\Inklet\Core\Database::connection()->query('SELECT kind,filename,mime_type,width,height FROM site_assets')->fetchAll() as $asset) {
         $siteAssets[$asset['kind']] = $asset;
     }
 }
@@ -22,8 +30,23 @@ $blogLogo = $usesBlogDesign ? ($blogImages['logo']['filename'] ?? null) : null;
 if (!is_string($blogLogo) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $blogLogo) !== 1) {
     $blogLogo = null;
 }
+$showVerifiedBlogBadge = $usesBlogDesign
+    && !empty($blog['id'])
+    && \Inklet\Services\BlogEntitlements::isVerified(
+        \Inklet\Core\Database::connection(),
+        (int)$blog['id']
+    );
 $headerLogo = $blogLogo ?? $siteLogo;
 $headerLogoUrl = $headerLogo === null ? '/assets/favicon.svg' : '/media/' . $headerLogo;
+$headerLogoData = $blogLogo !== null
+    ? ($blogImages['logo'] ?? [])
+    : ($siteLogo !== null ? ($siteAssets['logo'] ?? []) : []);
+$headerLogoWidth = (int)($headerLogoData['width'] ?? 48);
+$headerLogoHeight = (int)($headerLogoData['height'] ?? 40);
+if ($headerLogoWidth < 1 || $headerLogoWidth > 10000 || $headerLogoHeight < 1 || $headerLogoHeight > 10000) {
+    $headerLogoWidth = 48;
+    $headerLogoHeight = 40;
+}
 $ogImage = $blogImages['og_image']['filename'] ?? $siteAssets['og_image']['filename'] ?? null;
 if (!is_string($ogImage) || preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/', $ogImage) !== 1) {
     $ogImage = null;
@@ -232,6 +255,10 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <title><?= \Inklet\Core\Security::e($pageTitle) ?></title>
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="<?= \Inklet\Core\Security::e($blogFavicon === null ? '/assets/favicon.svg' : '/media/' . $blogFavicon) ?>"<?= $blogFavicon === null ? ' type="image/svg+xml"' : ' type="image/png"' ?>>
+<?php if ($headerLogo !== null): ?><link rel="preload" as="image" href="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" fetchpriority="high"><?php endif; ?>
+<?php if ($showVerifiedBlogBadge): ?><link rel="preload" as="image" href="/assets/verified-writing-badge.svg" fetchpriority="high"><?php endif; ?>
+<?php if ($sessionUserId !== false): ?><link rel="preload" as="image" href="/assets/envelope.svg" fetchpriority="high"><?php endif; ?>
+<?php if ($name === 'post' && !empty($reactionsEnabled) && empty($isDraftPreview)): ?><link rel="preload" as="image" href="/assets/thumbs-up.svg" fetchpriority="high"><?php endif; ?>
 <link rel="manifest" href="<?= \Inklet\Core\Security::e($manifestPath) ?>">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/app-icon-180.png">
 <meta name="application-name" content="<?= \Inklet\Core\Security::e($headerTitle) ?>">
@@ -783,14 +810,103 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .post-reactions__status{margin:0}
 .blog-signature{margin:4rem 0 0;padding-top:1rem;border-top:1px solid var(--border);color:color-mix(in srgb,var(--text) 62%,var(--background))}
 .blog-signature--after-reactions{margin-top:.4rem}
+.community-nav-badge{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 .25rem;border-radius:999px;background:var(--accent);color:var(--button-text);font-size:.72rem;font-weight:750;line-height:1}
+.community-nav-badge[hidden]{display:none}
+.community-messages-link{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:2rem;min-height:2rem;color:inherit}
+.community-messages-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/envelope.svg") center/contain no-repeat;mask:url("/assets/envelope.svg") center/contain no-repeat}
+.community-messages-link .community-nav-badge{position:absolute;top:-.35rem;right:-.45rem;min-width:1.2rem;height:1.2rem;padding:0 .22rem;border:2px solid var(--background);font-size:.68rem}
+.verified-blog-badge{display:inline-block;width:1.12em;height:1.12em;margin-inline-start:.22em;vertical-align:-.16em}
+.verified-blog-badge--title{width:.68em;height:.68em;margin-inline-start:.18em;vertical-align:-.02em}
+.community-nav{display:flex;flex-wrap:wrap;gap:.45rem;margin:1rem 0 1.4rem}
+.community-nav a{display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .72rem;border:1px solid var(--border);border-radius:999px;color:inherit;text-decoration:none;font-size:.88rem}
+.community-nav a:hover,.community-thread-card:hover{border-color:color-mix(in srgb,var(--accent) 48%,var(--border));background:color-mix(in srgb,var(--accent) 5%,var(--background))}
+.community-nav a span{display:grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 .25rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 13%,var(--background));color:var(--accent);font-size:.72rem;font-weight:750}
+.community-admin-section,.community-conversation{margin:1rem 0 1.4rem;padding:1.1rem;border:1px solid var(--border);border-radius:14px;background:color-mix(in srgb,var(--text) 2%,var(--background))}
+.community-section-heading,.community-conversation__heading{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.community-section-heading h2,.community-conversation__heading h2{margin:.1rem 0;font-size:1.35rem}
+.community-section-heading h3{margin:.1rem 0}
+.community-eyebrow{margin:0;color:var(--accent);font-size:.73rem;font-weight:750;letter-spacing:.09em;text-transform:uppercase}
+.community-status{display:inline-flex;align-items:center;gap:.25rem;padding:.2rem .62rem;border:1px solid var(--border);border-radius:999px;font-size:.78rem;font-weight:650;white-space:nowrap}
+.community-thread-list{display:grid;gap:.3rem;margin:.5rem 0}
+.community-thread-card{display:grid;gap:.22rem;padding:.55rem .7rem;border:1px solid var(--border);border-radius:11px;color:inherit;text-decoration:none;transition:background .15s,border-color .15s}
+.community-thread-card--unread{border-inline-start:3px solid var(--accent)}
+.community-thread-card__top{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.community-thread-card__preview{overflow:hidden;color:color-mix(in srgb,var(--text) 70%,var(--background));font-size:.88rem;text-overflow:ellipsis;white-space:nowrap}
+.community-unread{padding:.12rem .48rem;border-radius:999px;background:color-mix(in srgb,var(--accent) 13%,var(--background));color:var(--accent);font-size:.72rem;font-weight:700}
+.community-case{margin:.65rem 0;padding:.85rem;border:1px solid var(--border);border-radius:11px;background:var(--background)}
+.community-case>summary{display:flex;align-items:center;justify-content:space-between;gap:1rem;cursor:pointer;list-style:none}
+.community-case>summary::-webkit-details-marker{display:none}
+.community-case>summary>span:first-child{display:grid;gap:.12rem}
+.community-case>summary small,.community-announcement small{font-size:.8rem}
+.community-case__form,.community-form,.community-reply{display:grid;gap:.45rem;margin:1rem 0 0}
+.community-case__form textarea,.community-form textarea,.community-reply textarea{min-height:6rem}
+.community-case__form button,.community-form button,.community-reply button{justify-self:start}
+.community-case__inline-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45rem;align-items:end;margin:1rem 0}
+.community-case__inline-form label{grid-column:1/-1}
+.community-case__inline-form select{margin:0}
+.community-case__inline-form button{white-space:nowrap}
+.community-verified-list{display:grid;gap:.25rem;padding:0;list-style:none}
+.community-verified-list li{display:flex;align-items:center;justify-content:space-between;gap:.55rem;padding:.4rem 0;border-bottom:1px solid var(--border)}
+.community-verified-list li span{display:grid;gap:.1rem}
+.community-verified-list__actions{display:flex!important;align-items:center;justify-content:flex-end;gap:.45rem!important}
+.community-verified-list__actions form{display:flex;align-items:center;gap:.35rem}
+.community-verified-list__actions input{width:min(14rem,30vw);margin:0;padding:.4rem .55rem}
+.community-verified-list__actions button,.community-announcement__actions button{padding:.42rem .65rem;font-size:.8rem}
+.community-announcement-list{display:grid;gap:.35rem;margin-top:.45rem}
+.community-announcement{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.55rem;margin:0;padding:.5rem .65rem;border:1px solid var(--border);border-radius:9px}
+.community-announcement>div:first-child{display:grid;gap:.1rem}
+.community-announcement__actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:nowrap;gap:.4rem}
+.community-announcement__actions>form,.community-announcement__actions>details{flex:0 0 auto;margin:0}
+.community-announcement__actions form{display:flex;align-items:center;gap:.3rem;width:auto}
+.community-announcement__editor{position:relative}
+.community-announcement__editor>summary{padding:.38rem .6rem;border:1px solid var(--border);border-radius:7px;cursor:pointer;font-size:.8rem;list-style:none}
+.community-announcement__editor>summary::-webkit-details-marker{display:none}
+.community-announcement__editor[open]>form{position:absolute;z-index:5;top:calc(100% + .35rem);right:0;display:grid;gap:.4rem;width:min(28rem,calc(100vw - 3rem));max-height:70vh;overflow:auto;padding:.8rem;border:1px solid var(--border);border-radius:11px;background:var(--background);box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.community-announcement__editor textarea{min-height:6rem}
+.community-announcement__editor button{justify-self:start}
+.community-reach-actions,.community-reach-state{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;margin:.65rem 0}
+.community-reach-actions form,.community-reach-state form{margin:0}
+.community-reach-state{justify-content:space-between;padding:.5rem .65rem;border:1px solid color-mix(in srgb,#b5772b 36%,var(--border));border-radius:8px;background:color-mix(in srgb,#d9a14b 8%,var(--background));font-size:.88rem}
+.community-reach-hint{display:block;margin:-.35rem 0 .7rem;color:color-mix(in srgb,var(--text) 68%,var(--background))}
+@media(max-width:700px){.community-announcement{grid-template-columns:1fr}.community-announcement__actions{justify-content:flex-start;flex-wrap:wrap}.community-verified-list li{align-items:flex-start;flex-direction:column}.community-verified-list__actions{flex-wrap:wrap;justify-content:flex-start}}
+.community-announcement-banner{margin:1rem 0;padding:1rem 1.1rem;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));border-inline-start:4px solid var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 7%,var(--background))}
+.community-announcement-banner h2{margin:.2rem 0 .45rem;font-size:1.22rem}
+.community-announcement-banner p:last-child{margin-bottom:0}
+.community-message-list{display:grid;gap:.45rem;margin:.65rem 0}
+.community-message{margin:0;padding:.65rem .75rem;border:1px solid var(--border);border-radius:11px;background:var(--background)}
+.community-message--admin{border-inline-start:3px solid var(--accent)}
+.community-message>header{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin:-.65rem -.75rem .4rem;padding:.45rem .75rem;border:0;border-bottom:1px solid var(--border);font-size:.85rem}
+.community-message time{color:color-mix(in srgb,var(--text) 60%,var(--background));font-size:.76rem}
+.community-message__body p{margin:.35rem 0}
+.community-message__body>:first-child{margin-top:0}
+.community-message__body>:last-child{margin-bottom:0}
+.community-reply{padding-top:1rem;border-top:1px solid var(--border)}
+.verified-blog-status{display:flex;align-items:center;gap:.55rem;padding:.7rem .8rem;border:1px solid color-mix(in srgb,var(--accent) 27%,var(--border));border-radius:10px;background:color-mix(in srgb,var(--accent) 5%,var(--background))}
+.post-report{margin:2rem 0 1rem;padding:.8rem 1rem;border:1px solid var(--border);border-radius:11px;background:color-mix(in srgb,var(--text) 2%,var(--background))}
+.post-report>summary{color:color-mix(in srgb,var(--text) 75%,var(--background));font-size:.9rem;font-weight:650;cursor:pointer}
+.post-report>p{margin:.65rem 0;color:color-mix(in srgb,var(--text) 70%,var(--background));font-size:.88rem}
+.post-report form{display:grid;gap:.4rem;margin:.75rem 0 0}
+.post-report form textarea{min-height:6rem}
+.post-report form button{justify-self:start}
+@media(max-width:520px){.community-admin-section,.community-conversation{padding:.8rem}.community-case>summary{align-items:flex-start}.community-case__inline-form{grid-template-columns:1fr}.community-case__inline-form label{grid-column:auto}.community-case__inline-form button{justify-self:start}.community-section-heading,.community-conversation__heading{align-items:flex-start}}
 @keyframes reaction-picker-in{from{opacity:0;transform:translateY(-.25rem) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 .editor-reactions-note{padding:.7rem .8rem;border-left:3px solid var(--accent);border-radius:.35rem;background:color-mix(in srgb,var(--accent) 8%,var(--surface));font-size:.82rem}
 @media(max-width:360px){.post-reactions__picker{gap:.12rem;padding:.28rem}.post-reactions__option{width:2.35rem;height:2.4rem}}
 @media(prefers-reduced-motion:reduce){.post-reactions__trigger,.post-reactions__option{transition:none}.post-reactions__trigger:hover,.post-reactions__option:hover{transform:none}.post-reactions__picker{animation:none}}
+.image-reveal{opacity:0;background-color:color-mix(in srgb,var(--text) 7%,var(--background));background-image:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--text) 14%,var(--background)) 50%,transparent 70%);background-size:200% 100%;animation:image-reveal-shimmer 1.25s ease-in-out infinite;transition:opacity .2s ease-out}
+.image-reveal--ready{opacity:1;animation:none;background:none}
+.image-reveal--error{opacity:0;animation:none;background-image:none}
+@keyframes image-reveal-shimmer{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.image-reveal{animation:none;background-image:none}.image-reveal--ready{transition:none}}
 </style>
+<noscript><style>.image-reveal{opacity:1!important;animation:none!important;background:none!important}</style></noscript>
 <?= $head_code ?? '' ?>
 <style id="admin-custom-css"><?= setting('admin_css', '') ?></style>
-<?php if ($usesBlogDesign && trim((string)($blog['custom_css'] ?? '')) !== ''): ?>
+<?php if ($usesBlogDesign && !empty($blog['id'])
+    && \Inklet\Services\BlogEntitlements::canUseCustomCss(
+        \Inklet\Core\Database::connection(),
+        (int)$blog['id']
+    ) && trim((string)($blog['custom_css'] ?? '')) !== ''): ?>
 <style id="blog-custom-css"><?= \Inklet\Services\BlogCustomCss::scope((string)$blog['custom_css']) ?></style>
 <?php endif; ?>
 <?= setting('admin_head_code', '') ?>
@@ -808,11 +924,11 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 </head><body<?= $name === 'editor' ? ' class="editor-page"' : ($name === 'dashboard' ? ' class="dashboard-page"' : '') ?>>
 <div id="toast-stack" class="toast-stack" role="region" aria-label="Notifications" aria-live="polite"></div>
 <header>
-    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong></a>
+    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img class="image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" width="<?= $headerLogoWidth ?>" height="<?= $headerLogoHeight ?>" decoding="async" fetchpriority="high" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong><?php if ($showVerifiedBlogBadge): ?> <img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg" alt="Verified blog" title="Verified blog"><?php endif; ?></a>
     <nav>
         <?php if (empty($setup)): ?>
             <?php if (!empty($_SESSION['user_id'])): ?>
-                <a href="/dashboard">Dashboard</a><a href="/settings">Settings</a>
+                <a href="/dashboard">Dashboard</a><a href="/messages" class="community-messages-link" aria-label="<?= $communityUnreadCount > 0 ? 'Messages, ' . $communityUnreadCount . ' unread' : 'Messages' ?>" title="<?= $communityUnreadCount > 0 ? $communityUnreadCount . ' unread' : 'Messages' ?>"><span class="community-messages-link__icon" aria-hidden="true"></span><span class="community-nav-badge" data-unread-count aria-hidden="true" <?= $communityUnreadCount > 0 ? '' : 'hidden' ?>><?= $communityUnreadCount > 99 ? '99+' : $communityUnreadCount ?></span></a><a href="/settings">Settings</a>
             <?php else: ?>
                 <a href="/login">Log in</a><?php if (registration_allowed()): ?><a href="/register">Register</a><?php endif; ?>
             <?php endif; ?>
@@ -833,8 +949,10 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 <?php if ($name === 'editor'): ?><script src="/assets/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/editor.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'blog_settings'): ?><script src="/assets/blog-settings.js" defer></script><?php endif; ?>
 <?php if ($name === 'dashboard'): ?><script src="/assets/dashboard.js" defer></script><?php endif; ?>
+<?php if (!empty($_SESSION['user_id'])): ?><script src="/assets/community-nav.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/community-nav.js') ?>" defer></script><?php endif; ?>
 <?php if (in_array($name, ['blog', 'home'], true)
     || ($name === 'error' && in_array($errorKind ?? '', ['empty-blog', 'empty-instance'], true))): ?><script src="/assets/blog-live.js" defer></script><?php endif; ?>
 <?php if ($name === 'post'): ?><script src="/assets/reading-progress.js" defer></script><?php if (!empty($reactionsEnabled) && empty($isDraftPreview)): ?><script src="/assets/reactions.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/reactions.js') ?>" defer></script><?php endif; ?><?php endif; ?>
 <script src="/assets/toasts.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/toasts.js') ?>" defer></script>
+<script src="/assets/image-reveal.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/image-reveal.js') ?>" defer></script>
 </body></html>

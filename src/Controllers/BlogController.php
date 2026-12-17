@@ -11,6 +11,8 @@ use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
 use Inklet\Services\ErrorPages;
 use Inklet\Services\Reactions;
+use Inklet\Services\BlogEntitlements;
+use Inklet\Services\BlogReach;
 use PDO;
 
 final class BlogController {
@@ -23,13 +25,14 @@ final class BlogController {
         ?string $tagName = null
     ): array {
         $pdo = Database::connection();
-        $sql = "SELECT DISTINCT p.*, b.title AS blog_title, b.slug AS blog_slug
+        $sql = "SELECT DISTINCT p.*, b.title AS blog_title, b.slug AS blog_slug,
+                    b.verified_at AS blog_verified_at
                 FROM posts p JOIN blogs b ON b.id = p.blog_id";
         $params = [];
         if ($tagSlug !== null || $tagName !== null) {
             $sql .= ' JOIN post_tags pt ON pt.post_id = p.id JOIN tags t ON t.id = pt.tag_id';
         }
-        $sql .= " WHERE p.status = 'published'";
+        $sql .= " WHERE p.status = 'published' AND " . BlogReach::publicPostPredicate();
         if ($search !== null && $search !== '') {
             [$searchCondition, $searchParams] = PostSearch::condition($pdo, $search);
             $sql .= $searchCondition;
@@ -100,7 +103,7 @@ final class BlogController {
             $query = Database::connection()->prepare('SELECT id,title,description,accent_color FROM blogs WHERE slug=?');
             $query->execute([$blogSlug]);
             $blog = $query->fetch();
-            if ($blog !== false) {
+            if ($blog !== false && !BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
                 $name = (string)$blog['title'];
                 $blogDescription = trim(strip_tags((string)($blog['description'] ?? '')));
                 if ($blogDescription !== '') {
@@ -172,13 +175,20 @@ final class BlogController {
     public function sitemap(): void {
         $siteUrl = rtrim((string)App::config('url'), '/');
         $locations = [$siteUrl . '/' => null];
-        $blogs = Database::connection()->query('SELECT slug FROM blogs ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+        $blogs = Database::connection()->query(
+            "SELECT b.slug FROM blogs b
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM community_reach_restrictions reach
+                 WHERE reach.active=1 AND reach.target_type='blog' AND reach.target_id=b.id
+             ) ORDER BY b.id"
+        )->fetchAll(PDO::FETCH_COLUMN);
         foreach ($blogs as $slug) {
             $locations[$siteUrl . blog_path((string)$slug)] = null;
         }
         $posts = Database::connection()->query(
             "SELECT p.slug,p.updated_at,b.slug AS blog_slug FROM posts p
-             JOIN blogs b ON b.id=p.blog_id WHERE p.status='published' ORDER BY p.id"
+             JOIN blogs b ON b.id=p.blog_id
+             WHERE p.status='published' AND " . BlogReach::publicPostPredicate() . ' ORDER BY p.id'
         );
         foreach ($posts->fetchAll() as $post) {
             $path = '/blog/' . rawurlencode((string)$post['blog_slug']) . '/' . rawurlencode((string)$post['slug']);
@@ -203,10 +213,26 @@ final class BlogController {
         $query = Database::connection()->prepare(
             "SELECT p.*, b.title AS blog_title, b.slug AS blog_slug FROM posts p
              JOIN blogs b ON b.id = p.blog_id WHERE p.slug = ? AND p.status = 'published'
-             ORDER BY p.published_at DESC LIMIT 1"
+             AND " . BlogReach::publicPostPredicate() . ' ORDER BY p.published_at DESC LIMIT 1'
         );
         $query->execute([$slug]);
         $post = $query->fetch();
+        if ($post === false) {
+            $restrictedQuery = Database::connection()->prepare(
+                "SELECT p.id AS post_id,p.blog_id,b.* FROM posts p JOIN blogs b ON b.id=p.blog_id
+                 WHERE p.slug=? AND p.status='published' ORDER BY p.published_at DESC LIMIT 1"
+            );
+            $restrictedQuery->execute([$slug]);
+            $restrictedPost = $restrictedQuery->fetch(PDO::FETCH_ASSOC);
+            if (is_array($restrictedPost) && BlogReach::isPostRestricted(
+                Database::connection(),
+                (int)$restrictedPost['post_id'],
+                (int)$restrictedPost['blog_id']
+            )) {
+                ErrorPages::render('post-restricted', $restrictedPost);
+                return;
+            }
+        }
         $this->renderPost($post ?: null);
     }
 
@@ -214,7 +240,8 @@ final class BlogController {
         $query = Database::connection()->prepare(
             "SELECT p.*, b.title AS blog_title, b.slug AS blog_slug FROM posts p
              JOIN blogs b ON b.id = p.blog_id
-             WHERE b.slug = ? AND p.slug = ? AND p.status = 'published' LIMIT 1"
+             WHERE b.slug = ? AND p.slug = ? AND p.status = 'published'
+             AND " . BlogReach::publicPostPredicate() . ' LIMIT 1'
         );
         $query->execute([$blogSlug, $postSlug]);
         $post = $query->fetch();
@@ -227,6 +254,23 @@ final class BlogController {
         $blog = $blogQuery->fetch();
         if ($blog === false) {
             ErrorPages::render('blog-not-found');
+            return;
+        }
+        if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
+            ErrorPages::render('blog-restricted', $blog);
+            return;
+        }
+        $restrictedPostQuery = Database::connection()->prepare(
+            "SELECT id,blog_id FROM posts WHERE blog_id=? AND slug=? AND status='published' LIMIT 1"
+        );
+        $restrictedPostQuery->execute([(int)$blog['id'], $postSlug]);
+        $restrictedPost = $restrictedPostQuery->fetch(PDO::FETCH_ASSOC);
+        if (is_array($restrictedPost) && BlogReach::isPostRestricted(
+            Database::connection(),
+            (int)$restrictedPost['id'],
+            (int)$restrictedPost['blog_id']
+        )) {
+            ErrorPages::render('post-restricted', $blog);
             return;
         }
         $this->renderPost(null, false, $blog);
@@ -245,6 +289,13 @@ final class BlogController {
             return;
         }
         $pdo = Database::connection();
+        if (BlogReach::isPostRestricted($pdo, (int)$post['id'], (int)$post['blog_id'])) {
+            $blogQuery = $pdo->prepare('SELECT * FROM blogs WHERE id=?');
+            $blogQuery->execute([(int)$post['blog_id']]);
+            $blog = $blogQuery->fetch(PDO::FETCH_ASSOC);
+            ErrorPages::render('post-restricted', is_array($blog) ? $blog : null);
+            return;
+        }
         $viewCount = 0;
         if (!$isDraftPreview) {
             $viewCountSql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
@@ -260,13 +311,21 @@ final class BlogController {
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
         $viewSettingQuery->execute([(int)$post['blog_id']]);
         $showViewCount = !$isDraftPreview && (bool)$viewSettingQuery->fetchColumn();
+        $reportEnabled = !$isDraftPreview && setting('community_reports_enabled', '1') === '1';
+        if ($reportEnabled) {
+            header('Cache-Control: private, no-store, max-age=0');
+        }
         $reactionsEnabled = false;
         $reactionCounts = [];
         $currentReaction = null;
         if (!$isDraftPreview) {
             $reactionSettingQuery = $pdo->prepare('SELECT enabled FROM blog_reaction_settings WHERE blog_id=?');
             $reactionSettingQuery->execute([(int)$post['blog_id']]);
-            $reactionsEnabled = (bool)$reactionSettingQuery->fetchColumn();
+            $reactionsEnabled = BlogEntitlements::reactionsEnabled(
+                $pdo,
+                (int)$post['blog_id'],
+                (bool)$reactionSettingQuery->fetchColumn()
+            );
             if ($reactionsEnabled) {
                 header('Cache-Control: private, no-store, max-age=0');
                 $visitorHash = Reactions::visitorHash(true);
@@ -283,14 +342,14 @@ final class BlogController {
         $blogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE id=?');
         $blogQuery->execute([(int)$post['blog_id']]);
         $blog = $blogQuery->fetch();
-        $imageQuery = Database::connection()->prepare('SELECT kind,filename FROM upload_metadata WHERE blog_id=?');
+        $imageQuery = Database::connection()->prepare('SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?');
         $imageQuery->execute([(int)$post['blog_id']]);
         $images = [];
         foreach ($imageQuery->fetchAll() as $image) {
             $images[$image['kind']] = $image;
         }
         $attachmentQuery = Database::connection()->prepare(
-            'SELECT m.filename,m.mime_type FROM post_media pm JOIN media_assets m ON m.id=pm.media_id
+            'SELECT m.filename,m.mime_type,m.width,m.height FROM post_media pm JOIN media_assets m ON m.id=pm.media_id
              WHERE pm.post_id=? ORDER BY pm.position'
         );
         $attachmentQuery->execute([(int)$post['id']]);
@@ -315,6 +374,7 @@ final class BlogController {
             'reactionCounts' => $reactionCounts,
             'currentReaction' => $currentReaction,
             'reactionOptions' => Reactions::OPTIONS,
+            'reportEnabled' => $reportEnabled,
             'isDraftPreview' => $isDraftPreview,
         ]);
     }
@@ -356,7 +416,9 @@ final class BlogController {
             $slug = $matches[1];
             if (!array_key_exists($slug, $postTitles)) {
                 $query = $pdo->prepare(
-                    "SELECT title FROM posts WHERE blog_id=? AND slug=? AND status='published' LIMIT 1"
+                    "SELECT p.title FROM posts p JOIN blogs b ON b.id=p.blog_id
+                     WHERE p.blog_id=? AND p.slug=? AND p.status='published'
+                     AND " . BlogReach::publicPostPredicate() . ' LIMIT 1'
                 );
                 $query->execute([(int)$blog['id'], $slug]);
                 $title = $query->fetchColumn();
@@ -375,20 +437,28 @@ final class BlogController {
     }
 
     public function blog(string $slug): void {
-        $query = Database::connection()->prepare('SELECT * FROM blogs WHERE slug = ?');
+        $pdo = Database::connection();
+        $query = $pdo->prepare('SELECT * FROM blogs WHERE slug = ?');
         $query->execute([$slug]);
         $blog = $query->fetch();
         if (!$blog) {
             ErrorPages::render('blog-not-found');
             return;
         }
-        $imageQuery = Database::connection()->prepare('SELECT kind,filename FROM upload_metadata WHERE blog_id=?');
+        if (BlogReach::isBlogRestricted($pdo, (int)$blog['id'])) {
+            ErrorPages::render('blog-restricted', $blog);
+            return;
+        }
+        $imageQuery = Database::connection()->prepare('SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?');
         $imageQuery->execute([(int)$blog['id']]);
         $images = [];
         foreach ($imageQuery->fetchAll() as $image) {
             $images[$image['kind']] = $image;
         }
-        $count = Database::connection()->prepare("SELECT COUNT(*) FROM posts WHERE blog_id=? AND status='published'");
+        $count = $pdo->prepare(
+            "SELECT COUNT(*) FROM posts p JOIN blogs b ON b.id=p.blog_id
+             WHERE p.blog_id=? AND p.status='published' AND " . BlogReach::publicPostPredicate()
+        );
         $count->execute([(int)$blog['id']]);
         $limit = 10;
         $pages = max(1, (int)ceil((int)$count->fetchColumn() / $limit));
@@ -401,7 +471,8 @@ final class BlogController {
         }
         $tags = Database::connection()->prepare(
             'SELECT DISTINCT t.name, t.slug FROM tags t JOIN post_tags pt ON pt.tag_id = t.id
-             JOIN posts p ON p.id = pt.post_id WHERE t.blog_id = ? AND p.status = ? ORDER BY t.name'
+             JOIN posts p ON p.id = pt.post_id JOIN blogs b ON b.id=p.blog_id
+             WHERE t.blog_id = ? AND p.status = ? AND ' . BlogReach::publicPostPredicate() . ' ORDER BY t.name'
         );
         $tags->execute([$blog['id'], 'published']);
         View::render('blog', [
@@ -432,8 +503,12 @@ final class BlogController {
                 ErrorPages::render('blog-not-found');
                 return;
             }
+            if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
+                ErrorPages::render('blog-restricted', $blog);
+                return;
+            }
             $imageQuery = Database::connection()->prepare(
-                'SELECT kind,filename FROM upload_metadata WHERE blog_id=?'
+                'SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?'
             );
             $imageQuery->execute([(int)$blog['id']]);
             $images = [];
@@ -486,14 +561,18 @@ final class BlogController {
         $homeUrl = $baseUrl;
         $serviceName = setting('service_name', 'Inklet');
         if ($blogSlug !== null) {
-            $blogQuery = Database::connection()->prepare('SELECT title FROM blogs WHERE slug=?');
+            $blogQuery = Database::connection()->prepare('SELECT id,title,slug FROM blogs WHERE slug=?');
             $blogQuery->execute([$blogSlug]);
-            $blogTitle = $blogQuery->fetchColumn();
-            if ($blogTitle === false) {
-                http_response_code(404);
-                exit('Blog could not be found');
+            $blog = $blogQuery->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($blog)) {
+                ErrorPages::render('blog-not-found');
+                return;
             }
-            $serviceName = (string)$blogTitle;
+            if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
+                ErrorPages::render('blog-restricted', $blog);
+                return;
+            }
+            $serviceName = (string)$blog['title'];
             $homeUrl = $baseUrl . '/blog/' . rawurlencode($blogSlug);
         }
         $posts = $this->posts(null, $blogSlug, null, 50);

@@ -54,11 +54,34 @@ final class Mastodon {
         return $instance . '/@' . rawurlencode($localHandle);
     }
 
+    public static function safeProfileUrl(string $instance, string $handle, mixed $storedUrl = null): ?string {
+        try {
+            $instance = self::normalizeInstance($instance);
+        } catch (RuntimeException) {
+            return null;
+        }
+        $storedUrl = self::safeHttpsUrl($storedUrl);
+        if ($storedUrl !== null
+            && strtolower((string)parse_url($storedUrl, PHP_URL_HOST))
+                === strtolower((string)parse_url($instance, PHP_URL_HOST))) {
+            return $storedUrl;
+        }
+        return self::profileUrl($instance, $handle);
+    }
+
     public static function statusUrl(string $instance, string $handle, string $statusId): ?string {
         if ($statusId === '' || preg_match('/^[a-zA-Z0-9_-]{1,200}$/', $statusId) !== 1) {
             return null;
         }
         return self::profileUrl($instance, $handle) . '/' . rawurlencode($statusId);
+    }
+
+    public static function safeStatusUrl(string $instance, string $handle, string $statusId): ?string {
+        try {
+            return self::statusUrl($instance, $handle, $statusId);
+        } catch (RuntimeException) {
+            return null;
+        }
     }
 
     public static function safeHttpsUrl(mixed $value): ?string {
