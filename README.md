@@ -28,6 +28,7 @@ Inklet is a lightweight Markdown blogging platform. Host it yourself, keep contr
 - **A comfortable writing experience:** Markdown editor with live preview, drafts, autosave, tags, footnotes, citations, and image uploads.
 - **Your own design:** Blog themes, custom colors, logos, cover images, and optional custom CSS. The interface can follow your system's light or dark preference automatically.
 - **Publish on your schedule:** Schedule posts and optionally cross-post to Mastodon or Bluesky, automatically or manually.
+- **Keep social delivery in sync:** The background worker checks sent posts every 12 hours. From **Your posts**, request a check for all sent social posts in the active blog; missing posts can be sent again.
 - **Find things quickly:** Full-text search, tags, RSS and Atom feeds, and paginated blog pages.
 - **Keep your content portable:** Export posts to Inklet JSON or import from Inklet JSON and WriteFreely CSV.
 - **Invite lightweight feedback:** Optionally enable anonymous, one-per-browser reactions on published posts. Visitors can change or remove their reaction; only totals are displayed. Anonymous reactions cannot prevent repeat participation by people who clear cookies or change networks.
@@ -96,7 +97,7 @@ Readers can report posts for review. Reports are handled in the administrator co
 - **Back up your data regularly.** Keep `.env`, the contents of `storage`, and your database in a safe place. For Docker, include the Compose volumes in your backups.
 - **Use HTTPS.** This is especially important for passwords, Mastodon connections, and secure cookies.
 - **Automatic publishing:** Docker starts the background worker automatically. On shared hosting, you can configure a trusted cron or monitoring service using the secret URL under **Administration → General → External Cronjob**. Treat that URL like a password.
-- **Mastodon:** Connect an account under **Settings → Mastodon**. OAuth requires a public HTTPS address.
+- **Mastodon:** Connect an account under **Settings → Mastodon**. OAuth requires a public HTTPS address. Remote post checks need `read:statuses`; reconnect existing accounts after upgrading to grant this permission.
 - **Bluesky:** Connect an account under **Settings → Bluesky** with an app password, not your main password. Choose whether posts are published automatically or queued for manual publishing. Administrators set the account limit; verified blogs can have a separate allowance.
 - **Community tools:** Administrators can manage announcements, verification requests, reports, and messages from **Administration → Community workspace**.
 - **Import and export:** Find these tools in the dashboard. Exports may include drafts, so do not share them publicly.

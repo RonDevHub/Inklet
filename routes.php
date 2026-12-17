@@ -70,6 +70,8 @@ return [
  ['GET','~^/login/2fa$~',[AuthController::class,'loginTwoFactor']],['POST','~^/login/2fa$~',[AuthController::class,'loginTwoFactor']],
  ['POST','~^/logout$~',[AuthController::class,'logout']],
  ['GET','~^/dashboard$~',[DashboardController::class,'index']],
+ ['POST','~^/dashboard/social/check$~',[DashboardController::class,'checkSocialPosts']],
+ ['POST','~^/dashboard/social/check$~',[DashboardController::class,'checkSocialPosts']],
  ['GET','~^/dashboard/transfer$~',[PostTransferController::class,'index']],
  ['GET','~^/dashboard/export$~',[PostTransferController::class,'export']],
  ['POST','~^/dashboard/import$~',[PostTransferController::class,'import']],
