@@ -9,6 +9,8 @@ use Inklet\Core\View;
 use Inklet\Services\BlogContext;
 use Inklet\Services\Mastodon;
 use Inklet\Services\MastodonOutbox;
+use Inklet\Services\BlogEntitlements;
+use Inklet\Services\BlogReach;
 use PDO;
 use RuntimeException;
 
@@ -272,7 +274,11 @@ final class MastodonAccountsController {
         );
         $query->execute([(int)$postId, $userId]);
         $post = $query->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($post)) {
+        if (!is_array($post) || BlogReach::isPostRestricted(
+            Database::connection(),
+            (int)$postId,
+            (int)$post['blog_id']
+        )) {
             header('Location: /dashboard?error=mastodon_not_ready');
             return;
         }
@@ -316,7 +322,7 @@ final class MastodonAccountsController {
         }
         $count = $pdo->prepare('SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=?');
         $count->execute([$blogId]);
-        $limit = max(1, min(20, (int)setting('mastodon_account_limit', '3')));
+        $limit = BlogEntitlements::accountLimit($pdo, $blogId, 'mastodon');
         if ((int)$count->fetchColumn() >= $limit) {
             throw new RuntimeException('This blog has reached its limit of ' . $limit . ' Mastodon accounts.');
         }
@@ -388,7 +394,7 @@ final class MastodonAccountsController {
              WHERE b.id=? AND b.user_id=? ORDER BY o.created_at DESC LIMIT 20'
         );
         $outbox->execute([(int)$blog['id'], $userId]);
-        $limit = max(1, min(20, (int)setting('mastodon_account_limit', '3')));
+        $limit = BlogEntitlements::accountLimit($pdo, (int)$blog['id'], 'mastodon');
         $count = $pdo->prepare('SELECT COUNT(*) FROM mastodon_accounts WHERE blog_id=?');
         $count->execute([(int)$blog['id']]);
         View::render('mastodon_settings', [

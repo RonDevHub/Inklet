@@ -17,6 +17,7 @@ use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
 use Inklet\Services\MediaUploads;
 use Inklet\Services\WritingActivity;
+use Inklet\Services\Community;
 use PDO;
 final class DashboardController {
     private function user(): array {
@@ -82,8 +83,11 @@ final class DashboardController {
         $accountsQuery->execute([(int)$u['id'], $blogId]);
         $accounts = $accountsQuery->fetchAll();
         foreach ($accounts as &$account) {
-            $account['profile_url'] = Mastodon::safeHttpsUrl($account['profile_url'] ?? null)
-                ?? Mastodon::profileUrl((string)$account['instance_url'], (string)$account['account_handle']);
+            $account['profile_url'] = Mastodon::safeProfileUrl(
+                (string)$account['instance_url'],
+                (string)$account['account_handle'],
+                $account['profile_url'] ?? null
+            );
             $account['avatar_url'] = Mastodon::safeHttpsUrl($account['avatar_url'] ?? null);
         }
         unset($account);
@@ -119,7 +123,7 @@ final class DashboardController {
                     && strtolower((string)parse_url($storedUrl, PHP_URL_HOST)) !== $instanceHost) {
                     $storedUrl = null;
                 }
-                $item['post_url'] = $storedUrl ?? Mastodon::statusUrl(
+                $item['post_url'] = $storedUrl ?? Mastodon::safeStatusUrl(
                     (string)$item['instance_url'],
                     (string)$item['account_handle'],
                     (string)($item['remote_status_id'] ?? '')
@@ -167,6 +171,8 @@ final class DashboardController {
                 ],
                 'heatmapWeeks' => [],
                 'heatmapMonths' => [],
+                'announcements' => [],
+                'unreadCommunityMessages' => Community::unreadCount($pdo, (int)$u['id']),
                 'blogUrl' => $blogSlug === null ? null : rtrim((string)\Inklet\Core\App::config('url'), '/')
                     . '/blog/' . rawurlencode((string)$blogSlug),
             ]);
@@ -266,6 +272,7 @@ final class DashboardController {
             }
             $heatmapWeeks[] = $week;
         }
+        $announcements = Community::activeAnnouncements($pdo);
         View::render('dashboard', [
             'user' => $u,
             'blogs' => $blogs,
@@ -283,6 +290,8 @@ final class DashboardController {
             'writingStats' => $writingStats,
             'heatmapWeeks' => $heatmapWeeks,
             'heatmapMonths' => $heatmapMonths,
+            'announcements' => $announcements,
+            'unreadCommunityMessages' => Community::unreadCount($pdo, (int)$u['id']),
             'blogUrl' => $blogSlug === null ? null : rtrim((string)\Inklet\Core\App::config('url'), '/')
                 . '/blog/' . rawurlencode((string)$blogSlug),
         ]);

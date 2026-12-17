@@ -583,7 +583,7 @@ final class AdminController {
 
     private function siteAssets(): array {
         $assets = [];
-        foreach (Database::connection()->query('SELECT kind,filename,mime_type FROM site_assets')->fetchAll() as $asset) {
+        foreach (Database::connection()->query('SELECT kind,filename,mime_type,width,height FROM site_assets')->fetchAll() as $asset) {
             $assets[$asset['kind']] = $asset;
         }
         return $assets;

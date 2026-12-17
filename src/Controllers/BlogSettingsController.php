@@ -7,6 +7,7 @@ use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\BlogCustomCss;
 use Inklet\Services\BlogContext;
+use Inklet\Services\BlogEntitlements;
 use Inklet\Services\ErrorPages;
 use Inklet\Services\BlogFonts;
 use Inklet\Services\MediaUploads;
@@ -53,7 +54,8 @@ final class BlogSettingsController {
         $metadata = $metadataQuery->fetch() ?: [];
         $blogSignature = (string)($metadata['signature'] ?? '');
         $customCss = (string)($blog['custom_css'] ?? '');
-        $blogSignatureMaxLength = max(2001, min(100000, (int)setting('blog_signature_max_length', '10000')));
+        $blogSignatureMaxLength = BlogEntitlements::signatureMaxLength($pdo, (int)$blog['id']);
+        $canUseCustomCss = BlogEntitlements::canUseCustomCss($pdo, (int)$blog['id']);
         $footnoteMarginNotes = (bool)($metadata['footnote_margin_notes'] ?? false);
         $postWordGoal = (int)($metadata['post_word_goal'] ?? 0);
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
@@ -62,6 +64,14 @@ final class BlogSettingsController {
         $reactionSettingQuery = $pdo->prepare('SELECT enabled FROM blog_reaction_settings WHERE blog_id=?');
         $reactionSettingQuery->execute([(int)$blog['id']]);
         $allowReactions = (bool)$reactionSettingQuery->fetchColumn();
+        $isVerified = BlogEntitlements::isVerified($pdo, (int)$blog['id']);
+        $canUseReactions = BlogEntitlements::canUseReactions($pdo, (int)$blog['id']);
+        $verificationQuery = $pdo->prepare(
+            'SELECT id,thread_id,status,created_at FROM blog_verification_requests WHERE blog_id=? ORDER BY id DESC LIMIT 1'
+        );
+        $verificationQuery->execute([(int)$blog['id']]);
+        $verificationRequest = $verificationQuery->fetch(PDO::FETCH_ASSOC) ?: null;
+        $verificationEnabled = setting('community_verification_enabled', '0') === '1';
 
         $error = null;
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -69,9 +79,13 @@ final class BlogSettingsController {
             $title = trim($this->postString('title'));
             $description = trim($this->postString('description'));
             $signature = trim($this->postString('signature'));
-            $customCss = $this->postString('custom_css');
+            $customCss = $canUseCustomCss
+                ? $this->postString('custom_css')
+                : (string)($blog['custom_css'] ?? '');
             $showViewCount = $this->postString('show_view_count') === '1';
-            $allowReactions = $this->postString('allow_reactions') === '1';
+            $allowReactions = $canUseReactions
+                ? $this->postString('allow_reactions') === '1'
+                : $allowReactions;
             $footnoteMarginNotes = $this->postString('footnote_margin_notes') === '1';
             $wordGoalInput = $this->postString('post_word_goal', (string)$postWordGoal);
             $validatedWordGoal = $wordGoalInput === ''
@@ -86,8 +100,8 @@ final class BlogSettingsController {
             $background = $this->optionalColor('background_color');
             $text = $this->optionalColor('text_color');
             if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000
-                || mb_strlen($signature) > $blogSignatureMaxLength || mb_strlen($customCss) > 10000
-                || !BlogCustomCss::isWellFormed($customCss)
+                || (mb_strlen($signature) > $blogSignatureMaxLength && $signature !== $blogSignature)
+                || ($canUseCustomCss && (mb_strlen($customCss) > 10000 || !BlogCustomCss::isWellFormed($customCss)))
                 || !in_array($theme, self::THEMES, true)
                 || !array_key_exists($visualTheme, self::VISUAL_THEMES)
                 || !BlogFonts::isValid($titleFont, 'title')
@@ -182,8 +196,13 @@ final class BlogSettingsController {
             'blogSignature' => $blogSignature,
             'customCss' => $customCss,
             'blogSignatureMaxLength' => $blogSignatureMaxLength,
+            'canUseCustomCss' => $canUseCustomCss,
             'showViewCount' => $showViewCount,
             'allowReactions' => $allowReactions,
+            'isVerified' => $isVerified,
+            'canUseReactions' => $canUseReactions,
+            'verificationEnabled' => $verificationEnabled,
+            'verificationRequest' => $verificationRequest,
             'footnoteMarginNotes' => $footnoteMarginNotes,
             'postWordGoal' => $postWordGoal,
             'images' => $images,
