@@ -4,6 +4,8 @@ namespace Inklet\Services;
 
 use RuntimeException;
 
+final class BlueskyRecordNotFound extends RuntimeException {}
+
 final class Bluesky {
     public static function normalizeServiceUrl(string $value): string {
         $value = trim($value);
@@ -202,6 +204,42 @@ final class Bluesky {
         return ['id' => $response['uri'], 'url' => self::postUrl($response['uri'])];
     }
 
+    public static function postExists(
+        string $serviceUrl,
+        string $handle,
+        string $did,
+        string $appPassword,
+        string $uri
+    ): bool {
+        if (preg_match(
+            '~^at://(did:[a-z0-9]+:[A-Za-z0-9._:%-]+)/app\.bsky\.feed\.post/([A-Za-z0-9._-]+)$~',
+            $uri,
+            $matches
+        ) !== 1 || $matches[1] !== $did) {
+            throw new RuntimeException('The saved Bluesky post identifier is invalid.');
+        }
+        $session = self::createSession($serviceUrl, self::normalizeHandle($handle), $appPassword);
+        if ((string)$session['did'] !== $did) {
+            throw new RuntimeException('The Bluesky account did not match the saved account.');
+        }
+        $query = http_build_query([
+            'repo' => $did,
+            'collection' => 'app.bsky.feed.post',
+            'rkey' => $matches[2],
+        ], '', '&', PHP_QUERY_RFC3986);
+        try {
+            self::request(
+                $serviceUrl,
+                (string)$session['accessJwt'],
+                '/xrpc/com.atproto.repo.getRecord?' . $query,
+                'GET'
+            );
+        } catch (BlueskyRecordNotFound) {
+            return false;
+        }
+        return true;
+    }
+
     private static function createSession(string $serviceUrl, string $handle, string $appPassword): array {
         if (strlen($appPassword) > 4096 || preg_match('/[\r\n]/', $appPassword) === 1) {
             throw new RuntimeException('The Bluesky app password is invalid.');
@@ -304,6 +342,10 @@ final class Bluesky {
         }
         $data = json_decode((string)$raw, true);
         if ($code < 200 || $code >= 300) {
+            if (str_starts_with($path, '/xrpc/com.atproto.repo.getRecord?')
+                && (($data['error'] ?? null) === 'RecordNotFound' || $code === 404)) {
+                throw new BlueskyRecordNotFound('Bluesky post not found.');
+            }
             throw new RuntimeException(is_array($data) && is_string($data['error'] ?? null)
                 ? 'Bluesky returned ' . $data['error'] . '.'
                 : 'Bluesky returned HTTP ' . $code . '.');

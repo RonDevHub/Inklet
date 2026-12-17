@@ -34,6 +34,8 @@
 * Show themed image skeletons until images finish loading and decoding, including dynamically added editor previews.
 
 ### Bugfix
+* Add AT Protocol link facets so URLs in Bluesky posts are clickable.
 * Process queued Bluesky posts in the persistent Docker publishing worker as well as Mastodon posts.
+* Check sent Mastodon and Bluesky posts every 12 hours and allow a manual all-post check from the dashboard, with retry actions for posts that are no longer available.
 * Keep the last-administrator account-deletion warning inline instead of showing it as a toast on every settings visit.
 * Preserve custom CSS classes in sanitized blog signatures.

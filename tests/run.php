@@ -77,6 +77,26 @@ check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AN
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='draft_shares'")->fetchColumn() === 1, 'Migrations create draft-share token storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_accounts'")->fetchColumn() === 1, 'Migrations create Bluesky account storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_account_outbox'")->fetchColumn() === 1, 'Migrations create the Bluesky account outbox');
+$mastodonOutboxColumns = array_column(
+    $pdo->query('PRAGMA table_info(mastodon_account_outbox)')->fetchAll(PDO::FETCH_ASSOC),
+    'name'
+);
+$blueskyOutboxColumns = array_column(
+    $pdo->query('PRAGMA table_info(bluesky_account_outbox)')->fetchAll(PDO::FETCH_ASSOC),
+    'name'
+);
+check(in_array('remote_checked_at', $mastodonOutboxColumns, true)
+    && in_array('remote_check_requested', $mastodonOutboxColumns, true)
+    && in_array('remote_checked_at', $blueskyOutboxColumns, true)
+    && in_array('remote_check_requested', $blueskyOutboxColumns, true),
+    'Social outboxes store automatic and manually requested remote post checks');
+$publishingWorker = file_get_contents(dirname(__DIR__) . '/bin/mastodon-worker.php');
+check(is_string($publishingWorker)
+    && str_contains($publishingWorker, 'MastodonOutbox::processAvailable(20)')
+    && str_contains($publishingWorker, 'BlueskyOutbox::processAvailable(20)')
+    && str_contains($publishingWorker, 'MastodonOutbox::checkRemotePosts(2)')
+    && str_contains($publishingWorker, 'BlueskyOutbox::checkRemotePosts(2)'),
+    'The persistent publishing worker processes and checks both social queues');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_reactions'")->fetchColumn() === 1
     && (int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='reaction_rate_limits'")->fetchColumn() === 1,
     'Migrations create anonymous reaction and hashed rate-limit storage');
@@ -115,6 +135,14 @@ check(Bluesky::normalizeHandle('@Example.Bsky.Social') === 'example.bsky.social'
     'Bluesky handles are normalized');
 check(Bluesky::renderPost('New: {title} {url}', 'Hello', 'https://example.test/post') === 'New: Hello https://example.test/post',
     'Bluesky post templates render title and URL placeholders');
+$blueskyText = 'New 🌍 https://example.test/post.';
+$blueskyLinkFacets = Bluesky::linkFacets($blueskyText);
+$blueskyLink = 'https://example.test/post';
+check(count($blueskyLinkFacets) === 1
+    && $blueskyLinkFacets[0]['index']['byteStart'] === strlen('New 🌍 ')
+    && $blueskyLinkFacets[0]['index']['byteEnd'] === strlen('New 🌍 ' . $blueskyLink)
+    && $blueskyLinkFacets[0]['features'][0]['uri'] === $blueskyLink,
+    'Bluesky post links become correctly byte-indexed rich-text facets');
 check(Bluesky::postUrl('at://did:plc:testaccount/app.bsky.feed.post/3jzfcijpj2z2a')
     === 'https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a'
     && Bluesky::postUrl('javascript:alert(1)') === null,
@@ -2963,6 +2991,9 @@ $dashboardSocialChecks = [
     'Bluesky sent URL' => str_contains($dashboardHtml, 'href="https://bsky.app/profile/did:plc:testaccount/post/3jzfcijpj2z2a"'),
     'Bluesky publish action' => str_contains($dashboardHtml, 'Send as Bluesky @other.bsky.social'),
     'Bluesky publish route' => str_contains($dashboardHtml, '/bluesky/publish/1/' . $unpublishedBlueskyAccountId),
+    'manual all-post check action' => str_contains($dashboardHtml, 'action="/dashboard/social/check"')
+        && str_contains($dashboardHtml, 'Check all social posts')
+        && str_contains($dashboardHtml, 'Automatic checks every 12 hours'),
     'no cross-network account label' => !str_contains($dashboardHtml, 'Mastodon @stoeckchen.bsky.social'),
     'no obsolete Mastodon action' => !str_contains($dashboardHtml, 'Send now to Mastodon'),
 ];
@@ -2989,6 +3020,39 @@ $pdo->exec(
     "UPDATE mastodon_account_outbox SET status='sent',remote_status_id='123456',
      remote_status_url='https://elsewhere.example/@second/123456' WHERE post_id=1 AND account_id=2"
 );
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$_POST = ['_csrf' => Security::csrf()];
+(new DashboardController())->checkSocialPosts();
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_POST = [];
+check((int)$pdo->query(
+    'SELECT remote_check_requested FROM mastodon_account_outbox WHERE post_id=1 AND account_id=2'
+)->fetchColumn() === 1
+    && (int)$pdo->query(
+        'SELECT remote_check_requested FROM bluesky_account_outbox WHERE post_id=1 AND account_id='
+            . $blueskyDashboardAccountId
+    )->fetchColumn() === 1,
+    'Dashboard manual check queues sent Mastodon and Bluesky posts for the active blog');
+$missingPostError = 'This post is no longer available on ';
+$pdo->prepare(
+    "UPDATE mastodon_account_outbox SET status='failed',last_error=? WHERE post_id=1 AND account_id=2"
+)->execute([$missingPostError . 'Mastodon. You can send it again.']);
+$pdo->prepare(
+    "UPDATE bluesky_account_outbox SET status='failed',last_error=? WHERE post_id=1 AND account_id=?"
+)->execute([$missingPostError . 'Bluesky. You can send it again.', $blueskyDashboardAccountId]);
+ob_start();
+(new DashboardController())->index();
+$missingSocialPostsHtml = (string)ob_get_clean();
+check(str_contains($missingSocialPostsHtml, 'Send again as Mastodon @second@elsewhere.example'),
+    'Missing Mastodon posts offer a send-again action');
+check(str_contains($missingSocialPostsHtml, 'Send again as Bluesky @stoeckchen.bsky.social'),
+    'Missing Bluesky posts offer a send-again action');
+$pdo->prepare(
+    "UPDATE mastodon_account_outbox SET status='sent',last_error=NULL WHERE post_id=1 AND account_id=2"
+)->execute();
+$pdo->prepare(
+    "UPDATE bluesky_account_outbox SET status='sent',last_error=NULL WHERE post_id=1 AND account_id=?"
+)->execute([$blueskyDashboardAccountId]);
 ob_start();
 (new DashboardController())->index();
 $dashboardHtml = (string)ob_get_clean();
