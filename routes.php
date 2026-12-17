@@ -18,6 +18,10 @@ use Inklet\Controllers\LegalController;
 use Inklet\Controllers\EmailChangeController;
 use Inklet\Controllers\BlogManagementController;
 use Inklet\Controllers\ReactionController;
+use Inklet\Controllers\CommunityController;
+use Inklet\Controllers\CommunityAdminController;
+use Inklet\Controllers\BlogVerificationController;
+use Inklet\Controllers\PostReportController;
 return [
  ['GET','~^/under-attack$~',[UnderAttackController::class,'challenge']],
  ['POST','~^/under-attack/verify$~',[UnderAttackController::class,'verify']],
@@ -38,6 +42,23 @@ return [
  ['GET','~^/blog/([a-z0-9-]+)/([a-z0-9-]+)$~',[BlogController::class,'blogPost']],
  ['GET','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'counts']],
  ['POST','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'update']],
+ ['POST','~^/posts/([0-9]+)/report$~',[PostReportController::class,'submit']],
+ ['GET','~^/messages/unread-count$~',[CommunityController::class,'unreadCount']],
+ ['GET','~^/messages$~',[CommunityController::class,'index']],
+ ['GET','~^/messages/([0-9]+)$~',[CommunityController::class,'show']],
+ ['POST','~^/messages/([0-9]+)/reply$~',[CommunityController::class,'reply']],
+ ['GET','~^/admin/community$~',[CommunityAdminController::class,'index']],
+ ['POST','~^/admin/community/settings$~',[CommunityAdminController::class,'saveSettings']],
+ ['POST','~^/admin/community/announcement$~',[CommunityAdminController::class,'createAnnouncement']],
+ ['POST','~^/admin/community/announcement/([0-9]+)/archive$~',[CommunityAdminController::class,'archiveAnnouncement']],
+ ['POST','~^/admin/community/announcement/([0-9]+)/edit$~',[CommunityAdminController::class,'updateAnnouncement']],
+ ['POST','~^/admin/community/announcement/([0-9]+)/delete$~',[CommunityAdminController::class,'deleteAnnouncement']],
+ ['POST','~^/admin/community/verification/([0-9]+)$~',[CommunityAdminController::class,'verificationDecision']],
+ ['POST','~^/admin/community/blog/([0-9]+)/revoke-verification$~',[CommunityAdminController::class,'revokeVerification']],
+ ['POST','~^/admin/community/report/([0-9]+)$~',[CommunityAdminController::class,'reportAction']],
+ ['GET','~^/admin/community/thread/([0-9]+)$~',[CommunityAdminController::class,'showThread']],
+ ['POST','~^/admin/community/thread/([0-9]+)/reply$~',[CommunityAdminController::class,'reply']],
+ ['POST','~^/settings/blog/verify$~',[BlogVerificationController::class,'request']],
  ['GET','~^/blog/([a-z0-9-]+)$~',[BlogController::class,'blog']],
  ['GET','~^/login$~',[AuthController::class,'login']],['POST','~^/login$~',[AuthController::class,'login']],
  ['GET','~^/register$~',[AuthController::class,'register']],['POST','~^/register$~',[AuthController::class,'register']],

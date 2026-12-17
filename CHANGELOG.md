@@ -14,6 +14,8 @@
 * Add per-blog custom CSS, scoped to public blog content.
 * Add administrator-managed privacy, imprint, and blogging-rules pages, with optional footer links and required registration consent when rules are configured.
 * Add token-confirmed email-address changes for both account holders and administrators.
+* Add administrator announcements, private community messaging, blog verification requests with an SVG badge, and private post reports.
+* Let administrators configure optional social-account limits and reactions for verified blogs.
 
 ### Changed
 * Use the local SF Pro font for the instance interface while preserving per-blog typography.
@@ -21,6 +23,15 @@
 * Keep existing account email addresses active until the new address confirms the change.
 * Present post reactions as a compact, theme-matched picker immediately below each article.
 * Refresh public reaction totals live and place the blog signature after the reaction controls.
+* Add reversible post/blog reach restrictions for moderation reports, with themed 404 pages while authors retain edit access.
+* Temporarily deactivate verified badges and benefits when verification requests are paused, preserving approvals for later reactivation.
+* Allow admins to edit and permanently delete announcements, revoke blog verification, and manage community items in a more compact layout.
+* Replace the generic verification checkmark with a writing-themed badge and show it beside verified blog names in the instance feed.
+* Redesign the verification badge as a crisp book-and-pen seal, place it beside the public blog title, and tighten spacing between private messages.
+* Compact announcement cards and align their actions horizontally; let admins configure verified-blog signature limits and custom CSS access.
+* Replace the header Messages label with an envelope icon and a live unread-count badge.
+* Cache and compress static assets, and prioritize visible logos with reserved image dimensions to reduce reload flicker and layout shifts.
+* Show themed image skeletons until images finish loading and decoding, including dynamically added editor previews.
 
 ### Bugfix
 * Keep the last-administrator account-deletion warning inline instead of showing it as a toast on every settings visit.
