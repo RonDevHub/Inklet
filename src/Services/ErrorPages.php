@@ -28,6 +28,20 @@ final class ErrorPages {
             'message' => 'This post may have been moved, unpublished, or removed.',
             'action' => 'Back to the blog',
         ],
+        'blog-restricted' => [
+            'status' => 404,
+            'code' => '404',
+            'title' => 'This blog is taking a brief pause.',
+            'message' => 'This blog is not available right now. Please return to the instance homepage.',
+            'action' => 'Back to Inklet',
+        ],
+        'post-restricted' => [
+            'status' => 404,
+            'code' => '404',
+            'title' => 'This story is taking a brief pause.',
+            'message' => 'This post is not available right now. Please check back later.',
+            'action' => 'Back to the blog',
+        ],
         'no-blog' => [
             'status' => 409,
             'code' => 'NO BLOG',
@@ -108,7 +122,7 @@ final class ErrorPages {
         $images = [];
         if ($blog !== null && isset($blog['id'])) {
             $query = Database::connection()->prepare(
-                'SELECT kind,filename FROM upload_metadata WHERE blog_id=?'
+                'SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?'
             );
             $query->execute([(int)$blog['id']]);
             foreach ($query->fetchAll() as $image) {
@@ -118,7 +132,7 @@ final class ErrorPages {
 
         $actionUrl = '/';
         $actionLabel = $state['action'];
-        if ($kind === 'post-not-found' && $blog !== null) {
+        if (in_array($kind, ['post-not-found', 'post-restricted'], true) && $blog !== null) {
             $actionUrl = blog_path((string)$blog['slug']);
             $actionLabel = 'Back to ' . (string)$blog['title'];
         } elseif ($kind === 'no-blog') {
