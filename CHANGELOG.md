@@ -34,5 +34,6 @@
 * Show themed image skeletons until images finish loading and decoding, including dynamically added editor previews.
 
 ### Bugfix
+* Process queued Bluesky posts in the persistent Docker publishing worker as well as Mastodon posts.
 * Keep the last-administrator account-deletion warning inline instead of showing it as a toast on every settings visit.
 * Preserve custom CSS classes in sanitized blog signatures.
