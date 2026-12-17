@@ -10,6 +10,7 @@ use Inklet\Controllers\SecurityController;
 use Inklet\Controllers\BlogSettingsController;
 use Inklet\Controllers\MediaController;
 use Inklet\Controllers\MastodonAccountsController;
+use Inklet\Controllers\BlueskyAccountsController;
 use Inklet\Controllers\PostTransferController;
 use Inklet\Controllers\MaintenanceController;
 use Inklet\Controllers\UnderAttackController;
@@ -63,7 +64,13 @@ return [
  ['GET','~^/settings/mastodon/oauth/callback$~',[MastodonAccountsController::class,'oauthCallback']],
  ['POST','~^/settings/mastodon/account/([0-9]+)$~',[MastodonAccountsController::class,'account']],
  ['POST','~^/settings/mastodon/test/([0-9]+)$~',[MastodonAccountsController::class,'test']],
+ ['POST','~^/mastodon/publish/([0-9]+)/([0-9]+)$~',[MastodonAccountsController::class,'publish']],
  ['POST','~^/mastodon/publish/([0-9]+)$~',[MastodonAccountsController::class,'publish']],
+ ['GET','~^/settings/bluesky$~',[BlueskyAccountsController::class,'settings']],['POST','~^/settings/bluesky$~',[BlueskyAccountsController::class,'settings']],
+ ['POST','~^/settings/bluesky/account/([0-9]+)$~',[BlueskyAccountsController::class,'account']],
+ ['POST','~^/settings/bluesky/test/([0-9]+)$~',[BlueskyAccountsController::class,'test']],
+ ['POST','~^/bluesky/publish/([0-9]+)/([0-9]+)$~',[BlueskyAccountsController::class,'publish']],
+ ['POST','~^/bluesky/publish/([0-9]+)$~',[BlueskyAccountsController::class,'publish']],
  ['POST','~^/editor/preview$~',[DashboardController::class,'preview']],
  ['POST','~^/editor/media/upload$~',[DashboardController::class,'uploadMedia']],
  ['POST','~^/editor/media/delete$~',[DashboardController::class,'deleteEditorMedia']],
