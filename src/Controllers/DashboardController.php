@@ -296,6 +296,58 @@ final class DashboardController {
                 . '/blog/' . rawurlencode((string)$blogSlug),
         ]);
     }
+
+    public function checkSocialPosts(): void {
+        $user = $this->user();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            header('Allow: POST');
+            ErrorPages::render('method-not-allowed');
+            return;
+        }
+        Security::verifyCsrf();
+        $pdo = Database::connection();
+        $blog = BlogContext::current($pdo, (int)$user['id']);
+        if ($blog === null) {
+            ErrorPages::render('no-blog');
+            return;
+        }
+        $blogId = (int)$blog['id'];
+        $userId = (int)$user['id'];
+        $pdo->beginTransaction();
+        try {
+            foreach (['mastodon', 'bluesky'] as $network) {
+                $pdo->prepare(
+                    "UPDATE {$network}_account_outbox
+                     SET remote_check_requested=1
+                     WHERE status='sent' AND remote_status_id IS NOT NULL
+                       AND account_id IN (
+                           SELECT id FROM {$network}_accounts WHERE user_id=? AND blog_id=?
+                       )
+                       AND post_id IN (SELECT id FROM posts WHERE blog_id=?)"
+                )->execute([$userId, $blogId, $blogId]);
+            }
+            $count = 0;
+            foreach (['mastodon', 'bluesky'] as $network) {
+                $query = $pdo->prepare(
+                    "SELECT COUNT(*) FROM {$network}_account_outbox o
+                     JOIN posts p ON p.id=o.post_id
+                     JOIN {$network}_accounts a ON a.id=o.account_id
+                     WHERE o.status='sent' AND o.remote_status_id IS NOT NULL
+                       AND p.blog_id=? AND a.user_id=? AND a.blog_id=?"
+                );
+                $query->execute([$blogId, $userId, $blogId]);
+                $count += (int)$query->fetchColumn();
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
+        header('Location: /dashboard?social_check=queued&count=' . $count);
+    }
+
     public function edit(string $id='0'): void {
         $u=$this->user(); $pdo=Database::connection();
         $tokenInput = $_POST['editor_token'] ?? null;
