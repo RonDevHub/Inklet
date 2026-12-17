@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <h1>Confirm email address</h1>
 <?php if (!empty($error)): ?>
-    <p class="error"><?= \Inklet\Core\Security::e($error) ?></p>
+    <p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p>
     <p><a href="/resend-confirmation">Request confirmation email again</a></p>
 <?php else: ?>
     <p>Your email address will be verified with the confirmation. If manual activation is required, your account will remain blocked for the time being.</p>

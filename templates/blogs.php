@@ -8,10 +8,10 @@ $blogErrors = [
 ?>
 <h1>My Blogs</h1>
 <?php require __DIR__ . '/settings_tabs.php'; ?>
-<p class="settings-intro">Keep each publication separate, with its own design, posts, and Mastodon accounts.</p>
-<?php if (!empty($created)): ?><p class="success">Your new blog is ready. It is now selected.</p><?php endif; ?>
-<?php if (!empty($deleted)): ?><p class="success">The blog and its posts have been deleted.</p><?php endif; ?>
-<?php if (isset($blogErrors[$error])): ?><p class="error"><?= \Inklet\Core\Security::e($blogErrors[$error]) ?></p><?php endif; ?>
+<p class="settings-intro">Keep each publication separate, with its own design, posts, and Mastodon/Bluesky accounts.</p>
+<?php if (!empty($created)): ?><p class="success" data-toast="success">Your new blog is ready. It is now selected.</p><?php endif; ?>
+<?php if (!empty($deleted)): ?><p class="success" data-toast="success">The blog and its posts have been deleted.</p><?php endif; ?>
+<?php if (isset($blogErrors[$error])): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($blogErrors[$error]) ?></p><?php endif; ?>
 
 <div class="blog-manager-summary">
     <span class="blog-manager-summary__count"><?= count($blogs) ?> of <?= (int)$blogLimit ?> blogs</span>
@@ -44,15 +44,16 @@ $blogErrors = [
                 <?php else: ?>
                     <a class="button" href="/dashboard">Open dashboard</a>
                 <?php endif; ?>
-                <a class="button blog-manager-card__secondary" href="/settings/blog?blog_id=<?= (int)$managedBlog['id'] ?>">Blog settings</a>
+                <a class="button blog-manager-card__secondary" href="/settings/blog?blog_id=<?= (int)$managedBlog['id'] ?>">Blog &amp; Design</a>
                 <a class="button blog-manager-card__secondary" href="/settings/mastodon?blog_id=<?= (int)$managedBlog['id'] ?>">Mastodon</a>
+                <a class="button blog-manager-card__secondary" href="/settings/bluesky?blog_id=<?= (int)$managedBlog['id'] ?>">Bluesky</a>
                 <button type="button" class="danger-button" data-confirm-open="delete-blog-<?= (int)$managedBlog['id'] ?>" aria-haspopup="dialog" aria-controls="delete-blog-<?= (int)$managedBlog['id'] ?>">Delete</button>
             </div>
             <dialog class="confirm-dialog" id="delete-blog-<?= (int)$managedBlog['id'] ?>" aria-labelledby="delete-blog-title-<?= (int)$managedBlog['id'] ?>">
                 <form method="post" action="/settings/blogs/delete/<?= (int)$managedBlog['id'] ?>">
                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                     <h2 id="delete-blog-title-<?= (int)$managedBlog['id'] ?>">Delete this blog permanently?</h2>
-                    <p><strong><?= \Inklet\Core\Security::e($managedBlog['title']) ?></strong>, its posts, media, and Mastodon connections will be deleted. Your account and other blogs will remain.</p>
+                    <p><strong><?= \Inklet\Core\Security::e($managedBlog['title']) ?></strong>, its posts, media, and Mastodon/Bluesky connections will be deleted. Your account and other blogs will remain.</p>
                     <label for="delete-password-<?= (int)$managedBlog['id'] ?>">Current password</label>
                     <input id="delete-password-<?= (int)$managedBlog['id'] ?>" name="current_password" type="password" required autocomplete="current-password">
                     <label for="delete-confirmation-<?= (int)$managedBlog['id'] ?>">Type <code>DELETE</code> to confirm</label>

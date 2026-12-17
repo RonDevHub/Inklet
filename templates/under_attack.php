@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <h1>Security check</h1>
 <p>Complete the CAPTCHA to continue to the requested page.</p>
-<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <form method="post" action="/under-attack/verify">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <?php if ($captcha['provider'] === 'turnstile'): ?>

@@ -41,8 +41,8 @@ foreach ($themeDefaultColors as $field => $themeValues) {
 ?>
 <h1>Blog & Design</h1>
 <?php require __DIR__ . '/settings_tabs.php'; ?>
-<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
-<?php if (!empty($saved)): ?><p>The blog settings have been saved.</p><?php endif; ?>
+<?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($saved)): ?><p data-toast="success">The blog settings have been saved.</p><?php endif; ?>
 <form method="post" action="/settings/blog" enctype="multipart/form-data" class="settings-form">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <section class="settings-card">

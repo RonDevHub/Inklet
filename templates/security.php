@@ -3,7 +3,7 @@ declare(strict_types=1);
 ?>
 <h1>Login security</h1>
 <?php require __DIR__ . '/settings_tabs.php'; ?>
-<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (!empty($recoveryCodes)): ?>
     <section class="settings-card settings-recovery-card">
         <div class="settings-card__heading">

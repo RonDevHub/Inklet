@@ -2,7 +2,7 @@
 declare(strict_types=1);
 ?>
 <h1>Create a blog</h1>
-<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <form method="post">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <label for="blog_name">Blogname</label><input id="blog_name" name="blog_name" required maxlength="120">

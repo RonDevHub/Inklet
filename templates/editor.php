@@ -6,6 +6,7 @@ $editorBody = is_array($post ?? null) && is_string($post['body_markdown'] ?? nul
 $editorWordCount = \Inklet\Core\Markdown::wordCount($editorBody);
 $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
 ?>
+<?php if (($_GET['saved'] ?? '') === '1'): ?><p data-toast="success"><?= ($_GET['scheduled'] ?? '') === '1' ? 'Post scheduled successfully.' : 'Post saved successfully.' ?></p><?php endif; ?>
 <div class="writing-editor" id="writing-editor" data-theme="light">
     <form id="editor-form" method="post" enctype="multipart/form-data" data-user-id="<?= (int)($_SESSION['user_id'] ?? 0) ?>" data-post-id="<?= (int)($post['id'] ?? 0) ?>" data-saved="<?= ($_GET['saved'] ?? '') === '1' ? '1' : '0' ?>">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
@@ -108,7 +109,7 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                 <div class="editor-options-panel editor-draft-share-panel" aria-labelledby="editor-draft-share-title">
                     <h2 id="editor-draft-share-title">Share draft for proofreading</h2>
                     <p>Anyone with the private link can read this unpublished draft. The link stops working when the post is published or you revoke it.</p>
-                    <?php if (is_string($draftShareMessage ?? null)): ?><p role="status"><?= \Inklet\Core\Security::e($draftShareMessage) ?></p><?php endif; ?>
+                    <?php if (is_string($draftShareMessage ?? null)): ?><p data-toast="success" role="status"><?= \Inklet\Core\Security::e($draftShareMessage) ?></p><?php endif; ?>
                     <?php if (is_string($draftShareToken ?? null)): ?>
                         <?php $draftShareUrl = rtrim((string)\Inklet\Core\App::config('url'), '/') . '/draft-preview/' . $draftShareToken; ?>
                         <label for="draft-share-link">New private link (shown only once)</label>
@@ -168,7 +169,7 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                 </a>
             </div>
         </div>
-        <?php if(!empty($error)): ?><p class="error" role="alert"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+        <?php if(!empty($error)): ?><p class="error" data-toast="error" role="alert"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
         <p class="editor-schedule-status" id="editor-schedule-status" data-scheduled-at="<?= (int)($post['scheduled_at'] ?? 0) ?>" role="status" aria-live="polite" hidden></p>
         <div class="editor-local-draft-notice" id="editor-local-draft-notice" role="region" aria-label="Local draft recovery" hidden>
             <span>Unsaved changes from an earlier session are available.</span>

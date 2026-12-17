@@ -16,7 +16,7 @@ $errorKind = in_array($errorKind, [
     'service-unavailable',
 ], true) ? $errorKind : 'page-not-found';
 ?>
-<section class="error-page" data-error-kind="<?= \Inklet\Core\Security::e($errorKind) ?>">
+<section class="error-page" data-error-kind="<?= \Inklet\Core\Security::e($errorKind) ?>"<?= in_array($errorKind, ['empty-blog', 'empty-instance'], true) ? ' data-live-feed' : '' ?>>
     <div class="error-illustration" aria-hidden="true">
         <span class="error-illustration__orbit"></span>
         <span class="error-illustration__spark error-illustration__spark--one"></span>

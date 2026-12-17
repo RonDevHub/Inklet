@@ -6,9 +6,10 @@ declare(strict_types=1);
 <p class="settings-intro">Connections for <strong><?= \Inklet\Core\Security::e($blog['title'] ?? 'this blog') ?></strong> are separate from your other blogs.</p>
 <p class="settings-status">This blog: <?= (int)$accountCount ?> of <?= (int)$accountLimit ?> Mastodon accounts</p>
 <p class="settings-intro">Connect accounts to publish this blog's posts. OAuth requires a valid public HTTPS site URL.</p>
-<?php if (!empty($saved)): ?><p>The Mastodon settings have been saved.</p><?php endif; ?>
-<?php if (!empty($disconnected)): ?><p>The account has been disconnected.</p><?php endif; ?>
-<?php if (!empty($message)): ?><p class="<?= str_starts_with($message, 'Connection successful:') || str_starts_with($message, 'Mastodon account @') ? '' : 'error' ?>"><?= \Inklet\Core\Security::e($message) ?></p><?php endif; ?>
+<p class="settings-intro">Profile pictures refresh when you test a connection and are periodically updated by maintenance.</p>
+<?php if (!empty($saved)): ?><p data-toast="success">The Mastodon settings have been saved.</p><?php endif; ?>
+<?php if (!empty($disconnected)): ?><p data-toast="success">The account has been disconnected.</p><?php endif; ?>
+<?php if (!empty($message)): ?><p class="<?= str_starts_with($message, 'Connection successful:') || str_starts_with($message, 'Mastodon account @') ? '' : 'error' ?>" data-toast="<?= str_starts_with($message, 'Connection successful:') || str_starts_with($message, 'Mastodon account @') ? 'success' : 'error' ?>"><?= \Inklet\Core\Security::e($message) ?></p><?php endif; ?>
 
 <section class="settings-card">
     <div class="settings-card__heading">

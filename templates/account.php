@@ -3,9 +3,9 @@ declare(strict_types=1);
 ?>
 <h1>Account Settings</h1>
 <?php require __DIR__ . '/settings_tabs.php'; ?>
-<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
-<?php if (!empty($saved)): ?><p>Your settings have been saved.</p><?php endif; ?>
-<?php if (!empty($blogDeleted)): ?><p class="success">Your blog, posts, and associated uploads have been deleted. Your account is still active.</p><?php endif; ?>
+<?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($saved)): ?><p data-toast="success">Your settings have been saved.</p><?php endif; ?>
+<?php if (!empty($blogDeleted)): ?><p class="success" data-toast="success">Your blog, posts, and associated uploads have been deleted. Your account is still active.</p><?php endif; ?>
 <form method="post" action="/settings" class="settings-form">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <section class="settings-card">
@@ -24,7 +24,7 @@ declare(strict_types=1);
             </div>
         </div>
         <?php if (!empty($pendingEmail)): ?>
-            <p>Confirmation is pending for <?= \Inklet\Core\Security::e($pendingEmail) ?>. Your current address remains active until it is confirmed. Enter that address again to resend the confirmation.</p>
+            <p data-toast="info">Confirmation is pending for <?= \Inklet\Core\Security::e($pendingEmail) ?>. Your current address remains active until it is confirmed. Enter that address again to resend the confirmation.</p>
             <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="cancel_pending_email" value="1"><span>Cancel this pending email change</span></label>
         <?php endif; ?>
     </section>
@@ -67,8 +67,8 @@ declare(strict_types=1);
                 <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                 <input type="hidden" name="blog_id" value="<?= (int)$blog['id'] ?>">
                 <h2 id="delete-blog-title">Permanently delete this blog?</h2>
-                <p>This deletes <?= \Inklet\Core\Security::e($blog['title']) ?>, its posts, media, and Mastodon connections. Your account and other blogs will remain.</p>
-                <?php if (!empty($deleteBlogError)): ?><p class="error"><?= \Inklet\Core\Security::e($deleteBlogError) ?></p><?php endif; ?>
+                <p>This deletes <?= \Inklet\Core\Security::e($blog['title']) ?>, its posts, media, and Mastodon/Bluesky connections. Your account and other blogs will remain.</p>
+                <?php if (!empty($deleteBlogError)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($deleteBlogError) ?></p><?php endif; ?>
                 <label for="delete-blog-password">Current password</label>
                 <input id="delete-blog-password" name="current_password" type="password" required autocomplete="current-password">
                 <label for="delete-blog-confirmation">Type <code>DELETE</code> to confirm</label>
@@ -82,7 +82,7 @@ declare(strict_types=1);
     <?php endif; ?>
     <section class="destructive-actions settings-danger-card">
         <h3>Delete your account</h3>
-        <p>This permanently deletes your user account, all blogs, posts, Mastodon connections, and associated uploads. You will be signed out and this cannot be undone.</p>
+        <p>This permanently deletes your user account, all blogs, posts, Mastodon/Bluesky connections, and associated uploads. You will be signed out and this cannot be undone.</p>
         <?php if (!empty($lastActiveAdministrator)): ?>
             <p class="error">The last active administrator cannot delete this account. Promote another active administrator first.</p>
         <?php else: ?>
@@ -91,8 +91,8 @@ declare(strict_types=1);
                 <form method="post" action="/settings/delete-account">
                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                     <h2 id="delete-account-title">Permanently delete your account?</h2>
-                    <p>Your account, all blogs, posts, settings, Mastodon connections, and associated uploads will be deleted permanently. This does not remove copies already published to Mastodon.</p>
-                    <?php if (!empty($deleteAccountError)): ?><p class="error"><?= \Inklet\Core\Security::e($deleteAccountError) ?></p><?php endif; ?>
+                    <p>Your account, all blogs, posts, settings, Mastodon/Bluesky connections, and associated uploads will be deleted permanently. This does not remove copies already published to Mastodon or Bluesky.</p>
+                    <?php if (!empty($deleteAccountError)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($deleteAccountError) ?></p><?php endif; ?>
                     <label for="delete-account-password">Current password</label>
                     <input id="delete-account-password" name="current_password" type="password" required autocomplete="current-password">
                     <label for="delete-account-confirmation">Type <code>DELETE ACCOUNT</code> to confirm</label>
