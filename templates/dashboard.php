@@ -1,7 +1,16 @@
 <?php
 declare(strict_types=1);
+$socialCheckCount = filter_var(
+    $_GET['count'] ?? '0',
+    FILTER_VALIDATE_INT,
+    ['options' => ['min_range' => 0]]
+);
+if (!is_int($socialCheckCount)) {
+    $socialCheckCount = 0;
+}
 ?>
 <h1>Your dashboard</h1>
+<?php if (($_GET['social_check'] ?? '') === 'queued'): ?><p data-toast="success"><?= $socialCheckCount > 0 ? 'Queued checks for ' . number_format($socialCheckCount) . ' social account ' . ($socialCheckCount === 1 ? 'delivery.' : 'deliveries.') : 'There are no sent social posts to check for this blog.' ?> Checks run in the background.</p><?php endif; ?>
 <?php if (($_GET['mastodon_queued'] ?? '') === '1'): ?><p data-toast="success">The post has been placed in the Mastodon queue.</p><?php endif; ?>
 <?php if (($_GET['mastodon_existing'] ?? '') === '1'): ?><p data-toast="info">For all connected accounts, the post is already in progress or published. Details are available for the respective account.</p><?php endif; ?>
 <?php if (($_GET['error'] ?? '') === 'mastodon_not_ready'): ?><p class="error" data-toast="error">The post is not published, or no Mastodon accounts are connected.</p><?php endif; ?>
@@ -115,6 +124,16 @@ declare(strict_types=1);
             <h2 id="dashboard-posts-heading">Your posts</h2>
             <p class="muted">Manage drafts, published articles, and scheduled posts.</p>
         </div>
+        <?php if ($mastodonAccounts !== [] || $blueskyAccounts !== []): ?>
+            <form method="post" action="/dashboard/social/check" class="dashboard-social-check-form">
+                <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+                <button type="submit" class="dashboard-social-check">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4.6 9A7.5 7.5 0 0 1 18 6l2 2M4 17v-5h5m5.4 1A7.5 7.5 0 0 1 6 18l-2-2"/></svg>
+                    <span><strong>Check all social posts</strong><small>Review every connected account</small></span>
+                </button>
+                <small class="dashboard-social-check__schedule">Automatic checks every 12 hours</small>
+            </form>
+        <?php endif; ?>
     </div>
 <div class="dashboard-post-controls">
     <nav class="dashboard-filters" aria-label="Filter posts">
@@ -160,23 +179,35 @@ declare(strict_types=1);
             foreach ($mastodonAccounts as $mastodonAccount) {
                 $mastodonJob = $mastodonOutbox[(int)$post['id']][(int)$mastodonAccount['id']] ?? null;
                 $mastodonStatus = $mastodonJob['status'] ?? 'not sent';
+                $mastodonError = (string)($mastodonJob['last_error'] ?? '');
                 $mastodonRows[] = [
                     'account' => $mastodonAccount,
                     'status' => $mastodonStatus,
-                    'last_error' => $mastodonJob['last_error'] ?? '',
+                    'last_error' => $mastodonError,
+                    'last_error_is_missing' => str_starts_with($mastodonError, 'This post is no longer available on Mastodon.'),
                     'post_url' => $mastodonJob['post_url'] ?? null,
                     'can_queue' => $mastodonJob === null || in_array($mastodonStatus, ['failed', 'cancelled'], true),
+                    'queue_label' => $mastodonStatus === 'failed'
+                        && str_starts_with($mastodonError, 'This post is no longer available on Mastodon.')
+                            ? 'Send again as Mastodon @' . $mastodonAccount['account_handle']
+                            : 'Send as Mastodon @' . $mastodonAccount['account_handle'],
                 ];
             }
             foreach ($blueskyAccounts as $blueskyAccount) {
                 $blueskyJob = $blueskyOutbox[(int)$post['id']][(int)$blueskyAccount['id']] ?? null;
                 $blueskyStatus = $blueskyJob['status'] ?? 'not sent';
+                $blueskyError = (string)($blueskyJob['last_error'] ?? '');
                 $blueskyRows[] = [
                     'account' => $blueskyAccount,
                     'status' => $blueskyStatus,
-                    'last_error' => $blueskyJob['last_error'] ?? '',
+                    'last_error' => $blueskyError,
+                    'last_error_is_missing' => str_starts_with($blueskyError, 'This post is no longer available on Bluesky.'),
                     'post_url' => $blueskyJob['post_url'] ?? null,
                     'can_queue' => $blueskyJob === null || in_array($blueskyStatus, ['failed', 'cancelled'], true),
+                    'queue_label' => $blueskyStatus === 'failed'
+                        && str_starts_with($blueskyError, 'This post is no longer available on Bluesky.')
+                            ? 'Send again as Bluesky @' . $blueskyAccount['account_handle']
+                            : 'Send as Bluesky @' . $blueskyAccount['account_handle'],
                 ];
             }
         }
@@ -217,11 +248,11 @@ declare(strict_types=1);
                             <span class="post-card__status<?= $row['status'] === 'sent' ? ' post-card__status--sent' : '' ?>" data-status="<?= \Inklet\Core\Security::e((string)$row['status']) ?>">
                                 <?php if ($row['status'] === 'sent' && !empty($row['post_url'])): ?><a href="<?= \Inklet\Core\Security::e($row['post_url']) ?>" target="_blank" rel="noopener noreferrer">sent · View post</a><?php else: ?><?= \Inklet\Core\Security::e($row['status']) ?><?php endif; ?>
                             </span>
-                            <?php if (!empty($row['last_error'])): ?><span class="error"><?= \Inklet\Core\Security::e($row['last_error']) ?></span><?php endif; ?>
+                            <?php if (!empty($row['last_error'])): ?><span class="error<?= $row['last_error_is_missing'] ? ' post-card__social-error--missing' : '' ?>"><?= \Inklet\Core\Security::e($row['last_error']) ?></span><?php endif; ?>
                             <?php if ($row['can_queue']): ?>
                                 <form method="post" action="/mastodon/publish/<?= (int)$post['id'] ?>/<?= (int)$row['account']['id'] ?>" class="post-card__queue-form">
                                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-                                    <button type="submit" class="post-card__btn post-card__btn--social">Send as Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></button>
+                                    <button type="submit" class="post-card__btn post-card__btn--social"><?= \Inklet\Core\Security::e($row['queue_label']) ?></button>
                                 </form>
                             <?php endif; ?>
                         </div>
@@ -235,11 +266,11 @@ declare(strict_types=1);
                             <span class="post-card__status<?= $row['status'] === 'sent' ? ' post-card__status--sent' : '' ?>" data-status="<?= \Inklet\Core\Security::e((string)$row['status']) ?>">
                                 <?php if ($row['status'] === 'sent' && !empty($row['post_url'])): ?><a href="<?= \Inklet\Core\Security::e($row['post_url']) ?>" target="_blank" rel="noopener noreferrer">sent · View post</a><?php else: ?><?= \Inklet\Core\Security::e($row['status']) ?><?php endif; ?>
                             </span>
-                            <?php if (!empty($row['last_error'])): ?><span class="error"><?= \Inklet\Core\Security::e($row['last_error']) ?></span><?php endif; ?>
+                            <?php if (!empty($row['last_error'])): ?><span class="error<?= $row['last_error_is_missing'] ? ' post-card__social-error--missing' : '' ?>"><?= \Inklet\Core\Security::e($row['last_error']) ?></span><?php endif; ?>
                             <?php if ($row['can_queue']): ?>
                                 <form method="post" action="/bluesky/publish/<?= (int)$post['id'] ?>/<?= (int)$row['account']['id'] ?>" class="post-card__queue-form">
                                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
-                                    <button type="submit" class="post-card__btn post-card__btn--social">Send as Bluesky @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></button>
+                                    <button type="submit" class="post-card__btn post-card__btn--social"><?= \Inklet\Core\Security::e($row['queue_label']) ?></button>
                                 </form>
                             <?php endif; ?>
                         </div>
