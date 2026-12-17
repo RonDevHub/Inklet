@@ -17,6 +17,7 @@ use Inklet\Controllers\UnderAttackController;
 use Inklet\Controllers\LegalController;
 use Inklet\Controllers\EmailChangeController;
 use Inklet\Controllers\BlogManagementController;
+use Inklet\Controllers\ReactionController;
 return [
  ['GET','~^/under-attack$~',[UnderAttackController::class,'challenge']],
  ['POST','~^/under-attack/verify$~',[UnderAttackController::class,'verify']],
@@ -35,6 +36,8 @@ return [
  ['GET','~^/tag/([a-z0-9-]+)$~',[BlogController::class,'tag']],
  ['GET','~^/p/([a-z0-9-]+)$~',[BlogController::class,'post']],
  ['GET','~^/blog/([a-z0-9-]+)/([a-z0-9-]+)$~',[BlogController::class,'blogPost']],
+ ['GET','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'counts']],
+ ['POST','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'update']],
  ['GET','~^/blog/([a-z0-9-]+)$~',[BlogController::class,'blog']],
  ['GET','~^/login$~',[AuthController::class,'login']],['POST','~^/login$~',[AuthController::class,'login']],
  ['GET','~^/register$~',[AuthController::class,'register']],['POST','~^/register$~',[AuthController::class,'register']],
