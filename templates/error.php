@@ -4,6 +4,8 @@ $errorKind = in_array($errorKind, [
     'page-not-found',
     'blog-not-found',
     'post-not-found',
+    'blog-restricted',
+    'post-restricted',
     'no-blog',
     'empty-instance',
     'empty-blog',

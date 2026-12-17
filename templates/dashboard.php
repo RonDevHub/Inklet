@@ -44,12 +44,20 @@ declare(strict_types=1);
     <?php if ($activeBlog !== false): ?><a class="button" href="/editor">Write a new post in <?= \Inklet\Core\Security::e($activeBlog['title']) ?></a><?php endif; ?>
     <?php if (!empty($activeBlog['id'])): ?><a class="button" href="/settings/blog?blog_id=<?= (int)$activeBlog['id'] ?>">Blog Settings</a><?php endif; ?>
     <a class="button" href="/settings">Account Settings</a>
-    <?php if ($user['is_admin']): ?><a class="button" href="/admin">Administration</a><?php endif; ?>
+    <a class="button" href="/messages">Messages<?= !empty($unreadCommunityMessages) ? ' (' . (int)$unreadCommunityMessages . ')' : '' ?></a>
+    <?php if ($user['is_admin']): ?><a class="button" href="/admin">Administration</a><a class="button" href="/admin/community">Community</a><?php endif; ?>
     <form method="post" action="/logout" class="post-card__inline-form">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
         <button class="button" type="submit">Log out</button>
     </form>
 </div>
+<?php foreach (($announcements ?? []) as $announcement): ?>
+    <aside class="community-announcement-banner<?= $announcement['display_mode'] === 'once' ? ' community-announcement-banner--once' : '' ?>">
+        <p class="community-eyebrow"><?= $announcement['display_mode'] === 'once' ? 'Announcement' : 'Important announcement' ?></p>
+        <h2><?= \Inklet\Core\Security::e($announcement['title']) ?></h2>
+        <div><?= $announcement['body_html'] ?></div>
+    </aside>
+<?php endforeach; ?>
 <section class="writing-stats" aria-labelledby="writing-stats-heading">
     <h2 id="writing-stats-heading">Writing statistics</h2>
     <div class="writing-stats__cards">
@@ -203,8 +211,8 @@ declare(strict_types=1);
                     <?php foreach ($mastodonRows as $row): ?>
                         <div class="post-card__social-card post-card__social-card--mastodon" role="group" aria-label="Mastodon account @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?>">
                             <span class="post-card__social-account">
-                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar" src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
-                                <span><a href="<?= \Inklet\Core\Security::e($row['account']['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></a> <small><?= \Inklet\Core\Security::e($row['account']['instance_url']) ?></small></span>
+                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
+                                <span><?php if (!empty($row['account']['profile_url'])): ?><a href="<?= \Inklet\Core\Security::e($row['account']['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></a><?php else: ?>Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?><?php endif; ?> <small><?= \Inklet\Core\Security::e($row['account']['instance_url']) ?></small></span>
                             </span>
                             <span class="post-card__status<?= $row['status'] === 'sent' ? ' post-card__status--sent' : '' ?>" data-status="<?= \Inklet\Core\Security::e((string)$row['status']) ?>">
                                 <?php if ($row['status'] === 'sent' && !empty($row['post_url'])): ?><a href="<?= \Inklet\Core\Security::e($row['post_url']) ?>" target="_blank" rel="noopener noreferrer">sent · View post</a><?php else: ?><?= \Inklet\Core\Security::e($row['status']) ?><?php endif; ?>
@@ -221,7 +229,7 @@ declare(strict_types=1);
                     <?php foreach ($blueskyRows as $row): ?>
                         <div class="post-card__social-card post-card__social-card--bluesky" role="group" aria-label="Bluesky account @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?>">
                             <span class="post-card__social-account">
-                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar" src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
+                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
                                 <span><a href="<?= \Inklet\Core\Security::e($row['account']['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Bluesky @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></a> <small><?= \Inklet\Core\Security::e($row['account']['service_url']) ?></small></span>
                             </span>
                             <span class="post-card__status<?= $row['status'] === 'sent' ? ' post-card__status--sent' : '' ?>" data-status="<?= \Inklet\Core\Security::e((string)$row['status']) ?>">

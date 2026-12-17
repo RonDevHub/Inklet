@@ -59,7 +59,7 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                         <article class="editor-media-item" data-media-id="<?= (int)$attachment['id'] ?>" data-media-filename="<?= \Inklet\Core\Security::e($attachment['filename']) ?>">
                             <div class="editor-media-preview">
                             <?php if (str_starts_with($attachment['mime_type'], 'image/')): ?>
-                                <img src="<?= $mediaUrl ?>" alt="" style="max-width:16rem;max-height:12rem">
+                                <img class="image-reveal" data-image-reveal src="<?= $mediaUrl ?>" alt="" width="<?= max(1, (int)($attachment['width'] ?? 1)) ?>" height="<?= max(1, (int)($attachment['height'] ?? 1)) ?>" decoding="async" style="max-width:16rem;max-height:12rem">
                             <?php else: ?>
                                 <audio controls src="<?= $mediaUrl ?>"></audio>
                             <?php endif; ?>

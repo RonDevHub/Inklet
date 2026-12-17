@@ -43,6 +43,34 @@ foreach ($themeDefaultColors as $field => $themeValues) {
 <?php require __DIR__ . '/settings_tabs.php'; ?>
 <?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (!empty($saved)): ?><p data-toast="success">The blog settings have been saved.</p><?php endif; ?>
+<?php if (!empty($_GET['verified'])): ?><p data-toast="success">This blog is verified.</p><?php endif; ?>
+<?php if (!empty($_GET['verification_pending'])): ?><p data-toast="info">A verification request is already being reviewed.</p><?php endif; ?>
+<?php if (!empty($_GET['verification_requested'])): ?><p data-toast="success">Your verification request was sent to the administrators.</p><?php endif; ?>
+<?php if (($_GET['error'] ?? '') === 'verification_reason'): ?><p class="error" data-toast="error">Please explain your request in at least 30 characters.</p><?php endif; ?>
+<section class="settings-card">
+    <div class="settings-card__heading">
+        <h2>Blog verification</h2>
+        <p>Request a verification review for this blog. Questions and decisions stay in your private Inklet messages.</p>
+    </div>
+    <?php if (!empty($isVerified)): ?>
+        <p class="verified-blog-status"><img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg" alt="Verified blog"> <strong>This blog is verified.</strong></p>
+    <?php elseif (empty($verificationEnabled) && !empty($blog['verified_at'])): ?>
+        <p class="muted">Verification is currently paused. This approval is preserved, but its badge and benefits are inactive until verification is re-enabled.</p>
+    <?php elseif (!empty($verificationRequest) && in_array($verificationRequest['status'], ['pending','needs_info'], true)): ?>
+        <p class="verified-blog-status"><strong>Request <?= $verificationRequest['status'] === 'needs_info' ? 'needs your reply' : 'under review' ?></strong>
+            <a href="/messages/<?= (int)$verificationRequest['thread_id'] ?>">Open private conversation</a></p>
+    <?php elseif (!empty($verificationEnabled)): ?>
+        <form method="post" action="/settings/blog/verify" class="community-form">
+            <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
+            <label for="verification-reason">Why should this blog be verified?</label>
+            <textarea id="verification-reason" name="reason" minlength="30" maxlength="3000" required></textarea>
+            <small>Include relevant public links or context. Do not send passwords, app passwords, or other secrets.</small>
+            <button type="submit">Request verification</button>
+        </form>
+    <?php else: ?>
+        <p class="muted">Verification requests are not currently open.</p>
+    <?php endif; ?>
+</section>
 <form method="post" action="/settings/blog" enctype="multipart/form-data" class="settings-form">
     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
     <section class="settings-card">
@@ -58,8 +86,13 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <label for="blog_signature">Blog signature under each post (max. <?= (int)($blogSignatureMaxLength ?? 10000) ?> characters)</label>
         <textarea id="blog_signature" name="signature" maxlength="<?= (int)($blogSignatureMaxLength ?? 10000) ?>"><?= \Inklet\Core\Security::e($blogSignature ?? '') ?></textarea>
         <label for="blog_custom_css">Custom CSS</label>
-        <textarea id="blog_custom_css" name="custom_css" maxlength="10000"><?= \Inklet\Core\Security::e($customCss ?? '') ?></textarea>
-        <small>CSS is limited to the public blog content. For example: <code>h1 { color: #315f56; }</code></small>
+        <?php if (!empty($canUseCustomCss)): ?>
+            <textarea id="blog_custom_css" name="custom_css" maxlength="10000"><?= \Inklet\Core\Security::e($customCss ?? '') ?></textarea>
+            <small>CSS is limited to the public blog content. For example: <code>h1 { color: #315f56; }</code></small>
+        <?php else: ?>
+            <textarea id="blog_custom_css" maxlength="10000" disabled><?= \Inklet\Core\Security::e($customCss ?? '') ?></textarea>
+            <small>Custom CSS is not currently available for this blog under the administrator's access policy. Any saved stylesheet is preserved but inactive.</small>
+        <?php endif; ?>
     </section>
     <section class="settings-card">
         <div class="settings-card__heading">
@@ -67,8 +100,8 @@ foreach ($themeDefaultColors as $field => $themeValues) {
             <p>Choose which details appear on posts and in the writing editor.</p>
         </div>
     <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="show_view_count" value="1" <?= !empty($showViewCount) ? 'checked' : '' ?>><span>Show post view counts publicly</span></label>
-    <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="allow_reactions" value="1" <?= !empty($allowReactions) ? 'checked' : '' ?>><span>Allow anonymous reactions on published posts</span></label>
-    <small>Readers can choose one reaction per browser, change it, or remove it. Only aggregate counts are shown; reactions are off by default and never appear on draft previews.</small>
+    <label class="toggle-option <?= empty($canUseReactions) ? 'admin-disabled' : '' ?>"><input class="toggle-switch" type="checkbox" name="allow_reactions" value="1" <?= !empty($allowReactions) ? 'checked' : '' ?> <?= empty($canUseReactions) ? 'disabled' : '' ?>><span>Allow anonymous reactions on published posts</span></label>
+    <small><?php if (empty($canUseReactions)): ?>Only verified blogs may enable reactions under the current administrator policy; your saved preference is preserved.<?php else: ?>Readers can choose one reaction per browser, change it, or remove it. Only aggregate counts are shown; reactions are off by default and never appear on draft previews.<?php endif; ?></small>
     <label class="toggle-option"><input class="toggle-switch" type="checkbox" name="footnote_margin_notes" value="1" <?= !empty($footnoteMarginNotes) ? 'checked' : '' ?>><span>Show Markdown footnotes as side notes on wide screens</span></label>
     <label for="post_word_goal">Word goal per post (optional)</label>
     <input id="post_word_goal" name="post_word_goal" type="number" min="0" max="100000" step="1" value="<?= (int)($postWordGoal ?? 0) ?: '' ?>">
@@ -176,7 +209,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <?php if (!empty($images[$kind])): ?>
             <div class="settings-image-preview">
                 <input class="settings-image-delete-input" type="checkbox" id="remove_<?= \Inklet\Core\Security::e($kind) ?>" name="remove_<?= \Inklet\Core\Security::e($kind) ?>" value="1">
-                <img src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Current <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" style="max-width:100%;max-height:12rem">
+                <img class="image-reveal" data-image-reveal src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Current <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" width="<?= max(1, (int)($images[$kind]['width'] ?? 1)) ?>" height="<?= max(1, (int)($images[$kind]['height'] ?? 1)) ?>" decoding="async" style="max-width:100%;max-height:12rem">
                 <label class="settings-image-delete-badge" for="remove_<?= \Inklet\Core\Security::e($kind) ?>" title="Remove image when saving">
                     <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M166.2-16c-13.3 0-25.3 8.3-30 20.8L120 48 24 48C10.7 48 0 58.7 0 72S10.7 96 24 96l400 0c13.3 0 24-10.7 24-24S437.3 48 424 48l-96 0-16.2-43.2C307.1-7.7 295.2-16 281.8-16L166.2-16zM32 144l0 304c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-304-48 0 0 304c0 8.8-7.2 16-16 16L96 464c-8.8 0-16-7.2-16-16l0-304-48 0zm160 72c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176zm112 0c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176z"/></svg>
                     <span class="sr-only">Remove <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?> when saving</span>
