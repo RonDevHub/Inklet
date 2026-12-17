@@ -15,6 +15,7 @@ declare(strict_types=1);
 </form>
 <?php if($tags): ?><p>Tags: <?php foreach($tags as $tag): ?><a href="/tag/<?= \Inklet\Core\Security::e($tag['slug']) ?>">#<?= \Inklet\Core\Security::e($tag['name']) ?></a> <?php endforeach; ?></p><?php endif; ?>
     <?php if (!empty($_SESSION['user_id'])): ?><p><a class="button" href="/editor">Write a new post</a></p><?php endif; ?>
+<div class="blog-post-feed" data-live-feed>
 <?php foreach($posts as $p): ?><article><small><?= date('d.m.Y',(int)$p['published_at']) ?> · <?= \Inklet\Core\Security::e(\Inklet\Core\Markdown::readingTime(\Inklet\Core\Markdown::postBody($p))) ?><?php if (!empty($_SESSION['user_id'])): ?> · <a href="/editor/<?= (int)$p['id'] ?>">Edit</a><?php endif; ?></small><h2><a href="/blog/<?= \Inklet\Core\Security::e($blog['slug']) ?>/<?= \Inklet\Core\Security::e($p['slug']) ?>"><?= \Inklet\Core\Security::e($p['title']) ?></a></h2><?php $summaryPost = $p; require __DIR__ . '/post_summary.php'; ?></article><?php endforeach; ?>
 <?php if ($pages > 1): ?>
     <nav aria-label="Blog pages">
@@ -23,3 +24,4 @@ declare(strict_types=1);
         <?php if ($page < $pages): ?><a href="<?= \Inklet\Core\Security::e(blog_path((string)$blog['slug'])) ?>?page=<?= $page + 1 ?>">Next page →</a><?php endif; ?>
     </nav>
 <?php endif; ?>
+</div>

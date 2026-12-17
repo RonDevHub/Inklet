@@ -10,6 +10,9 @@ use Inklet\Services\DraftSharing;
 use Inklet\Services\BlogContext;
 use Inklet\Services\ErrorPages;
 use Inklet\Services\MastodonOutbox;
+use Inklet\Services\BlueskyOutbox;
+use Inklet\Services\Mastodon;
+use Inklet\Services\Bluesky;
 use Inklet\Services\Klipy;
 use Inklet\Services\MediaUploadException;
 use Inklet\Services\MediaUploads;
@@ -73,25 +76,102 @@ final class DashboardController {
         $q->execute($postParams);
         $posts = $q->fetchAll();
         $accountsQuery = Database::connection()->prepare(
-            'SELECT id,blog_id,account_handle,instance_url FROM mastodon_accounts
+            'SELECT id,blog_id,account_handle,instance_url,profile_url,avatar_url FROM mastodon_accounts
              WHERE user_id=? AND blog_id=? ORDER BY id'
         );
         $accountsQuery->execute([(int)$u['id'], $blogId]);
         $accounts = $accountsQuery->fetchAll();
+        foreach ($accounts as &$account) {
+            $account['profile_url'] = Mastodon::safeHttpsUrl($account['profile_url'] ?? null)
+                ?? Mastodon::profileUrl((string)$account['instance_url'], (string)$account['account_handle']);
+            $account['avatar_url'] = Mastodon::safeHttpsUrl($account['avatar_url'] ?? null);
+        }
+        unset($account);
+        $blueskyAccountsQuery = Database::connection()->prepare(
+            'SELECT id,blog_id,account_handle,service_url,profile_url,avatar_url FROM bluesky_accounts
+             WHERE user_id=? AND blog_id=? ORDER BY id'
+        );
+        $blueskyAccountsQuery->execute([(int)$u['id'], $blogId]);
+        $blueskyAccounts = $blueskyAccountsQuery->fetchAll();
+        foreach ($blueskyAccounts as &$account) {
+            $account['profile_url'] = Bluesky::safeHttpsUrl($account['profile_url'] ?? null)
+                ?? Bluesky::profileUrl((string)$account['account_handle']);
+            $account['avatar_url'] = Bluesky::safeHttpsUrl($account['avatar_url'] ?? null);
+        }
+        unset($account);
         $outbox = [];
+        $blueskyOutbox = [];
         if ($posts !== []) {
             $ids = array_column($posts, 'id');
             $outboxQuery = $pdo->prepare(
-                'SELECT o.post_id,o.account_id,o.status,o.last_error FROM mastodon_account_outbox o
+                'SELECT o.post_id,o.account_id,o.status,o.last_error,o.remote_status_id,o.remote_status_url,
+                        a.instance_url,a.account_handle
+                 FROM mastodon_account_outbox o
+                 JOIN mastodon_accounts a ON a.id=o.account_id
                  JOIN posts p ON p.id=o.post_id JOIN blogs b ON b.id=p.blog_id
                  WHERE b.user_id=? AND b.id=? AND o.event_key=? AND p.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
             );
             $outboxQuery->execute(array_merge([(int)$u['id'], $blogId, 'published-v1'], $ids));
             foreach ($outboxQuery->fetchAll() as $item) {
+                $storedUrl = Mastodon::safeHttpsUrl($item['remote_status_url'] ?? null);
+                $instanceHost = strtolower((string)parse_url((string)$item['instance_url'], PHP_URL_HOST));
+                if ($storedUrl !== null
+                    && strtolower((string)parse_url($storedUrl, PHP_URL_HOST)) !== $instanceHost) {
+                    $storedUrl = null;
+                }
+                $item['post_url'] = $storedUrl ?? Mastodon::statusUrl(
+                    (string)$item['instance_url'],
+                    (string)$item['account_handle'],
+                    (string)($item['remote_status_id'] ?? '')
+                );
                 $outbox[(int)$item['post_id']][(int)$item['account_id']] = $item;
+            }
+            $blueskyOutboxQuery = $pdo->prepare(
+                'SELECT o.post_id,o.account_id,o.status,o.last_error,o.remote_status_id,o.remote_status_url
+                 FROM bluesky_account_outbox o
+                 JOIN posts p ON p.id=o.post_id JOIN blogs b ON b.id=p.blog_id
+                 WHERE b.user_id=? AND b.id=? AND o.event_key=? AND p.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+            );
+            $blueskyOutboxQuery->execute(array_merge([(int)$u['id'], $blogId, 'published-v1'], $ids));
+            foreach ($blueskyOutboxQuery->fetchAll() as $item) {
+                $storedUrl = Bluesky::safeHttpsUrl($item['remote_status_url'] ?? null);
+                if ($storedUrl !== null && strtolower((string)parse_url($storedUrl, PHP_URL_HOST)) !== 'bsky.app') {
+                    $storedUrl = null;
+                }
+                $item['post_url'] = $storedUrl ?? Bluesky::postUrl((string)($item['remote_status_id'] ?? ''));
+                $blueskyOutbox[(int)$item['post_id']][(int)$item['account_id']] = $item;
             }
         }
         $blogSlug = $blog === false ? null : $blog['slug'];
+        if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') {
+            header('Cache-Control: no-store');
+            View::render('dashboard', [
+                'user' => $u,
+                'blogs' => $blogs,
+                'activeBlog' => $blog,
+                'blogLimit' => BlogContext::limit(),
+                'posts' => $posts,
+                'page' => $page,
+                'pages' => $pages,
+                'filter' => $filter,
+                'searchTerm' => $searchTerm,
+                'mastodonAccounts' => $accounts,
+                'mastodonOutbox' => $outbox,
+                'blueskyAccounts' => $blueskyAccounts,
+                'blueskyOutbox' => $blueskyOutbox,
+                'writingStats' => [
+                    'words_today' => 0,
+                    'words_total' => 0,
+                    'published_articles' => 0,
+                    'reading_minutes' => 0,
+                ],
+                'heatmapWeeks' => [],
+                'heatmapMonths' => [],
+                'blogUrl' => $blogSlug === null ? null : rtrim((string)\Inklet\Core\App::config('url'), '/')
+                    . '/blog/' . rawurlencode((string)$blogSlug),
+            ]);
+            return;
+        }
         $blogTimezone = new \DateTimeZone($blog === false ? 'UTC' : (string)$blog['timezone']);
         $today = new \DateTimeImmutable('today', $blogTimezone);
         $writingActivityStartDate = $blog === false
@@ -198,6 +278,8 @@ final class DashboardController {
             'searchTerm' => $searchTerm,
             'mastodonAccounts' => $accounts,
             'mastodonOutbox' => $outbox,
+            'blueskyAccounts' => $blueskyAccounts,
+            'blueskyOutbox' => $blueskyOutbox,
             'writingStats' => $writingStats,
             'heatmapWeeks' => $heatmapWeeks,
             'heatmapMonths' => $heatmapMonths,
@@ -251,6 +333,9 @@ final class DashboardController {
         $blogMetadataRow = $blogMetadata->fetch(PDO::FETCH_ASSOC) ?: [];
         $blogSignature = $blogMetadataRow['signature'] ?? false;
         $postWordGoal = max(0, min(100000, (int)($blogMetadataRow['post_word_goal'] ?? 0)));
+        $reactionSetting = $pdo->prepare('SELECT enabled FROM blog_reaction_settings WHERE blog_id=?');
+        $reactionSetting->execute([(int)$blog['id']]);
+        $allowReactions = (bool)$reactionSetting->fetchColumn();
         if((int)$id>0){
             $q=$pdo->prepare('SELECT p.*,ps.scheduled_at FROM posts p LEFT JOIN post_schedules ps ON ps.post_id=p.id WHERE p.id=? AND p.blog_id=?');$q->execute([(int)$id,$blog['id']]);$post=$q->fetch();if(!$post){ErrorPages::render('post-not-found',$blog);return;}
             $draftShareActive = $post['status'] === 'draft' && DraftSharing::hasActiveLink((int)$post['id']);
@@ -326,7 +411,7 @@ final class DashboardController {
                         'status' => 'draft',
                     ]);
                     $postTags = $tags;
-                    View::render('editor', compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
+                    View::render('editor', compact('post','blog','allowReactions','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
                     return;
                 }
             }
@@ -341,7 +426,7 @@ final class DashboardController {
                 $error=$e->getMessage();
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                View::render('editor',compact('post','blog','allowReactions','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if (count($attachments) + count($mediaIds) > 4) {
                 if ($isAutosave) {
@@ -351,7 +436,7 @@ final class DashboardController {
                 $error='Invalid media selection.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                View::render('editor',compact('post','blog','allowReactions','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if(strlen($excerpt)>1000 || count($manualTags)>10 || count(array_filter($tags,static fn(string $tag):bool=>strlen($tag)>100))>0){
                 if ($isAutosave) {
@@ -361,14 +446,14 @@ final class DashboardController {
                 $error='The excerpt must be no longer than 1,000 characters, each tag may contain up to 100 characters, and you may use no more than 10 tags.';
                 $post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);
                 $postTags = $tags;
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                View::render('editor',compact('post','blog','allowReactions','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             if(trim($body)===''){
                 if ($isAutosave) {
                     $respondAutosaveError('Please write a post first.');
                     return;
                 }
-                $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
+                $error='Please write a post first.';$post = array_merge($post ?? [], ['title' => $title, 'body_markdown' => $body, 'excerpt' => $excerpt, 'status' => $status]);$postTags = $tags;View::render('editor',compact('post','blog','allowReactions','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));return;
             }
             $blogTimezone = new \DateTimeZone((string)$blog['timezone']);
             $activityStartDate = WritingActivity::trackingStartDate($pdo, $blogTimezone);
@@ -445,6 +530,7 @@ final class DashboardController {
                 }
                 if ($status === 'published' && $firstPublication) {
                     MastodonOutbox::queuePublishedPost($postId);
+                    BlueskyOutbox::queuePublishedPost($postId);
                 }
                 if ($status === 'published') {
                     DraftSharing::revoke($postId);
@@ -477,7 +563,7 @@ final class DashboardController {
                 ]);
                 $postTags = $tags;
                 $error = $e->getMessage();
-                View::render('editor',compact('post','blog','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
+                View::render('editor',compact('post','blog','allowReactions','error','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
                 return;
             }catch(\Throwable $e){
                 if($pdo->inTransaction())$pdo->rollBack();
@@ -495,7 +581,7 @@ final class DashboardController {
             }
             header('Location: /editor/'.$postId.'?saved=1' . ($scheduledAt === null ? '' : '&scheduled=1'));return;
         }
-        View::render('editor',compact('post','blog','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
+        View::render('editor',compact('post','blog','allowReactions','postTags','attachments','blogSignature','postWordGoal','automaticTitle','availableTags','editorToken','editorMediaIds','editorMediaData','klipyEnabled','klipyAppKey','draftShareActive','draftShareToken','draftShareMessage'));
     }
 
     public function draftShare(string $id): void {

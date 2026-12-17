@@ -26,11 +26,11 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
 ?>
 <h1>Administration</h1>
 <p class="settings-intro">Manage the service, accounts, delivery, and security from one place.</p>
-<?php if (!empty($error) && isset($adminErrors[$error])): ?><p class="error"><?= \Inklet\Core\Security::e($adminErrors[$error]) ?></p><?php endif; ?>
-<?php if (($_GET['saved'] ?? '') === '1'): ?><p>Changes saved.</p><?php endif; ?>
-<?php if (($_GET['smtp_saved'] ?? '') === '1'): ?><p>SMTP settings saved.</p><?php endif; ?>
-<?php if (($_GET['smtp_test'] ?? '') === 'sent'): ?><p>Test email sent successfully.</p><?php endif; ?>
-<?php if (($_GET['captcha_saved'] ?? '') === '1'): ?><p>Bot protection settings saved.</p><?php endif; ?>
+<?php if (!empty($error) && isset($adminErrors[$error])): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($adminErrors[$error]) ?></p><?php endif; ?>
+<?php if (($_GET['saved'] ?? '') === '1'): ?><p data-toast="success">Changes saved.</p><?php endif; ?>
+<?php if (($_GET['smtp_saved'] ?? '') === '1'): ?><p data-toast="success">SMTP settings saved.</p><?php endif; ?>
+<?php if (($_GET['smtp_test'] ?? '') === 'sent'): ?><p data-toast="success">Test email sent successfully.</p><?php endif; ?>
+<?php if (($_GET['captcha_saved'] ?? '') === '1'): ?><p data-toast="success">Bot protection settings saved.</p><?php endif; ?>
 
 <div class="admin-tabs settings-tabs" role="tablist" aria-label="Administrationsbereiche">
     <button type="button" role="tab" id="tab-general" aria-controls="panel-general" aria-selected="true" data-tab="panel-general">General</button>
@@ -82,6 +82,9 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
         <input id="blogs_per_user_limit" name="blogs_per_user_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['blogs_per_user_limit'] ?? '1') ?>">
         <label for="mastodon_account_limit">Maximum Mastodon accounts per blog</label>
         <input id="mastodon_account_limit" name="mastodon_account_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['mastodon_account_limit'] ?? '3') ?>">
+        <small>This limit applies separately to each blog.</small>
+        <label for="bluesky_account_limit">Maximum Bluesky accounts per blog</label>
+        <input id="bluesky_account_limit" name="bluesky_account_limit" type="number" min="1" max="20" value="<?= \Inklet\Core\Security::e($settings['bluesky_account_limit'] ?? '3') ?>">
         <small>This limit applies separately to each blog.</small>
         <label for="blog_signature_max_length">Maximum blog signature length (characters)</label>
         <input id="blog_signature_max_length" name="blog_signature_max_length" type="number" min="2001" max="100000" value="<?= \Inklet\Core\Security::e($settings['blog_signature_max_length'] ?? '10000') ?>">
@@ -299,7 +302,7 @@ $singleMode = ($settings['mode'] ?? 'single') === 'single';
                         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
                         <input type="hidden" name="action" value="delete">
                         <h2 id="delete-user-title-<?= (int)$user['id'] ?>">Delete this user?</h2>
-                        <p>This permanently deletes <?= \Inklet\Core\Security::e($user['username'] ?? $user['email']) ?>, all their blogs, posts, Mastodon connections, and associated uploads. This cannot be undone.</p>
+                        <p>This permanently deletes <?= \Inklet\Core\Security::e($user['username'] ?? $user['email']) ?>, all their blogs, posts, Mastodon/Bluesky connections, and associated uploads. This cannot be undone.</p>
                         <label for="delete-user-confirmation-<?= (int)$user['id'] ?>">Type <code>DELETE</code> to confirm</label>
                         <input id="delete-user-confirmation-<?= (int)$user['id'] ?>" name="delete_confirmation" required pattern="DELETE" title="Type DELETE exactly" autocomplete="off">
                         <div class="confirm-dialog-actions">

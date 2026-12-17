@@ -52,7 +52,7 @@ try {
     $tables = $pdo->query(
         'SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()'
     )->fetchAll(PDO::FETCH_COLUMN);
-    foreach (['users', 'posts', 'remember_tokens', 'post_schedules', 'mastodon_account_outbox', 'writing_daily_totals'] as $requiredTable) {
+    foreach (['users', 'posts', 'remember_tokens', 'post_schedules', 'mastodon_account_outbox', 'writing_daily_totals', 'post_reactions', 'reaction_rate_limits'] as $requiredTable) {
         if (!in_array($requiredTable, $tables, true)) {
             throw new RuntimeException('MariaDB migrations did not create required table: ' . $requiredTable);
         }

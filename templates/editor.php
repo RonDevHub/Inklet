@@ -6,6 +6,7 @@ $editorBody = is_array($post ?? null) && is_string($post['body_markdown'] ?? nul
 $editorWordCount = \Inklet\Core\Markdown::wordCount($editorBody);
 $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
 ?>
+<?php if (($_GET['saved'] ?? '') === '1'): ?><p data-toast="success"><?= ($_GET['scheduled'] ?? '') === '1' ? 'Post scheduled successfully.' : 'Post saved successfully.' ?></p><?php endif; ?>
 <div class="writing-editor" id="writing-editor" data-theme="light">
     <form id="editor-form" method="post" enctype="multipart/form-data" data-user-id="<?= (int)($_SESSION['user_id'] ?? 0) ?>" data-post-id="<?= (int)($post['id'] ?? 0) ?>" data-saved="<?= ($_GET['saved'] ?? '') === '1' ? '1' : '0' ?>">
         <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
@@ -108,7 +109,7 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                 <div class="editor-options-panel editor-draft-share-panel" aria-labelledby="editor-draft-share-title">
                     <h2 id="editor-draft-share-title">Share draft for proofreading</h2>
                     <p>Anyone with the private link can read this unpublished draft. The link stops working when the post is published or you revoke it.</p>
-                    <?php if (is_string($draftShareMessage ?? null)): ?><p role="status"><?= \Inklet\Core\Security::e($draftShareMessage) ?></p><?php endif; ?>
+                    <?php if (is_string($draftShareMessage ?? null)): ?><p data-toast="success" role="status"><?= \Inklet\Core\Security::e($draftShareMessage) ?></p><?php endif; ?>
                     <?php if (is_string($draftShareToken ?? null)): ?>
                         <?php $draftShareUrl = rtrim((string)\Inklet\Core\App::config('url'), '/') . '/draft-preview/' . $draftShareToken; ?>
                         <label for="draft-share-link">New private link (shown only once)</label>
@@ -129,6 +130,7 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                 <summary class="editor-icon" aria-label="Post options" title="Post options"><svg aria-hidden="true" viewBox="0 0 512 512"><path fill="currentColor" d="M205.5 92.7l13.7-60.7 73.6 0 13.7 60.7c1.7 7.4 6.8 13.6 13.8 16.7 10.8 4.8 21 10.7 30.4 17.6 6.1 4.5 14.1 5.9 21.4 3.6l59.5-18.5 36.8 63.8-45.8 42.3c-5.6 5.2-8.4 12.7-7.6 20.2 1.3 11.5 1.3 23.7 0 35.2-.8 7.6 2 15.1 7.6 20.2l45.8 42.3-36.8 63.8-59.5-18.5c-7.3-2.3-15.2-.9-21.4 3.6-9.4 6.9-19.6 12.9-30.4 17.6-7 3.1-12.1 9.3-13.8 16.7l-13.7 60.7-73.6 0-13.7-60.7c-1.7-7.4-6.8-13.6-13.8-16.7-10.8-4.8-21-10.7-30.4-17.6-6.1-4.5-14.1-5.9-21.4-3.6l-59.5 18.5-36.8-63.8 45.8-42.3c5.6-5.2 8.4-12.7 7.6-20.2-1.3-11.5-1.3-23.7 0-35.2 .8-7.6-2-15.1-7.6-20.2l-45.8-42.3 36.8-63.8 59.5 18.5c7.3 2.3 15.2 .9 21.4-3.6 9.4-6.9 19.6-12.9 30.4-17.6 7-3.1 12.1-9.3 13.8-16.7zM212.8-16c-18.7 0-34.9 13-39 31.2L161.2 70.8c-6.3 3.2-12.3 6.7-18.2 10.5L88.6 64.4c-17.9-5.6-37.2 2-46.5 18.2L-1.1 157.4c-9.3 16.2-6.2 36.7 7.5 49.4l41.9 38.7c-.3 6.9-.3 14 0 21L6.4 305.2c-13.7 12.7-16.9 33.2-7.5 49.4l43.2 74.8c9.3 16.2 28.7 23.7 46.5 18.2l54.5-16.9c5.9 3.8 11.9 7.3 18.2 10.5l12.6 55.6c4.1 18.2 20.3 31.2 39 31.2l86.4 0c18.7 0 34.9-13 39-31.2l12.6-55.6c6.3-3.2 12.3-6.7 18.2-10.5l54.5 16.9c17.9 5.6 37.2-2 46.5-18.2l43.2-74.8c9.3-16.2 6.2-36.7-7.5-49.4l-41.9-38.7c.3-6.9 .3-14 0-21l41.9-38.7c13.7-12.7 16.8-33.2 7.5-49.4L470 82.6c-9.4-16.2-28.7-23.7-46.5-18.2L369 81.3c-5.9-3.8-11.9-7.3-18.2-10.5L338.3 15.2C334.1-3 317.9-16 299.2-16l-86.4 0zM304 256a48 48 0 1 1 -96 0 48 48 0 1 1 96 0zm-48-96a96 96 0 1 0 0 192 96 96 0 1 0 0-192z"/></svg></summary>
                 <div class="editor-options-panel">
                     <h2>Post options</h2>
+                    <p class="editor-reactions-note">Anonymous reactions are <strong><?= !empty($allowReactions) ? 'enabled' : 'disabled' ?></strong> for this blog’s published posts. <a href="/settings/blog">Manage in Blog &amp; Design → Reading and editor</a>.</p>
                     <label for="editor-title">Custom title (optional)</label>
                     <input id="editor-title" name="title" value="<?= \Inklet\Core\Security::e($automaticTitle ? '' : ($post['title'] ?? '')) ?>" placeholder="Automatically generated from the heading">
                     <label for="editor-excerpt">Separate pull-out (optional)</label>
@@ -168,7 +170,7 @@ $postWordGoal = max(0, min(100000, (int)($postWordGoal ?? 0)));
                 </a>
             </div>
         </div>
-        <?php if(!empty($error)): ?><p class="error" role="alert"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+        <?php if(!empty($error)): ?><p class="error" data-toast="error" role="alert"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
         <p class="editor-schedule-status" id="editor-schedule-status" data-scheduled-at="<?= (int)($post['scheduled_at'] ?? 0) ?>" role="status" aria-live="polite" hidden></p>
         <div class="editor-local-draft-notice" id="editor-local-draft-notice" role="region" aria-label="Local draft recovery" hidden>
             <span>Unsaved changes from an earlier session are available.</span>

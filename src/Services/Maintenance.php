@@ -53,7 +53,9 @@ final class Maintenance {
                 MediaUploads::removeStored(array_column($orphanRows, 'filename'));
             }
             PostScheduler::publishDue($now, 20);
+            SocialProfileRefresh::refreshAvailable();
             $sent = MastodonOutbox::processAvailable(20);
+            $sent += BlueskyOutbox::processAvailable(20);
 
             $deleteDays = (int)setting('inactivity_delete_days', '0');
             if ($deleteDays > 0) {

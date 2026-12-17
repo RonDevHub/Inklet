@@ -1,6 +1,8 @@
 document.addEventListener('DOMContentLoaded', () => {
     const navigationStatus = document.querySelector('#dashboard-navigation-status');
     let navigationSequence = 0;
+    let pollFailureReported = false;
+    let refreshInProgress = false;
 
     const visitDashboard = async (target, updateHistory = true) => {
         const currentSection = document.querySelector('.dashboard-posts');
@@ -35,6 +37,50 @@ document.addEventListener('DOMContentLoaded', () => {
             currentSection.removeAttribute('aria-busy');
             if (navigationStatus) navigationStatus.textContent = 'Could not update posts. Loading the page instead.';
             window.location.assign(url.href);
+        }
+    };
+
+    const refreshPosts = async () => {
+        const currentSection = document.querySelector('.dashboard-posts');
+        if (!currentSection || document.visibilityState !== 'visible'
+            || currentSection.getAttribute('aria-busy') === 'true' || refreshInProgress) {
+            return;
+        }
+
+        refreshInProgress = true;
+        const sequence = ++navigationSequence;
+        try {
+            const response = await fetch(window.location.href, {
+                method: 'GET',
+                headers: {
+                    'Accept': 'text/html',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                credentials: 'same-origin',
+                cache: 'no-store'
+            });
+            if (!response.ok) throw new Error('Dashboard request failed.');
+
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const nextSection = page.querySelector('.dashboard-posts');
+            if (!nextSection) throw new Error('Dashboard content could not be loaded.');
+            if (sequence !== navigationSequence) return;
+
+            if (currentSection.innerHTML !== nextSection.innerHTML) {
+                currentSection.replaceWith(nextSection);
+            }
+            if (pollFailureReported && window.InkletToast) {
+                window.InkletToast.show('Live updates have resumed.', 'success');
+            }
+            pollFailureReported = false;
+        } catch (error) {
+            if (sequence !== navigationSequence) return;
+            if (!pollFailureReported && window.InkletToast) {
+                window.InkletToast.show('Could not refresh your posts. Will retry automatically.', 'error');
+            }
+            pollFailureReported = true;
+        } finally {
+            refreshInProgress = false;
         }
     };
 
@@ -86,4 +132,5 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     window.addEventListener('popstate', () => visitDashboard(window.location.href, false));
+    window.setInterval(refreshPosts, 10000);
 });

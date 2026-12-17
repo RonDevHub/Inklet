@@ -59,6 +59,9 @@ final class BlogSettingsController {
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
         $viewSettingQuery->execute([(int)$blog['id']]);
         $showViewCount = (bool)$viewSettingQuery->fetchColumn();
+        $reactionSettingQuery = $pdo->prepare('SELECT enabled FROM blog_reaction_settings WHERE blog_id=?');
+        $reactionSettingQuery->execute([(int)$blog['id']]);
+        $allowReactions = (bool)$reactionSettingQuery->fetchColumn();
 
         $error = null;
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
@@ -68,6 +71,7 @@ final class BlogSettingsController {
             $signature = trim($this->postString('signature'));
             $customCss = $this->postString('custom_css');
             $showViewCount = $this->postString('show_view_count') === '1';
+            $allowReactions = $this->postString('allow_reactions') === '1';
             $footnoteMarginNotes = $this->postString('footnote_margin_notes') === '1';
             $wordGoalInput = $this->postString('post_word_goal', (string)$postWordGoal);
             $validatedWordGoal = $wordGoalInput === ''
@@ -134,6 +138,12 @@ final class BlogSettingsController {
                     : 'INSERT INTO blog_view_settings(blog_id,show_view_count) VALUES(?,?)
                        ON DUPLICATE KEY UPDATE show_view_count=VALUES(show_view_count)';
                 $pdo->prepare($viewSettingSql)->execute([(int)$blog['id'], $showViewCount ? 1 : 0]);
+                $reactionSettingSql = $driver === 'sqlite'
+                    ? 'INSERT INTO blog_reaction_settings(blog_id,enabled) VALUES(?,?)
+                       ON CONFLICT(blog_id) DO UPDATE SET enabled=excluded.enabled'
+                    : 'INSERT INTO blog_reaction_settings(blog_id,enabled) VALUES(?,?)
+                       ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)';
+                $pdo->prepare($reactionSettingSql)->execute([(int)$blog['id'], $allowReactions ? 1 : 0]);
                 $blogSignature = $signature;
                 $blog = array_merge($blog, [
                     'title' => $title,
@@ -173,6 +183,7 @@ final class BlogSettingsController {
             'customCss' => $customCss,
             'blogSignatureMaxLength' => $blogSignatureMaxLength,
             'showViewCount' => $showViewCount,
+            'allowReactions' => $allowReactions,
             'footnoteMarginNotes' => $footnoteMarginNotes,
             'postWordGoal' => $postWordGoal,
             'images' => $images,

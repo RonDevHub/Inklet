@@ -2,9 +2,9 @@
 declare(strict_types=1);
 ?>
 <h1>Importing and exporting posts</h1>
-<?php if (!empty($error)): ?><p class="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
+<?php if (!empty($error)): ?><p class="error" data-toast="error"><?= \Inklet\Core\Security::e($error) ?></p><?php endif; ?>
 <?php if (isset($result)): ?>
-    <p><?= (int)$result['imported'] ?> Posts imported; <?= (int)$result['skipped'] ?> already existing contributions have been skipped.</p>
+    <p data-toast="success"><?= (int)$result['imported'] ?> posts imported; <?= (int)$result['skipped'] ?> already existing posts were skipped.</p>
 <?php endif; ?>
 <h2>Inklet-Export</h2>
 <p>The export includes your posts, drafts, tags, and related uploaded media. It also contains non-public drafts and should be kept confidential. Blog settings and external images are not included.</p>

@@ -2,8 +2,8 @@
 declare(strict_types=1);
 ?>
 <h1>Test CAPTCHA service</h1>
-<?php if ($success === true): ?><p>The server-side CAPTCHA check was successful.</p><?php endif; ?>
-<?php if ($success === false): ?><p class="error">The CAPTCHA check failed. Check key, site domain, and service status.</p><?php endif; ?>
+<?php if ($success === true): ?><p data-toast="success">The server-side CAPTCHA check was successful.</p><?php endif; ?>
+<?php if ($success === false): ?><p class="error" data-toast="error">The CAPTCHA check failed. Check key, site domain, and service status.</p><?php endif; ?>
 <?php if ($provider === 'none'): ?>
     <p>No CAPTCHA service is configured. Select a provider in the admin settings and save it first.</p>
 <?php else: ?>

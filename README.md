@@ -30,6 +30,7 @@ Inklet is a lightweight Markdown blogging platform. Host it yourself, keep contr
 - **Publish on your schedule:** Schedule posts and optionally share them on Mastodon, manually or automatically.
 - **Find things quickly:** Full-text search, tags, RSS and Atom feeds, and paginated blog pages.
 - **Keep your content portable:** Export posts to Inklet JSON or import from Inklet JSON and WriteFreely CSV.
+- **Invite lightweight feedback:** Optionally enable anonymous, one-per-browser reactions on published posts. Visitors can change or remove their reaction; only totals are displayed. Anonymous reactions cannot prevent repeat participation by people who clear cookies or change networks.
 - **For individuals and teams:** User accounts, user management, and separate blogs.
 - **Security built in:** Password protection, two-factor authentication, protection against repeated login attempts, and optional CAPTCHA providers.
 - **No external platform required:** SQLite works without a separate database server; MariaDB and MySQL are also supported.
@@ -74,6 +75,10 @@ First, check with your hosting provider that your plan supports **PHP 8.2 or new
 
 On a fresh shared-hosting installation, you can leave `APP_KEY` empty: Inklet creates it in the private `storage` folder. Back up this key together with your database. Without it, encrypted credentials cannot be recovered. The `SETUP_TOKEN` is no longer needed after setup and can be removed from `.env`.
 
+### Anonymous post reactions
+
+Reactions are disabled by default. Enable them per blog under **Blog & Design → Reading and editor**. On published public posts, a compact, theme-matched thumbs-up button opens the reaction picker directly below the article and before the blog signature. Visitors can choose one curated reaction per browser, change it, or choose the same reaction again to remove it. Nonzero totals refresh every five seconds while the page is visible; draft previews never show reaction controls. Inklet stores only the selected reaction and a keyed hash of a random first-party browser token; it does not store voter names or raw IP addresses. Request throttling uses an HMAC of the connecting IP address (`REMOTE_ADDR`) and never trusts forwarded-IP headers. This limits bursts but cannot prevent repeated anonymous participation by someone who clears cookies or changes networks.
+
 ## After setup
 
 - **Back up your data regularly.** Keep `.env`, the contents of `storage`, and your database in a safe place. For Docker, include the Compose volumes in your backups.
@@ -87,5 +92,5 @@ On a fresh shared-hosting installation, you can leave `APP_KEY` empty: Inklet cr
 Local development requires PHP 8.2+, Composer, and the PDO, DOM, mbstring, OpenSSL, and cURL extensions. Run `composer install`, then run the PHP tests with `composer test`. Run the JavaScript tests with:
 
 ```sh
-node --test tests/editor.test.js tests/reading-progress.test.js
+node --test tests/editor.test.js tests/reading-progress.test.js tests/reactions.test.js
 ```
