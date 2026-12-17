@@ -10,6 +10,7 @@ use Inklet\Core\Security;
 use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
 use Inklet\Services\ErrorPages;
+use Inklet\Services\Reactions;
 use PDO;
 
 final class BlogController {
@@ -259,6 +260,20 @@ final class BlogController {
         $viewSettingQuery = $pdo->prepare('SELECT show_view_count FROM blog_view_settings WHERE blog_id=?');
         $viewSettingQuery->execute([(int)$post['blog_id']]);
         $showViewCount = !$isDraftPreview && (bool)$viewSettingQuery->fetchColumn();
+        $reactionsEnabled = false;
+        $reactionCounts = [];
+        $currentReaction = null;
+        if (!$isDraftPreview) {
+            $reactionSettingQuery = $pdo->prepare('SELECT enabled FROM blog_reaction_settings WHERE blog_id=?');
+            $reactionSettingQuery->execute([(int)$post['blog_id']]);
+            $reactionsEnabled = (bool)$reactionSettingQuery->fetchColumn();
+            if ($reactionsEnabled) {
+                header('Cache-Control: private, no-store, max-age=0');
+                $visitorHash = Reactions::visitorHash(true);
+                $reactionCounts = Reactions::counts($pdo, (int)$post['id']);
+                $currentReaction = Reactions::current($pdo, (int)$post['id'], $visitorHash);
+            }
+        }
 
         $tagQuery = Database::connection()->prepare(
             'SELECT t.name,t.slug FROM tags t JOIN post_tags pt ON pt.tag_id=t.id
@@ -296,6 +311,10 @@ final class BlogController {
             'tags' => $tagQuery->fetchAll(),
             'viewCount' => $viewCount,
             'showViewCount' => $showViewCount,
+            'reactionsEnabled' => $reactionsEnabled,
+            'reactionCounts' => $reactionCounts,
+            'currentReaction' => $currentReaction,
+            'reactionOptions' => Reactions::OPTIONS,
             'isDraftPreview' => $isDraftPreview,
         ]);
     }
