@@ -66,7 +66,6 @@ try {
     exit;
 }
 header('X-Content-Type-Options: nosniff');
-header('X-Frame-Options: DENY');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
 $captchaSources = Captcha::contentSecurityPolicy();
@@ -86,6 +85,6 @@ header(
     . "; style-src 'self' 'unsafe-inline'; script-src " . implode(' ', $scriptSources)
     . "; frame-src " . implode(' ', $frameSources) . "; connect-src " . implode(' ', $connectSources)
     . "; worker-src " . implode(' ', $workerSources)
-    . "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    . "; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors *"
 );
 (new Inklet\Http\Router())->dispatch();
