@@ -53,7 +53,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <p>Request a verification review for this blog. Questions and decisions stay in your private Inklet messages.</p>
     </div>
     <?php if (!empty($isVerified)): ?>
-        <p class="verified-blog-status"><img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg" alt="Verified blog"> <strong>This blog is verified.</strong></p>
+        <p class="verified-blog-status"><img class="verified-blog-badge" src="/assets/svg/verified-writing-badge.svg" alt="Verified blog"> <strong>This blog is verified.</strong></p>
     <?php elseif (empty($verificationEnabled) && !empty($blog['verified_at'])): ?>
         <p class="muted">Verification is currently paused. This approval is preserved, but its badge and benefits are inactive until verification is re-enabled.</p>
     <?php elseif (!empty($verificationRequest) && in_array($verificationRequest['status'], ['pending','needs_info'], true)): ?>
@@ -209,7 +209,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <?php if (!empty($images[$kind])): ?>
             <div class="settings-image-preview">
                 <input class="settings-image-delete-input" type="checkbox" id="remove_<?= \Inklet\Core\Security::e($kind) ?>" name="remove_<?= \Inklet\Core\Security::e($kind) ?>" value="1">
-                <img class="image-reveal" data-image-reveal src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Current <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" width="<?= max(1, (int)($images[$kind]['width'] ?? 1)) ?>" height="<?= max(1, (int)($images[$kind]['height'] ?? 1)) ?>" decoding="async" style="max-width:100%;max-height:12rem">
+                <img src="/media/<?= \Inklet\Core\Security::e($images[$kind]['filename']) ?>" alt="Current <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?>" width="<?= max(1, (int)($images[$kind]['width'] ?? 1)) ?>" height="<?= max(1, (int)($images[$kind]['height'] ?? 1)) ?>" decoding="async" style="max-width:100%;max-height:12rem">
                 <label class="settings-image-delete-badge" for="remove_<?= \Inklet\Core\Security::e($kind) ?>" title="Remove image when saving">
                     <svg aria-hidden="true" viewBox="0 0 448 512"><path fill="currentColor" d="M166.2-16c-13.3 0-25.3 8.3-30 20.8L120 48 24 48C10.7 48 0 58.7 0 72S10.7 96 24 96l400 0c13.3 0 24-10.7 24-24S437.3 48 424 48l-96 0-16.2-43.2C307.1-7.7 295.2-16 281.8-16L166.2-16zM32 144l0 304c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-304-48 0 0 304c0 8.8-7.2 16-16 16L96 464c-8.8 0-16-7.2-16-16l0-304-48 0zm160 72c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176zm112 0c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 176c0 13.3 10.7 24 24 24s24-10.7 24-24l0-176z"/></svg>
                     <span class="sr-only">Remove <?= \Inklet\Core\Security::e(mb_strtolower($label)) ?> when saving</span>

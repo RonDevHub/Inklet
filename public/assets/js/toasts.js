@@ -2,6 +2,45 @@ document.addEventListener('DOMContentLoaded', () => {
     const stack = document.querySelector('#toast-stack');
     if (!stack) return;
 
+    const messages = [...document.querySelectorAll('[data-toast]')];
+    if (messages.length > 0) {
+        const url = new URL(window.location.href);
+        const oneTimeParameters = [
+            'captcha_saved',
+            'count',
+            'created',
+            'deleted',
+            'disconnected',
+            'error',
+            'mastodon_existing',
+            'mastodon_queued',
+            'bluesky_existing',
+            'bluesky_queued',
+            'blog_deleted',
+            'report_error',
+            'reported',
+            'saved',
+            'scheduled',
+            'sent',
+            'smtp_saved',
+            'smtp_test',
+            'social_check',
+            'verified',
+            'verification_pending',
+            'verification_requested'
+        ];
+        let urlChanged = false;
+        oneTimeParameters.forEach(parameter => {
+            if (url.searchParams.has(parameter)) {
+                url.searchParams.delete(parameter);
+                urlChanged = true;
+            }
+        });
+        if (urlChanged) {
+            window.history.replaceState(window.history.state, '', url.toString());
+        }
+    }
+
     const show = (message, type = 'info', duration = 7000) => {
         const text = String(message || '').trim();
         if (!text) return;
@@ -36,7 +75,7 @@ document.addEventListener('DOMContentLoaded', () => {
         show(detail.message, detail.type, detail.duration);
     });
 
-    document.querySelectorAll('[data-toast]').forEach((message) => {
+    messages.forEach((message) => {
         show(message.textContent, message.dataset.toast);
         message.remove();
     });
