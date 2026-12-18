@@ -176,12 +176,7 @@ final class Community {
     }
 
     public static function consumeReportRateLimit(PDO $pdo): bool {
-        $address = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-        $key = App::config('key');
-        if (!is_string($key) || strlen($key) < 32) {
-            throw new RuntimeException('A valid application key is required for community rate limiting.');
-        }
-        $addressHash = hash_hmac('sha256', 'community-post-report:' . $address, $key);
+        $addressHash = self::reportAddressHash('community-post-report');
         $window = intdiv(time(), 3600) * 3600;
         $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
             ? 'INSERT INTO community_rate_limits(scope,address_hash,window_start,request_count) VALUES(?,?,?,1)
@@ -197,5 +192,38 @@ final class Community {
         $pdo->prepare('DELETE FROM community_rate_limits WHERE scope=? AND window_start<?')
             ->execute(['report', $window - 3600]);
         return $count <= 5;
+    }
+
+    public static function consumePostReportRateLimit(PDO $pdo, int $postId): bool {
+        if ($postId < 1) {
+            throw new \InvalidArgumentException('A valid post ID is required for report rate limiting.');
+        }
+        $addressHash = self::reportAddressHash('community-post-report-post:' . $postId);
+        $now = time();
+        $pdo->prepare('DELETE FROM post_report_rate_limits WHERE reported_at<?')
+            ->execute([$now - 2592000]);
+        $sql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? 'INSERT OR IGNORE INTO post_report_rate_limits(post_id,address_hash,reported_at) VALUES(?,?,?)'
+            : 'INSERT IGNORE INTO post_report_rate_limits(post_id,address_hash,reported_at) VALUES(?,?,?)';
+        $insert = $pdo->prepare($sql);
+        $insert->execute([$postId, $addressHash, $now]);
+        if ($insert->rowCount() === 1) {
+            return true;
+        }
+        $update = $pdo->prepare(
+            'UPDATE post_report_rate_limits SET reported_at=?
+             WHERE post_id=? AND address_hash=? AND reported_at<=?'
+        );
+        $update->execute([$now, $postId, $addressHash, $now - 86400]);
+        return $update->rowCount() === 1;
+    }
+
+    private static function reportAddressHash(string $scope): string {
+        $address = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $key = App::config('key');
+        if (!is_string($key) || strlen($key) < 32) {
+            throw new RuntimeException('A valid application key is required for community rate limiting.');
+        }
+        return hash_hmac('sha256', $scope . ':' . $address, $key);
     }
 }

@@ -24,7 +24,18 @@ final class Captcha {
         return $configuration;
     }
 
+    public static function configurationFor(string $context): array {
+        $configuration = self::configuration();
+        if ($context === 'report' && !self::hasRequiredConfiguration($configuration)) {
+            $configuration['provider'] = 'self_hosted';
+        }
+        return $configuration;
+    }
+
     public static function enabledFor(string $context): bool {
+        if ($context === 'report') {
+            return true;
+        }
         if ($context === 'under_attack') {
             return UnderAttack::isActive();
         }
@@ -78,10 +89,10 @@ final class Captcha {
     }
 
     public static function challenge(string $context): ?array {
-        $configuration = self::configuration();
-        $enabled = $context === 'admin_test'
+        $configuration = self::configurationFor($context);
+        $enabled = $context === 'report' || ($context === 'admin_test'
             ? $configuration['provider'] !== 'none'
-            : self::enabledFor($context);
+            : self::enabledFor($context));
         if (!$enabled || $configuration['provider'] !== 'self_hosted') {
             return null;
         }
@@ -101,10 +112,10 @@ final class Captcha {
             && UnderAttack::isActive() && UnderAttack::isVerified()) {
             return true;
         }
-        $configuration = self::configuration();
-        $enabled = $context === 'admin_test'
+        $configuration = self::configurationFor($context);
+        $enabled = $context === 'report' || ($context === 'admin_test'
             ? $configuration['provider'] !== 'none'
-            : self::enabledFor($context);
+            : self::enabledFor($context));
         if (!$enabled) {
             return true;
         }
