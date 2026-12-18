@@ -825,7 +825,7 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .community-nav-badge{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 .25rem;border-radius:999px;background:var(--accent);color:var(--button-text);font-size:.72rem;font-weight:750;line-height:1}
 .community-nav-badge[hidden]{display:none}
 .community-messages-link{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:2rem;min-height:2rem;color:inherit}
-.community-messages-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/envelope.svg") center/contain no-repeat;mask:url("/assets/envelope.svg") center/contain no-repeat}
+.community-messages-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/svg/envelope.svg") center/contain no-repeat;mask:url("/assets/svg/envelope.svg") center/contain no-repeat}
 .community-messages-link .community-nav-badge{position:absolute;top:-.35rem;right:-.45rem;min-width:1.2rem;height:1.2rem;padding:0 .22rem;border:2px solid var(--background);font-size:.68rem}
 .verified-blog-badge{display:inline-block;width:1.12em;height:1.12em;margin-inline-start:.22em;vertical-align:-.16em}
 .verified-blog-badge--title{width:.68em;height:.68em;margin-inline-start:.18em;vertical-align:-.02em}
@@ -910,6 +910,8 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 .image-reveal--error{opacity:0;animation:none;background-image:none}
 @keyframes image-reveal-shimmer{to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.image-reveal{animation:none;background-image:none}.image-reveal--ready{transition:none}}
+.dashboard-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/svg/display.svg") center/contain no-repeat;mask:url("/assets/svg/display.svg") center/contain no-repeat}
+.settings-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/svg/gear.svg") center/contain no-repeat;mask:url("/assets/svg/gear.svg") center/contain no-repeat}
 </style>
 <noscript><style>.image-reveal{opacity:1!important;animation:none!important;background:none!important}</style></noscript>
 <?= $head_code ?? '' ?>
@@ -936,11 +938,11 @@ body.editor-page>header,body.editor-page>footer{display:none}body.editor-page>ma
 </head><body<?= $name === 'editor' ? ' class="editor-page"' : ($name === 'dashboard' ? ' class="dashboard-page"' : '') ?>>
 <div id="toast-stack" class="toast-stack" role="region" aria-label="Notifications" aria-live="polite"></div>
 <header>
-    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img class="image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" width="<?= $headerLogoWidth ?>" height="<?= $headerLogoHeight ?>" decoding="async" fetchpriority="high" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong><?php if ($showVerifiedBlogBadge): ?> <img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg" alt="Verified blog" title="Verified blog"><?php endif; ?></a>
+    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img class="image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" width="<?= $headerLogoWidth ?>" height="<?= $headerLogoHeight ?>" decoding="async" fetchpriority="high" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong><?php if ($showVerifiedBlogBadge): ?><img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/svg/verified-writing-badge.svg" alt="Verified blog" title="Verified blog"><?php endif; ?></a>
     <nav>
         <?php if (empty($setup)): ?>
             <?php if (!empty($_SESSION['user_id'])): ?>
-                <a href="/dashboard">Dashboard</a><a href="/messages" class="community-messages-link" aria-label="<?= $communityUnreadCount > 0 ? 'Messages, ' . $communityUnreadCount . ' unread' : 'Messages' ?>" title="<?= $communityUnreadCount > 0 ? $communityUnreadCount . ' unread' : 'Messages' ?>"><span class="community-messages-link__icon" aria-hidden="true"></span><span class="community-nav-badge" data-unread-count aria-hidden="true" <?= $communityUnreadCount > 0 ? '' : 'hidden' ?>><?= $communityUnreadCount > 99 ? '99+' : $communityUnreadCount ?></span></a><a href="/settings">Settings</a>
+                <a href="/dashboard" aria-label="Dashboard" title="Dashboard"><span class="dashboard-link__icon" aria-hidden="true"></span></a><a href="/messages" aria-label="<?= $communityUnreadCount > 0 ? 'Messages, ' . $communityUnreadCount . ' unread' : 'Messages' ?>" title="<?= $communityUnreadCount > 0 ? $communityUnreadCount . ' unread' : 'Messages' ?>"><span class="community-messages-link__icon" aria-hidden="true"></span><span class="community-nav-badge" data-unread-count aria-hidden="true" <?= $communityUnreadCount > 0 ? '' : 'hidden' ?>><?= $communityUnreadCount > 99 ? '99+' : $communityUnreadCount ?></span></a><a href="/settings" aria-label="Settings" title="Settings"><span class="settings-link__icon" aria-hidden="true"></a>
             <?php else: ?>
                 <a href="/login">Log in</a><?php if (registration_allowed()): ?><a href="/register">Register</a><?php endif; ?>
             <?php endif; ?>
