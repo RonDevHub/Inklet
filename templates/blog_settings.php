@@ -53,7 +53,7 @@ foreach ($themeDefaultColors as $field => $themeValues) {
         <p>Request a verification review for this blog. Questions and decisions stay in your private Inklet messages.</p>
     </div>
     <?php if (!empty($isVerified)): ?>
-        <p class="verified-blog-status"><img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg" alt="Verified blog"> <strong>This blog is verified.</strong></p>
+        <p class="verified-blog-status"><img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/svg/verified-writing-badge.svg" alt="Verified blog"> <strong>This blog is verified.</strong></p>
     <?php elseif (empty($verificationEnabled) && !empty($blog['verified_at'])): ?>
         <p class="muted">Verification is currently paused. This approval is preserved, but its badge and benefits are inactive until verification is re-enabled.</p>
     <?php elseif (!empty($verificationRequest) && in_array($verificationRequest['status'], ['pending','needs_info'], true)): ?>

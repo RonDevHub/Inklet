@@ -112,7 +112,7 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
                     <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
                 <?php elseif (($reportCaptcha['provider'] ?? '') === 'cap'): ?>
                     <cap-widget data-cap-api-endpoint="<?= \Inklet\Core\Security::e($reportCaptcha['cap_endpoint']) ?>"></cap-widget>
-                    <script src="/assets/cap-widget-init.js" data-csp-nonce="<?= \Inklet\Core\Security::e((string)($_SERVER['INKLET_CAPTCHA_SCRIPT_NONCE'] ?? '')) ?>" data-cap-assets-base="<?= \Inklet\Core\Security::e($reportCaptcha['cap_assets_base']) ?>" defer></script>
+                    <script src="/assets/js/cap-widget-init.js" data-csp-nonce="<?= \Inklet\Core\Security::e((string)($_SERVER['INKLET_CAPTCHA_SCRIPT_NONCE'] ?? '')) ?>" data-cap-assets-base="<?= \Inklet\Core\Security::e($reportCaptcha['cap_assets_base']) ?>" defer></script>
                     <script src="<?= \Inklet\Core\Security::e($reportCaptcha['cap_widget_script_url']) ?>" defer></script>
                 <?php elseif (($reportCaptcha['provider'] ?? '') === 'self_hosted' && !empty($reportCaptcha['challenge'])): ?>
                     <label for="report-captcha-answer">Security question: <?= \Inklet\Core\Security::e($reportCaptcha['challenge']['question']) ?></label>
