@@ -27,7 +27,7 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
         <section class="post-attachments" aria-label="Media attachments">
             <?php foreach ($unplacedAttachments as $attachment): ?>
                 <?php if (str_starts_with($attachment['mime_type'], 'image/')): ?>
-                    <p><img class="image-reveal" data-image-reveal src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>" alt="" width="<?= max(1, (int)($attachment['width'] ?? 1)) ?>" height="<?= max(1, (int)($attachment['height'] ?? 1)) ?>" decoding="async"></p>
+                    <p><img src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>" alt="" width="<?= max(1, (int)($attachment['width'] ?? 1)) ?>" height="<?= max(1, (int)($attachment['height'] ?? 1)) ?>" decoding="async"></p>
                 <?php else: ?>
                     <audio controls src="/media/<?= \Inklet\Core\Security::e($attachment['filename']) ?>"></audio>
                 <?php endif; ?>

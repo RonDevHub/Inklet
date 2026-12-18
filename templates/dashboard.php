@@ -242,7 +242,7 @@ if (!is_int($socialCheckCount)) {
                     <?php foreach ($mastodonRows as $row): ?>
                         <div class="post-card__social-card post-card__social-card--mastodon" role="group" aria-label="Mastodon account @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?>">
                             <span class="post-card__social-account">
-                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
+                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar" src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
                                 <span><?php if (!empty($row['account']['profile_url'])): ?><a href="<?= \Inklet\Core\Security::e($row['account']['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></a><?php else: ?>Mastodon @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?><?php endif; ?> <small><?= \Inklet\Core\Security::e($row['account']['instance_url']) ?></small></span>
                             </span>
                             <span class="post-card__status<?= $row['status'] === 'sent' ? ' post-card__status--sent' : '' ?>" data-status="<?= \Inklet\Core\Security::e((string)$row['status']) ?>">
@@ -260,7 +260,7 @@ if (!is_int($socialCheckCount)) {
                     <?php foreach ($blueskyRows as $row): ?>
                         <div class="post-card__social-card post-card__social-card--bluesky" role="group" aria-label="Bluesky account @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?>">
                             <span class="post-card__social-account">
-                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
+                                <?php if (!empty($row['account']['avatar_url'])): ?><img class="post-card__social-avatar" src="<?= \Inklet\Core\Security::e($row['account']['avatar_url']) ?>" alt="" loading="lazy" referrerpolicy="no-referrer"><?php endif; ?>
                                 <span><a href="<?= \Inklet\Core\Security::e($row['account']['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Bluesky @<?= \Inklet\Core\Security::e($row['account']['account_handle']) ?></a> <small><?= \Inklet\Core\Security::e($row['account']['service_url']) ?></small></span>
                             </span>
                             <span class="post-card__status<?= $row['status'] === 'sent' ? ' post-card__status--sent' : '' ?>" data-status="<?= \Inklet\Core\Security::e((string)$row['status']) ?>">

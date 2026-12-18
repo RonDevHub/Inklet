@@ -299,7 +299,6 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <?php if ($name === 'editor'): ?>
 <link rel="stylesheet" href="/assets/css/editor.css?v=<?= (int)filemtime(__DIR__ . '/../public/assets/css/editor.css') ?>">
 <?php endif; ?>
-<noscript><style>.image-reveal{opacity:1!important;animation:none!important;background:none!important}</style></noscript>
 <?= $head_code ?? '' ?>
 <style id="admin-custom-css"><?= setting('admin_css', '') ?></style>
 <?php if ($usesBlogDesign && !empty($blog['id'])
@@ -324,7 +323,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 </head><body<?= $name === 'editor' ? ' class="editor-page"' : ($name === 'dashboard' ? ' class="dashboard-page"' : '') ?>>
 <div id="toast-stack" class="toast-stack" role="region" aria-label="Notifications" aria-live="polite"></div>
 <header>
-    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img class="image-reveal" data-image-reveal src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" width="<?= $headerLogoWidth ?>" height="<?= $headerLogoHeight ?>" decoding="async" fetchpriority="high" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong><?php if ($showVerifiedBlogBadge): ?><img class="verified-blog-badge image-reveal" data-image-reveal src="/assets/svg/verified-writing-badge.svg" alt="Verified blog" title="Verified blog"><?php endif; ?></a>
+    <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" width="<?= $headerLogoWidth ?>" height="<?= $headerLogoHeight ?>" decoding="async" fetchpriority="high" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong><?php if ($showVerifiedBlogBadge): ?><img class="verified-blog-badge" src="/assets/svg/verified-writing-badge.svg" alt="Verified blog" title="Verified blog"><?php endif; ?></a>
     <nav>
         <?php if (empty($setup)): ?>
             <?php if (!empty($_SESSION['user_id'])): ?>
@@ -354,5 +353,4 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
     || ($name === 'error' && in_array($errorKind ?? '', ['empty-blog', 'empty-instance'], true))): ?><script src="/assets/js/blog-live.js" defer></script><?php endif; ?>
 <?php if ($name === 'post'): ?><script src="/assets/js/reading-progress.js" defer></script><?php if (!empty($reactionsEnabled) && empty($isDraftPreview)): ?><script src="/assets/js/reactions.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/reactions.js') ?>" defer></script><?php endif; ?><?php if (!empty($reportEnabled) && empty($isDraftPreview)): ?><script src="/assets/js/post-report.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/post-report.js') ?>" defer></script><?php endif; ?><?php endif; ?>
 <script src="/assets/js/toasts.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/toasts.js') ?>" defer></script>
-<script src="/assets/js/image-reveal.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/image-reveal.js') ?>" defer></script>
 </body></html>
