@@ -11,6 +11,7 @@ use Inklet\Core\View;
 use Inklet\Services\DraftSharing;
 use Inklet\Services\ErrorPages;
 use Inklet\Services\Reactions;
+use Inklet\Services\Captcha;
 use Inklet\Services\BlogEntitlements;
 use Inklet\Services\BlogReach;
 use PDO;
@@ -360,6 +361,18 @@ final class BlogController {
         $blogMetadata = $signatureQuery->fetch() ?: [];
         $signature = (string)($blogMetadata['signature'] ?? '');
         $footnoteMarginNotes = (bool)($blogMetadata['footnote_margin_notes'] ?? false);
+        $reportCaptcha = null;
+        if ($reportEnabled) {
+            $captchaConfiguration = Captcha::configurationFor('report');
+            $reportCaptcha = [
+                'provider' => $captchaConfiguration['provider'],
+                'site_key' => (string)$captchaConfiguration['site_key'],
+                'cap_endpoint' => Captcha::capWidgetEndpoint(),
+                'cap_assets_base' => Captcha::capAssetsBase(),
+                'cap_widget_script_url' => Captcha::capWidgetScriptUrl(),
+                'challenge' => Captcha::challenge('report'),
+            ];
+        }
         View::render('post', [
             'post' => $post,
             'blog' => $blog,
@@ -375,6 +388,7 @@ final class BlogController {
             'currentReaction' => $currentReaction,
             'reactionOptions' => Reactions::OPTIONS,
             'reportEnabled' => $reportEnabled,
+            'reportCaptcha' => $reportCaptcha,
             'isDraftPreview' => $isDraftPreview,
         ]);
     }

@@ -4,6 +4,7 @@ namespace Inklet\Controllers;
 
 use Inklet\Core\Database;
 use Inklet\Core\Security;
+use Inklet\Services\Captcha;
 use Inklet\Services\Community;
 use PDO;
 
@@ -36,8 +37,8 @@ final class PostReportController {
             header('Location: ' . $this->postUrl($post) . '?report_error=invalid#report-post');
             return;
         }
-        if (!Community::consumeReportRateLimit($pdo)) {
-            header('Location: ' . $this->postUrl($post) . '?report_error=rate_limit#report-post');
+        if (!Captcha::verify('report')) {
+            header('Location: ' . $this->postUrl($post) . '?report_error=captcha#report-post');
             return;
         }
         $reporterId = filter_var($_SESSION['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -49,23 +50,41 @@ final class PostReportController {
             $reporterId = $active->fetchColumn() === false ? null : (int)$reporterId;
         }
         $url = $this->postUrl($post);
-        $insert = $pdo->prepare(
-            'INSERT INTO post_reports
-                (post_id,blog_id,owner_user_id,reporter_user_id,reason,details,post_title,post_url,status,created_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?)'
-        );
-        $insert->execute([
-            (int)$post['id'],
-            (int)$post['blog_id'],
-            (int)$post['user_id'],
-            $reporterId,
-            $reason,
-            $details,
-            mb_substr((string)$post['title'], 0, 190),
-            $url,
-            'open',
-            time(),
-        ]);
+        $pdo->beginTransaction();
+        try {
+            if (!Community::consumeReportRateLimit($pdo)) {
+                $pdo->rollBack();
+                header('Location: ' . $url . '?report_error=rate_limit#report-post');
+                return;
+            }
+            if (!Community::consumePostReportRateLimit($pdo, (int)$post['id'])) {
+                $pdo->rollBack();
+                header('Location: ' . $url . '?report_error=duplicate#report-post');
+                return;
+            }
+            $insert = $pdo->prepare(
+                'INSERT INTO post_reports
+                    (post_id,blog_id,owner_user_id,reporter_user_id,reason,details,post_title,post_url,status,created_at)
+                 VALUES(?,?,?,?,?,?,?,?,?,?)'
+            );
+            $insert->execute([
+                (int)$post['id'],
+                (int)$post['blog_id'],
+                (int)$post['user_id'],
+                $reporterId,
+                $reason,
+                $details,
+                mb_substr((string)$post['title'], 0, 190),
+                $url,
+                'open',
+                time(),
+            ]);
+            $pdo->commit();
+        } finally {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+        }
         Community::notifyAdmins(
             'Inklet: New post report',
             'A reader reported a published post. Open the private moderation queue to review it.',
