@@ -35,6 +35,9 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
         </section>
     <?php endif; ?>
 </article>
+<?php if ($showPostReactions || (!empty($reportEnabled) && empty($isDraftPreview))): ?>
+    <div class="post-actions" data-post-actions>
+        <div class="post-actions__bar">
 <?php if ($showPostReactions): ?>
     <?php $reactionPickerId = 'post-reaction-picker-' . (int)$post['id']; ?>
     <section class="post-reactions" aria-label="Post reactions" data-reactions
@@ -76,6 +79,53 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
         <input type="hidden" data-reaction-csrf value="<?= \Inklet\Core\Security::e(\Inklet\Core\Security::csrf()) ?>">
     </section>
 <?php endif; ?>
+<?php if (!empty($reportEnabled) && empty($isDraftPreview)): ?>
+    <?php $reportFormOpen = in_array($_GET['report_error'] ?? '', ['invalid', 'rate_limit', 'duplicate', 'captcha'], true); ?>
+            <button class="post-report__trigger" type="button" data-report-trigger
+                    aria-label="Report this post" title="Report this post"
+                    aria-controls="report-post" aria-expanded="<?= $reportFormOpen ? 'true' : 'false' ?>">
+                <span class="post-report__icon" aria-hidden="true"></span>
+            </button>
+<?php endif; ?>
+        </div>
+<?php if (!empty($reportEnabled) && empty($isDraftPreview)): ?>
+        <section class="post-report" id="report-post" data-report-panel<?= $reportFormOpen ? '' : ' hidden' ?>>
+            <p>Use this form to privately notify the administrators about a possible rights or safety issue.</p>
+            <form method="post" action="/posts/<?= (int)$post['id'] ?>/report">
+                <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::e(\Inklet\Core\Security::csrf()) ?>">
+                <label for="post-report-reason">Reason</label>
+                <select id="post-report-reason" name="reason" required>
+                    <option value="">Choose a reason</option>
+                    <option value="copyright">Copyright or other rights</option>
+                    <option value="privacy">Privacy or personal information</option>
+                    <option value="harassment">Harassment or harmful content</option>
+                    <option value="spam">Spam or misleading content</option>
+                    <option value="other">Other concern</option>
+                </select>
+                <label for="post-report-details">What should the administrators review?</label>
+                <textarea id="post-report-details" name="details" minlength="10" maxlength="2000" required></textarea>
+                <?php if (($reportCaptcha['provider'] ?? '') === 'turnstile'): ?>
+                    <div class="cf-turnstile" data-sitekey="<?= \Inklet\Core\Security::e($reportCaptcha['site_key']) ?>"></div>
+                    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+                <?php elseif (($reportCaptcha['provider'] ?? '') === 'hcaptcha'): ?>
+                    <div class="h-captcha" data-sitekey="<?= \Inklet\Core\Security::e($reportCaptcha['site_key']) ?>"></div>
+                    <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+                <?php elseif (($reportCaptcha['provider'] ?? '') === 'cap'): ?>
+                    <cap-widget data-cap-api-endpoint="<?= \Inklet\Core\Security::e($reportCaptcha['cap_endpoint']) ?>"></cap-widget>
+                    <script src="/assets/cap-widget-init.js" data-csp-nonce="<?= \Inklet\Core\Security::e((string)($_SERVER['INKLET_CAPTCHA_SCRIPT_NONCE'] ?? '')) ?>" data-cap-assets-base="<?= \Inklet\Core\Security::e($reportCaptcha['cap_assets_base']) ?>" defer></script>
+                    <script src="<?= \Inklet\Core\Security::e($reportCaptcha['cap_widget_script_url']) ?>" defer></script>
+                <?php elseif (($reportCaptcha['provider'] ?? '') === 'self_hosted' && !empty($reportCaptcha['challenge'])): ?>
+                    <label for="report-captcha-answer">Security question: <?= \Inklet\Core\Security::e($reportCaptcha['challenge']['question']) ?></label>
+                    <input type="hidden" name="captcha_nonce" value="<?= \Inklet\Core\Security::e($reportCaptcha['challenge']['nonce']) ?>">
+                    <input id="report-captcha-answer" type="number" name="captcha_answer" min="4" max="18" required inputmode="numeric">
+                <?php endif; ?>
+                <small>Reports are private. Your name is not shown to the blog owner automatically.</small>
+                <button type="submit">Send private report</button>
+            </form>
+        </section>
+<?php endif; ?>
+    </div>
+<?php endif; ?>
 <?php if (!empty($blogSignatureHtml)): ?>
     <div class="blog-signature<?= $showPostReactions ? ' blog-signature--after-reactions' : '' ?>"><?= $blogSignatureHtml ?></div>
 <?php endif; ?>
@@ -83,24 +133,6 @@ $showPostReactions = !empty($reactionsEnabled) && empty($isDraftPreview);
     <?php if (($_GET['reported'] ?? '') === '1'): ?><p data-toast="success">Thank you. Your report was sent privately to the administrators.</p><?php endif; ?>
     <?php if (($_GET['report_error'] ?? '') === 'invalid'): ?><p class="error" data-toast="error">Choose a reason and provide at least 10 characters of detail.</p><?php endif; ?>
     <?php if (($_GET['report_error'] ?? '') === 'rate_limit'): ?><p class="error" data-toast="error">Too many reports were sent from this connection. Please try again later.</p><?php endif; ?>
-    <details class="post-report" id="report-post">
-        <summary>Report this post</summary>
-        <p>Use this form to privately notify the administrators about a possible rights or safety issue.</p>
-        <form method="post" action="/posts/<?= (int)$post['id'] ?>/report">
-            <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::e(\Inklet\Core\Security::csrf()) ?>">
-            <label for="post-report-reason">Reason</label>
-            <select id="post-report-reason" name="reason" required>
-                <option value="">Choose a reason</option>
-                <option value="copyright">Copyright or other rights</option>
-                <option value="privacy">Privacy or personal information</option>
-                <option value="harassment">Harassment or harmful content</option>
-                <option value="spam">Spam or misleading content</option>
-                <option value="other">Other concern</option>
-            </select>
-            <label for="post-report-details">What should the administrators review?</label>
-            <textarea id="post-report-details" name="details" minlength="10" maxlength="2000" required></textarea>
-            <small>Reports are private. Your name is not shown to the blog owner automatically.</small>
-            <button type="submit">Send private report</button>
-        </form>
-    </details>
+    <?php if (($_GET['report_error'] ?? '') === 'duplicate'): ?><p class="error" data-toast="error">You have already reported this post recently. Please wait before reporting it again.</p><?php endif; ?>
+    <?php if (($_GET['report_error'] ?? '') === 'captcha'): ?><p class="error" data-toast="error">The bot check failed. Please try again.</p><?php endif; ?>
 <?php endif; ?>
