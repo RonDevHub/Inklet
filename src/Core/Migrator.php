@@ -22,8 +22,7 @@ final class Migrator {
         if ($files === []) {
             return [];
         }
-        $latestVersion = basename($files[count($files) - 1]);
-        if (self::latestApplied($pdo) === $latestVersion) {
+        if (!self::hasPendingMigrations($pdo, $files)) {
             return [];
         }
 
@@ -38,7 +37,7 @@ final class Migrator {
         }
 
         try {
-            if (self::latestApplied($pdo) === $latestVersion) {
+            if (!self::hasPendingMigrations($pdo, $files)) {
                 return [];
             }
             $applied = [];
@@ -100,9 +99,15 @@ final class Migrator {
         }
     }
 
-    private static function latestApplied(PDO $pdo): ?string {
-        $latest = $pdo->query('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')->fetchColumn();
-        return $latest === false ? null : (string)$latest;
+    private static function hasPendingMigrations(PDO $pdo, array $files): bool {
+        $applied = $pdo->query('SELECT version FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
+        $appliedVersions = array_fill_keys($applied, true);
+        foreach ($files as $file) {
+            if (!isset($appliedVersions[basename($file)])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function splitStatements(string $sql): array {
