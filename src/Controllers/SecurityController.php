@@ -156,6 +156,10 @@ final class SecurityController {
             'SELECT COUNT(*) FROM recovery_codes WHERE user_id=? AND used_at IS NULL'
         );
         $unusedCodes->execute([(int)$user['id']]);
+        $passkeys = Database::connection()->prepare(
+            'SELECT id,name,created_at,last_used_at FROM passkey_credentials WHERE user_id=? ORDER BY created_at,id'
+        );
+        $passkeys->execute([(int)$user['id']]);
         View::render('security', [
             'error' => $error,
             'enabled' => $security && $security['totp_enabled_at'] !== null,
@@ -163,6 +167,7 @@ final class SecurityController {
             'provisioningUri' => $uri,
             'recoveryCodes' => $recoveryCodes,
             'remainingRecoveryCodes' => (int)$unusedCodes->fetchColumn(),
+            'passkeys' => $passkeys->fetchAll(),
         ]);
     }
 
