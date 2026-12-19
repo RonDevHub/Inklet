@@ -39,6 +39,7 @@ return [
  ['GET','~^/search$~',[BlogController::class,'search']],
  ['GET','~^/tag/([a-z0-9-]+)$~',[BlogController::class,'tag']],
  ['GET','~^/p/([a-z0-9-]+)$~',[BlogController::class,'post']],
+ ['POST','~^/blog/([a-z0-9-]+)/unlock$~',[BlogController::class,'unlock']],
  ['GET','~^/blog/([a-z0-9-]+)/([a-z0-9-]+)$~',[BlogController::class,'blogPost']],
  ['GET','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'counts']],
  ['POST','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'update']],
