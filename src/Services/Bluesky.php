@@ -137,7 +137,8 @@ final class Bluesky {
         string $did,
         string $appPassword,
         string $text,
-        array $mediaPaths = []
+        array $mediaPaths = [],
+        ?array $externalCard = null
     ): array {
         $handle = self::normalizeHandle($handle);
         $session = self::createSession($serviceUrl, $handle, $appPassword);
@@ -156,24 +157,15 @@ final class Bluesky {
             }
             $path = (string)$media['path'];
             $mimeType = (string)$media['mime_type'];
-            if (!is_file($path) || filesize($path) === false || (int)filesize($path) > 1 * 1024 * 1024) {
-                throw new RuntimeException('A Bluesky image attachment is invalid or larger than 1 MB.');
-            }
-            if (!in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)) {
-                throw new RuntimeException('Bluesky supports JPEG, PNG, and WebP image attachments.');
-            }
-            $response = self::request(
-                $serviceUrl,
-                (string)$session['accessJwt'],
-                '/xrpc/com.atproto.repo.uploadBlob',
-                'POST',
-                file_get_contents($path),
-                $mimeType
-            );
-            if (!is_array($response['blob'] ?? null)) {
-                throw new RuntimeException('Bluesky did not return an image blob.');
-            }
-            $images[] = ['alt' => '', 'image' => $response['blob']];
+            $images[] = [
+                'alt' => '',
+                'image' => self::uploadImageBlob(
+                    $serviceUrl,
+                    (string)$session['accessJwt'],
+                    $path,
+                    $mimeType
+                ),
+            ];
         }
         $record = [
             '$type' => 'app.bsky.feed.post',
@@ -186,6 +178,23 @@ final class Bluesky {
         }
         if ($images !== []) {
             $record['embed'] = ['$type' => 'app.bsky.embed.images', 'images' => $images];
+        } elseif ($externalCard !== null) {
+            $thumbnail = $externalCard['thumbnail'] ?? null;
+            if (!is_array($thumbnail) || !isset($thumbnail['path'], $thumbnail['mime_type'])) {
+                throw new RuntimeException('The Bluesky link preview image is unavailable.');
+            }
+            $thumbBlob = self::uploadImageBlob(
+                $serviceUrl,
+                (string)$session['accessJwt'],
+                (string)$thumbnail['path'],
+                (string)$thumbnail['mime_type']
+            );
+            $record['embed'] = self::externalEmbed(
+                (string)($externalCard['uri'] ?? ''),
+                (string)($externalCard['title'] ?? ''),
+                (string)($externalCard['description'] ?? ''),
+                $thumbBlob
+            );
         }
         $response = self::request(
             $serviceUrl,
@@ -202,6 +211,55 @@ final class Bluesky {
             throw new RuntimeException('Bluesky did not return a post identifier.');
         }
         return ['id' => $response['uri'], 'url' => self::postUrl($response['uri'])];
+    }
+
+    public static function externalEmbed(string $uri, string $title, string $description, array $thumb): array {
+        $parts = parse_url($uri);
+        if (strlen($uri) > 2048 || filter_var($uri, FILTER_VALIDATE_URL) === false
+            || !is_array($parts) || !in_array(strtolower((string)($parts['scheme'] ?? '')), ['http', 'https'], true)
+            || empty($parts['host']) || mb_strlen($title) > 300 || mb_strlen($description) > 300) {
+            throw new RuntimeException('The Bluesky link preview is invalid.');
+        }
+        return [
+            '$type' => 'app.bsky.embed.external',
+            'external' => [
+                'uri' => $uri,
+                'title' => $title,
+                'description' => $description,
+                'thumb' => $thumb,
+            ],
+        ];
+    }
+
+    private static function uploadImageBlob(
+        string $serviceUrl,
+        string $accessJwt,
+        string $path,
+        string $mimeType
+    ): array {
+        $size = is_file($path) ? filesize($path) : false;
+        if ($size === false || $size < 1 || $size > 1 * 1024 * 1024) {
+            throw new RuntimeException('A Bluesky image attachment is invalid or larger than 1 MB.');
+        }
+        if (!in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            throw new RuntimeException('Bluesky supports JPEG, PNG, and WebP image attachments.');
+        }
+        $contents = file_get_contents($path);
+        if (!is_string($contents)) {
+            throw new RuntimeException('The Bluesky image attachment could not be read.');
+        }
+        $response = self::request(
+            $serviceUrl,
+            $accessJwt,
+            '/xrpc/com.atproto.repo.uploadBlob',
+            'POST',
+            $contents,
+            $mimeType
+        );
+        if (!is_array($response['blob'] ?? null)) {
+            throw new RuntimeException('Bluesky did not return an image blob.');
+        }
+        return $response['blob'];
     }
 
     public static function postExists(
