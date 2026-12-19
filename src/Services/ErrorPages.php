@@ -141,7 +141,8 @@ final class ErrorPages {
             $actionUrl = empty($_SESSION['user_id']) ? '/login' : '/settings/blogs';
             $actionLabel = empty($_SESSION['user_id']) ? 'Sign in' : 'Manage your blogs';
         } elseif ($kind === 'empty-blog' && $blog !== null) {
-            $actionUrl = '/';
+            $actionUrl = blog_path((string)$blog['slug']);
+            $actionLabel = 'Back to ' . (string)$blog['title'];
         }
 
         http_response_code((int)$state['status']);
