@@ -210,7 +210,8 @@ final class BlueskyOutbox {
     private static function send(int $jobId): bool {
         $pdo = Database::connection();
         $query = $pdo->prepare(
-            'SELECT o.id,o.post_id,o.attempts,p.status,p.title,p.slug,b.id AS blog_id,b.slug AS blog_slug,b.visibility,
+            'SELECT o.id,o.post_id,o.attempts,p.status,p.title,p.slug,p.excerpt,
+                    b.id AS blog_id,b.slug AS blog_slug,b.title AS blog_title,b.visibility,
                     c.id AS account_id,c.service_url,c.account_handle,c.account_did,
                     c.app_password_encrypted,c.status_template
              FROM bluesky_account_outbox o
@@ -262,13 +263,15 @@ final class BlueskyOutbox {
                 }
                 $media[] = ['path' => $path, 'mime_type' => (string)$attachment['mime_type']];
             }
+            $externalCard = $media === [] ? self::externalCard($pdo, $job, $url) : null;
             $published = Bluesky::publish(
                 (string)$job['service_url'],
                 (string)$job['account_handle'],
                 (string)$job['account_did'],
                 $password,
                 $text,
-                $media
+                $media,
+                $externalCard
             );
             $now = time();
             $pdo->prepare(
@@ -279,6 +282,62 @@ final class BlueskyOutbox {
             self::retry($jobId, (int)$job['attempts'], $error->getMessage());
             return false;
         }
+    }
+
+    private static function externalCard(PDO $pdo, array $job, string $url): array {
+        $description = html_entity_decode(
+            strip_tags((string)($job['excerpt'] ?? '')),
+            ENT_QUOTES | ENT_HTML5,
+            'UTF-8'
+        );
+        $description = preg_replace('/\s+/u', ' ', trim($description)) ?? '';
+        if ($description === '') {
+            $description = 'Read "' . (string)$job['title'] . '" on ' . (string)$job['blog_title'] . '.';
+        }
+        return [
+            'uri' => $url,
+            'title' => mb_substr((string)$job['title'], 0, 300),
+            'description' => mb_substr($description, 0, 300),
+            'thumbnail' => self::openGraphThumbnail($pdo, (int)$job['blog_id']),
+        ];
+    }
+
+    private static function openGraphThumbnail(PDO $pdo, int $blogId): array {
+        $blogImageQuery = $pdo->prepare(
+            "SELECT filename,mime_type FROM upload_metadata WHERE blog_id=? AND kind='og_image'"
+        );
+        $blogImageQuery->execute([$blogId]);
+        $siteImageQuery = $pdo->prepare("SELECT filename,mime_type FROM site_assets WHERE kind='og_image'");
+        $siteImageQuery->execute();
+        $candidates = array_merge(
+            $blogImageQuery->fetchAll(PDO::FETCH_ASSOC),
+            $siteImageQuery->fetchAll(PDO::FETCH_ASSOC),
+            [['filename' => 'default-og.png', 'mime_type' => 'image/png', 'is_default' => true]]
+        );
+        foreach ($candidates as $candidate) {
+            $filename = (string)($candidate['filename'] ?? '');
+            $mimeType = (string)($candidate['mime_type'] ?? '');
+            $isDefault = !empty($candidate['is_default']);
+            if ($isDefault) {
+                $path = App::$basePath . '/public/assets/default-og.png';
+                $validFilename = $filename === 'default-og.png';
+            } else {
+                $path = App::$basePath . '/storage/uploads/' . $filename;
+                $validFilename = preg_match('/^[a-f0-9]{64}\.(?:jpg|png|webp)$/', $filename) === 1;
+            }
+            if (!$validFilename || !in_array($mimeType, ['image/jpeg', 'image/png', 'image/webp'], true)
+                || !is_file($path)) {
+                continue;
+            }
+            $size = filesize($path);
+            $imageInfo = @getimagesize($path);
+            if ($size === false || $size < 1 || $size > 1 * 1024 * 1024
+                || !is_array($imageInfo) || ($imageInfo['mime'] ?? null) !== $mimeType) {
+                continue;
+            }
+            return ['path' => $path, 'mime_type' => $mimeType];
+        }
+        throw new RuntimeException('No suitable Open Graph image is available for the Bluesky link preview.');
     }
 
     private static function finish(int $jobId, string $status, string $message): void {
