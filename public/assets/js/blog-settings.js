@@ -1,5 +1,63 @@
 document.addEventListener('DOMContentLoaded', () => {
     const theme = document.getElementById('blog_theme');
+    const visibilityOptions = document.querySelectorAll('input[name="visibility"]');
+    const passwordSection = document.querySelector('[data-visibility-password]');
+    const passwordInput = document.getElementById('visibility_password');
+    const passwordStatus = document.querySelector('[data-password-status]');
+    const updateVisibility = () => {
+        if (!passwordSection) return;
+        const passwordSelected = document.querySelector('input[name="visibility"]:checked')?.value === 'password';
+        passwordSection.hidden = !passwordSelected;
+        if (!passwordSelected && passwordStatus) passwordStatus.textContent = '';
+    };
+
+    visibilityOptions.forEach((option) => option.addEventListener('change', updateVisibility));
+    updateVisibility();
+
+    const generatePassword = document.querySelector('[data-generate-password]');
+    if (generatePassword && passwordInput) {
+        generatePassword.addEventListener('click', () => {
+            const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';
+            const bytes = new Uint8Array(24);
+            if (!window.crypto?.getRandomValues) {
+                if (passwordStatus) passwordStatus.textContent = 'Your browser cannot generate a secure password.';
+                return;
+            }
+            const unbiasedLimit = 256 - (256 % characters.length);
+            let generated = '';
+            while (generated.length < bytes.length) {
+                window.crypto.getRandomValues(bytes);
+                for (const byte of bytes) {
+                    if (byte < unbiasedLimit) generated += characters[byte % characters.length];
+                    if (generated.length === bytes.length) break;
+                }
+            }
+            passwordInput.value = generated;
+            passwordInput.dispatchEvent(new Event('input', {bubbles: true}));
+            if (passwordStatus) passwordStatus.textContent = 'Secure password generated.';
+        });
+    }
+
+    const copyPassword = document.querySelector('[data-copy-password]');
+    if (copyPassword && passwordInput) {
+        copyPassword.addEventListener('click', async () => {
+            if (!passwordInput.value) {
+                if (passwordStatus) passwordStatus.textContent = 'Enter or generate a password first.';
+                return;
+            }
+            if (!navigator.clipboard?.writeText) {
+                if (passwordStatus) passwordStatus.textContent = 'Clipboard access is unavailable.';
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(passwordInput.value);
+                if (passwordStatus) passwordStatus.textContent = 'Password copied.';
+            } catch (error) {
+                if (passwordStatus) passwordStatus.textContent = 'Could not copy the password.';
+            }
+        });
+    }
+
     if (!theme) return;
     const colors = {
       system: { accent: "#315f56", background: "#faf9f6", text: "#252525" },
