@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 $siteUrl = rtrim((string)\Inklet\Core\App::config('url'), '/');
+$blogVisibilityToast = $_SESSION['_blog_visibility_toast'] ?? null;
+unset($_SESSION['_blog_visibility_toast']);
+if (!is_array($blogVisibilityToast)
+    || !in_array($blogVisibilityToast['type'] ?? null, ['success', 'error', 'info'], true)
+    || !is_string($blogVisibilityToast['message'] ?? null)) {
+    $blogVisibilityToast = null;
+}
 $communityUnreadCount = 0;
 $sessionUserId = filter_var($_SESSION['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if ($sessionUserId !== false) {
@@ -322,6 +329,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <link rel="stylesheet" href="/assets/css/toasts.css?v=<?= (int)filemtime(__DIR__ . '/../public/assets/css/toasts.css') ?>">
 </head><body<?= $name === 'editor' ? ' class="editor-page"' : ($name === 'dashboard' ? ' class="dashboard-page"' : '') ?>>
 <div id="toast-stack" class="toast-stack" role="region" aria-label="Notifications" aria-live="polite"></div>
+<?php if ($blogVisibilityToast !== null): ?><p class="sr-only" data-toast="<?= \Inklet\Core\Security::e($blogVisibilityToast['type']) ?>"><?= \Inklet\Core\Security::e($blogVisibilityToast['message']) ?></p><?php endif; ?>
 <header>
     <a href="<?= \Inklet\Core\Security::e($brandUrl) ?>" class="site-brand"><img src="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" alt="" width="<?= $headerLogoWidth ?>" height="<?= $headerLogoHeight ?>" decoding="async" fetchpriority="high" style="max-width:3rem;max-height:2.5rem;object-fit:contain;vertical-align:middle"> <strong><?= \Inklet\Core\Security::e($headerTitle) ?></strong><?php if ($showVerifiedBlogBadge): ?><img class="verified-blog-badge" src="/assets/svg/verified-writing-badge.svg" alt="Verified blog" title="Verified blog"><?php endif; ?></a>
     <nav>
@@ -346,7 +354,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <?php if ($name === 'admin'): ?><script src="/assets/js/admin-tabs.js" defer></script><?php endif; ?>
 <?php if (in_array($name, ['admin', 'account', 'blogs'], true)): ?><script src="/assets/js/confirm-dialog.js" defer></script><?php endif; ?>
 <?php if ($name === 'editor'): ?><script src="/assets/js/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/editor.js') ?>" defer></script><?php endif; ?>
-<?php if ($name === 'blog_settings'): ?><script src="/assets/js/blog-settings.js" defer></script><?php endif; ?>
+<?php if ($name === 'blog_settings'): ?><script src="/assets/js/blog-settings.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/blog-settings.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'dashboard'): ?><script src="/assets/js/dashboard.js" defer></script><?php endif; ?>
 <?php if (!empty($_SESSION['user_id'])): ?><script src="/assets/js/community-nav.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/community-nav.js') ?>" defer></script><?php endif; ?>
 <?php if (in_array($name, ['blog', 'home'], true)
