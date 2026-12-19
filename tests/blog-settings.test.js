@@ -59,7 +59,7 @@ test('font selections update their matching live-preview typography', () => {
             return [];
         },
     };
-    const source = fs.readFileSync('public/assets/blog-settings.js', 'utf8');
+    const source = fs.readFileSync('public/assets/js/blog-settings.js', 'utf8');
 
     vm.runInNewContext(source, {document});
     listeners.ready();
@@ -70,4 +70,78 @@ test('font selections update their matching live-preview typography', () => {
     fontSelects[2].selectedIndex = 1;
     listeners.code();
     assert.equal(previewProperties['--preview-code-font'], '"Inklet Fira Code", monospace');
+});
+
+test('the password field appears only when password visibility is selected', () => {
+    const listeners = {};
+    const radios = ['unlisted', 'public', 'private', 'password'].map((value) => ({
+        value,
+        checked: value === 'unlisted',
+        addEventListener(event, listener) { listeners[value] = listener; },
+    }));
+    const passwordSection = {hidden: true};
+    const document = {
+        addEventListener(event, listener) { if (event === 'DOMContentLoaded') listeners.ready = listener; },
+        getElementById() { return null; },
+        querySelector(selector) {
+            if (selector === '[data-visibility-password]') return passwordSection;
+            if (selector === 'input[name="visibility"]:checked') return radios.find((radio) => radio.checked);
+            return null;
+        },
+        querySelectorAll(selector) { return selector === 'input[name="visibility"]' ? radios : []; },
+    };
+    const source = fs.readFileSync('public/assets/js/blog-settings.js', 'utf8');
+
+    vm.runInNewContext(source, {document});
+    listeners.ready();
+    assert.equal(passwordSection.hidden, true);
+
+    radios[0].checked = false;
+    radios[3].checked = true;
+    listeners.password();
+    assert.equal(passwordSection.hidden, false);
+
+    radios[3].checked = false;
+    radios[1].checked = true;
+    listeners.public();
+    assert.equal(passwordSection.hidden, true);
+});
+
+test('password generation and copy buttons handle the field value', async () => {
+    const listeners = {};
+    const copiedValues = [];
+    const passwordInput = {
+        value: '',
+        dispatchEvent() {},
+    };
+    const status = {textContent: ''};
+    const document = {
+        addEventListener(event, listener) { if (event === 'DOMContentLoaded') listeners.ready = listener; },
+        getElementById(id) { return id === 'visibility_password' ? passwordInput : null; },
+        querySelector(selector) {
+            if (selector === '[data-generate-password]') return {addEventListener(event, listener) { listeners.generate = listener; }};
+            if (selector === '[data-copy-password]') return {addEventListener(event, listener) { listeners.copy = listener; }};
+            if (selector === '[data-visibility-password]') return {hidden: true};
+            if (selector === '[data-password-status]') return status;
+            if (selector === '#visibility_password') return passwordInput;
+            return null;
+        },
+        querySelectorAll() { return []; },
+    };
+    const source = fs.readFileSync('public/assets/js/blog-settings.js', 'utf8');
+
+    vm.runInNewContext(source, {
+        document,
+        window: {crypto: {getRandomValues(bytes) { bytes.fill(15); return bytes; }}},
+        navigator: {clipboard: {async writeText(value) { copiedValues.push(value); }}},
+        Event: class {},
+    });
+    listeners.ready();
+    listeners.generate();
+    assert.equal(passwordInput.value.length, 24);
+    assert.equal(status.textContent, 'Secure password generated.');
+
+    await listeners.copy();
+    assert.deepEqual(copiedValues, [passwordInput.value]);
+    assert.equal(status.textContent, 'Password copied.');
 });

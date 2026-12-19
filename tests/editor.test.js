@@ -211,7 +211,7 @@ function createEditor(options = {}) {
         XMLHttpRequest: MockXHR,
         fetch: (url, request) => new Promise((resolve) => requests.push({url, request, resolve}))
     };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'editor.js'), 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'editor.js'), 'utf8'), context);
     return {listeners, fields, elements, timers, intervals, requests, xhrRequests, storage, cached, tag, form, location, historyCalls};
 }
 

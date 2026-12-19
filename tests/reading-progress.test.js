@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(
-    path.join(__dirname, '..', 'public', 'assets', 'reading-progress.js'),
+    path.join(__dirname, '..', 'public', 'assets', 'js', 'reading-progress.js'),
     'utf8'
 );
 
