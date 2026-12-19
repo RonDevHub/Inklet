@@ -37,7 +37,11 @@ function primary_blog_slug(): ?string {
 }
 function blog_path(string $slug): string {
     if (setting('mode', 'single') === 'single' && primary_blog_slug() === $slug) {
-        return '/';
+        $query = \Inklet\Core\Database::connection()->prepare('SELECT visibility FROM blogs WHERE slug=?');
+        $query->execute([$slug]);
+        if ($query->fetchColumn() === 'public') {
+            return '/';
+        }
     }
     return '/blog/' . rawurlencode($slug);
 }

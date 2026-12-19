@@ -47,6 +47,8 @@ use Inklet\Services\BlogContext;
 use Inklet\Services\Community;
 use Inklet\Services\BlogEntitlements;
 use Inklet\Services\BlogReach;
+use Inklet\Services\BlogVisibility;
+use Inklet\Services\Passkeys;
 
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -54,6 +56,15 @@ function check(bool $condition, string $message): void {
     }
     echo "PASS: " . $message . PHP_EOL;
 }
+
+$layoutCss = file_get_contents(dirname(__DIR__) . '/public/assets/css/layout.css');
+$editorCss = file_get_contents(dirname(__DIR__) . '/public/assets/css/editor.css');
+if (!is_string($layoutCss) || !is_string($editorCss)) {
+    throw new RuntimeException('Unable to read extracted layout stylesheets');
+}
+check(!str_contains($layoutCss, 'image-reveal')
+    && !str_contains($editorCss, 'image-reveal'),
+    'Images are not hidden behind a delayed reveal animation');
 
 $GLOBALS['config'] = ['key' => bin2hex(random_bytes(32))];
 $pdo = new PDO('sqlite::memory:');
@@ -77,6 +88,74 @@ check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AN
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='draft_shares'")->fetchColumn() === 1, 'Migrations create draft-share token storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_accounts'")->fetchColumn() === 1, 'Migrations create Bluesky account storage');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_account_outbox'")->fetchColumn() === 1, 'Migrations create the Bluesky account outbox');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='blog_password_attempts'")->fetchColumn() === 1,
+    'Migrations create per-blog password attempt rate limiting');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='passkey_credentials'")->fetchColumn() === 1,
+    'Migrations create storage for multiple passkeys per account');
+$credentialBytes = random_bytes(32);
+check(Passkeys::decodeBase64Url(Passkeys::encodeBase64Url($credentialBytes)) === $credentialBytes,
+    'Passkey identifiers round-trip as unpadded base64url');
+$previousPublicUrl = $pdo->query("SELECT value FROM settings WHERE key='public_url'")->fetchColumn();
+$pdo->prepare(
+    'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
+)->execute(['public_url', 'https://passkey-test.example']);
+$originValidationPassed = false;
+$passkeyOptionsValid = false;
+try {
+    Passkeys::assertExactOrigin('{"origin":"https://passkey-test.example","crossOrigin":false}');
+    $rejectedOrigin = false;
+    try {
+        Passkeys::assertExactOrigin('{"origin":"https://not-passkey-test.example","crossOrigin":false}');
+    } catch (InvalidArgumentException $error) {
+        $rejectedOrigin = true;
+    }
+    $originValidationPassed = $rejectedOrigin;
+    $registrationOptions = json_decode(json_encode(
+        Passkeys::webAuthn()->getCreateArgs(
+            Passkeys::userHandle(1),
+            'user@example.test',
+            'Example user',
+            60,
+            true,
+            true
+        )->publicKey
+    ), true, 512, JSON_THROW_ON_ERROR);
+    $loginOptions = json_decode(json_encode(
+        Passkeys::webAuthn()->getGetArgs([], 60, true, true, true, true, true, true)->publicKey
+    ), true, 512, JSON_THROW_ON_ERROR);
+    $passkeyOptionsValid = is_string($registrationOptions['challenge'] ?? null)
+        && is_string($registrationOptions['user']['id'] ?? null)
+        && ($registrationOptions['authenticatorSelection']['residentKey'] ?? null) === 'required'
+        && ($registrationOptions['authenticatorSelection']['userVerification'] ?? null) === 'required'
+        && is_string($loginOptions['challenge'] ?? null)
+        && !array_key_exists('allowCredentials', $loginOptions);
+} finally {
+    if ($previousPublicUrl === false) {
+        $pdo->exec("DELETE FROM settings WHERE key='public_url'");
+    } else {
+        $pdo->prepare('UPDATE settings SET value=? WHERE key=?')->execute([(string)$previousPublicUrl, 'public_url']);
+    }
+}
+check($originValidationPassed, 'Passkey origin validation rejects origins outside the exact configured URL');
+check($passkeyOptionsValid,
+    'Passkey ceremonies request resident credentials for passwordless sign-in');
+$passkeyResponder = new ReflectionMethod(Inklet\Controllers\PasskeyController::class, 'respond');
+ob_start();
+echo 'unexpected output';
+$passkeyResponder->invoke(new Inklet\Controllers\PasskeyController(), ['success' => true]);
+$passkeyResponse = (string)ob_get_clean();
+check(json_decode($passkeyResponse, true, 512, JSON_THROW_ON_ERROR) === ['success' => true],
+    'Passkey API responses remain valid JSON when unexpected output was buffered');
+$pdo->exec('DROP TABLE blog_password_attempts');
+$pdo->exec("DELETE FROM schema_migrations WHERE version='035_blog_password_attempts.sqlite.sql'");
+$repairedMigrations = Migrator::run(dirname(__DIR__));
+check(in_array('035_blog_password_attempts.sqlite.sql', $repairedMigrations, true)
+    && (int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='blog_password_attempts'")->fetchColumn() === 1,
+    'A new migration repairs the password attempt table if an earlier migration was already applied');
+$blogColumns = array_column($pdo->query('PRAGMA table_info(blogs)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+check(in_array('visibility', $blogColumns, true)
+    && in_array('visibility_password_hash', $blogColumns, true),
+    'Blog visibility settings and password hashes are migrated');
 $mastodonOutboxColumns = array_column(
     $pdo->query('PRAGMA table_info(mastodon_account_outbox)')->fetchAll(PDO::FETCH_ASSOC),
     'name'
@@ -100,7 +179,7 @@ check(is_string($publishingWorker)
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='post_reactions'")->fetchColumn() === 1
     && (int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='reaction_rate_limits'")->fetchColumn() === 1,
     'Migrations create anonymous reaction and hashed rate-limit storage');
-check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('community_announcements','community_threads','community_messages','blog_verification_requests','post_reports','community_rate_limits','community_reach_restrictions')")->fetchColumn() === 7
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('community_announcements','community_threads','community_messages','blog_verification_requests','post_reports','community_rate_limits','community_reach_restrictions','post_report_rate_limits')")->fetchColumn() === 8
     && in_array('verified_at', array_column($pdo->query('PRAGMA table_info(blogs)')->fetchAll(PDO::FETCH_ASSOC), 'name'), true),
     'Migrations create community inbox, announcements, verification, reports, and verified blog state');
 
@@ -327,8 +406,7 @@ $extendedMarkdown = Markdown::render(
 check(
     str_contains($extendedMarkdown, '<img src="https://example.org/image.png"')
         && str_contains($extendedMarkdown, '<img src="https://example.org/inline.png"')
-        && substr_count($extendedMarkdown, 'data-image-reveal=""') === 2
-        && substr_count($extendedMarkdown, 'class="image-reveal"') === 2
+        && !str_contains($extendedMarkdown, 'image-reveal')
         && substr_count($extendedMarkdown, 'decoding="async"') === 2
         && str_contains($extendedMarkdown, '<sub>sub</sub>')
         && str_contains($extendedMarkdown, '<sup>sup</sup>')
@@ -562,6 +640,51 @@ check(is_array($issuedRememberToken)
 $pdo->prepare('DELETE FROM remember_tokens WHERE selector=?')->execute([$issuedRememberToken['selector']]);
 $_SESSION = [];
 $pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(1,'Test','test',1)");
+$visibilityTestBlog = $pdo->query('SELECT * FROM blogs WHERE id=1')->fetch(PDO::FETCH_ASSOC);
+check(is_array($visibilityTestBlog) && $visibilityTestBlog['visibility'] === 'unlisted',
+    'New blogs default to unlisted visibility');
+$visibilityTestHash = password_hash('correct secure password', PASSWORD_DEFAULT);
+$visibilityTestBlog['visibility'] = 'public';
+$_SESSION = [];
+check(BlogVisibility::canView($visibilityTestBlog),
+    'Public blogs are accessible without a session');
+$visibilityTestBlog['visibility'] = 'private';
+check(!BlogVisibility::canView($visibilityTestBlog),
+    'Private blogs reject visitors who are not signed in as the owner');
+$_SESSION = ['user_id' => 1];
+check(BlogVisibility::canView($visibilityTestBlog),
+    'Private blogs remain accessible to their signed-in owner');
+$visibilityTestBlog['visibility'] = 'password';
+$visibilityTestBlog['visibility_password_hash'] = $visibilityTestHash;
+$_SESSION = [];
+check(!BlogVisibility::verifyAndGrant($visibilityTestBlog, 'incorrect password')
+    && !BlogVisibility::canView($visibilityTestBlog)
+    && BlogVisibility::verifyAndGrant($visibilityTestBlog, 'correct secure password')
+    && BlogVisibility::canView($visibilityTestBlog),
+    'Password-protected blogs require the correct password before access');
+$visibilityTestPost = $visibilityTestBlog;
+$visibilityTestPost['id'] = 999;
+$visibilityTestPost['blog_id'] = 1;
+check(BlogVisibility::canView($visibilityTestPost),
+    'Password grants also authorize posts and media identified by blog ID');
+$visibilityTestBlog['visibility_password_hash'] = password_hash('changed secure password', PASSWORD_DEFAULT);
+check(!BlogVisibility::canView($visibilityTestBlog),
+    'Changing a blog password invalidates previously granted sessions');
+$previousRemoteAddress = $_SERVER['REMOTE_ADDR'] ?? null;
+$_SERVER['REMOTE_ADDR'] = '198.51.100.42';
+$passwordAttemptsAllowed = true;
+for ($attempt = 0; $attempt < 10; $attempt++) {
+    $passwordAttemptsAllowed = BlogVisibility::consumePasswordAttempt(1) && $passwordAttemptsAllowed;
+}
+check($passwordAttemptsAllowed && !BlogVisibility::consumePasswordAttempt(1),
+    'Password unlock attempts are limited per blog and address');
+if ($previousRemoteAddress === null) {
+    unset($_SERVER['REMOTE_ADDR']);
+} else {
+    $_SERVER['REMOTE_ADDR'] = $previousRemoteAddress;
+}
+$_SESSION = [];
+$pdo->exec("UPDATE blogs SET visibility='public' WHERE id=1");
 $previousVerifiedMastodonLimit = setting('verified_mastodon_account_limit');
 $previousVerifiedReactionMode = setting('verified_reactions_mode', 'all');
 $previousVerifiedSignatureLimit = setting('verified_blog_signature_max_length');
@@ -700,6 +823,19 @@ http_response_code(200);
 header_remove('Cache-Control');
 header_remove('X-Robots-Tag');
 $pdo->exec("INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at) VALUES(1,'A title','a-title','### A title\n\nBody','draft',1,1)");
+$postReportRemoteAddress = $_SERVER['REMOTE_ADDR'] ?? null;
+$_SERVER['REMOTE_ADDR'] = '198.51.100.27';
+$postReportLimitFirst = Community::consumePostReportRateLimit($pdo, 1);
+$postReportLimitDuplicate = Community::consumePostReportRateLimit($pdo, 1);
+$_SERVER['REMOTE_ADDR'] = '198.51.100.28';
+$postReportLimitOtherAddress = Community::consumePostReportRateLimit($pdo, 1);
+check($postReportLimitFirst && !$postReportLimitDuplicate && $postReportLimitOtherAddress,
+    'A connection can report the same post only once per cooldown without blocking other readers');
+if ($postReportRemoteAddress === null) {
+    unset($_SERVER['REMOTE_ADDR']);
+} else {
+    $_SERVER['REMOTE_ADDR'] = $postReportRemoteAddress;
+}
 $pdo->exec('SAVEPOINT anonymous_reactions_test');
 $reactionToken = str_repeat('a', 64);
 $_COOKIE[Reactions::cookieName()] = $reactionToken;
@@ -774,12 +910,14 @@ check(
 );
 check(
     str_contains($draftShareEditorHtml, 'data-design="instance"')
-        && str_contains($draftShareEditorHtml, '@media(prefers-color-scheme:dark){html[data-design="instance"]'),
+        && str_contains($draftShareEditorHtml, 'href="/assets/css/layout.css?v=')
+        && str_contains($layoutCss, '@media(prefers-color-scheme:dark){html[data-design="instance"]'),
     'Instance pages use the system color-scheme preference'
 );
 check(
-    str_contains($draftShareEditorHtml, '.editor-publish-menu{position:fixed;top:1rem;right:1rem;left:1rem;width:auto;')
-        && str_contains($draftShareEditorHtml, 'max-height:calc(100dvh - 2rem);transform:none;overflow-y:auto'),
+    str_contains($draftShareEditorHtml, 'href="/assets/css/editor.css?v=')
+        && str_contains($editorCss, '.editor-publish-menu{position:fixed;top:1rem;right:1rem;left:1rem;width:auto;')
+        && str_contains($editorCss, 'max-height:calc(100dvh - 2rem);transform:none;overflow-y:auto'),
     'Mobile publish options remain within the viewport and scroll when needed'
 );
 ob_start();
@@ -799,9 +937,9 @@ $pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execut
 ob_start();
 (new BlogController())->blog('test');
 $verifiedBlogHtml = (string)ob_get_clean();
-check(str_contains($verifiedBlogHtml, '<h1>Test <img class="verified-blog-badge verified-blog-badge--title image-reveal" data-image-reveal src="/assets/verified-writing-badge.svg"')
+check(str_contains($verifiedBlogHtml, '<h1>Test<img class="verified-blog-badge verified-blog-badge--title" src="/assets/svg/verified-writing-badge.svg"')
     && str_contains($verifiedBlogHtml, 'class="site-brand"')
-    && str_contains($verifiedBlogHtml, 'src="/assets/verified-writing-badge.svg"'),
+    && str_contains($verifiedBlogHtml, 'src="/assets/svg/verified-writing-badge.svg"'),
     'Verified public blogs display the writing badge in the header and beside the blog title');
 set_setting('community_verification_enabled', '0');
 ob_start();
@@ -819,7 +957,7 @@ check(str_contains($publicBlogHtml, 'data-design="blog"')
     && str_contains($publicBlogHtml, 'data-blog-style="paper"')
     && str_contains($publicBlogHtml, 'data-error-kind="empty-blog"')
     && str_contains($publicBlogHtml, 'data-live-feed')
-    && str_contains($publicBlogHtml, '/assets/blog-live.js')
+    && str_contains($publicBlogHtml, '/assets/js/blog-live.js')
     && str_contains($publicBlogHtml, 'class="blog-search"')
     && str_contains($publicBlogHtml, 'name="blog" value="test"'),
     'Empty public blogs show their themed state and keep scoped search available');
@@ -841,36 +979,45 @@ ob_start();
 (new BlogController())->blogPost('test', 'a-title');
 $notebookPostHtml = (string)ob_get_clean();
 check(str_contains($notebookBlogHtml, 'class="blog-post-feed" data-live-feed')
-    && str_contains($notebookBlogHtml, '/assets/blog-live.js')
+    && str_contains($notebookBlogHtml, '/assets/js/blog-live.js')
     && str_contains($notebookBlogHtml, 'id="toast-stack"'),
     'Public blog post lists enable live refresh and render the shared toast stack');
 check(
     str_contains($notebookBlogHtml, 'data-blog-style="notebook"')
         && str_contains($notebookPostHtml, 'data-blog-style="notebook"')
-        && str_contains($notebookPostHtml, 'html[data-blog-style="notebook"] main')
+        && str_contains($notebookPostHtml, 'href="/assets/css/layout.css?v=')
+        && !str_contains($notebookPostHtml, 'href="/assets/css/editor.css?v=')
+        && str_contains($layoutCss, 'html[data-blog-style="notebook"] main')
         && str_contains($notebookPostHtml, '--blog-title-font:"Inklet Playfair Display", Georgia, serif')
         && str_contains($notebookPostHtml, '--blog-article-font:"Inklet Inter", Arial, sans-serif')
         && str_contains($notebookPostHtml, '--blog-code-font:"Inklet JetBrains Mono", monospace')
-        && str_contains($notebookPostHtml, '.post-body pre{font-size:.9em;line-height:1.55}')
-        && str_contains($notebookPostHtml, '.post-body code{padding:.12em .32em;border-radius:.3em;background:color-mix')
-        && str_contains($notebookPostHtml, '.post-body pre code{padding:0;border-radius:0;background:transparent;font-size:inherit}')
+        && str_contains($layoutCss, '.post-body pre{font-size:.9em;line-height:1.55}')
+        && str_contains($layoutCss, '.post-body code{padding:.12em .32em;border-radius:.3em;background:color-mix')
+        && str_contains($layoutCss, '.post-body pre code{padding:0;border-radius:0;background:transparent;font-size:inherit}')
         && str_contains($notebookPostHtml, '/assets/fonts/playfair-display-v40-latin-regular.woff2'),
     'Selected visual styles and fonts apply to public blog and post pages'
 );
 $articleEnd = strpos($notebookPostHtml, '</article>');
 $reactionSection = strpos($notebookPostHtml, '<section class="post-reactions"');
+$reportTrigger = strpos($notebookPostHtml, 'data-report-trigger');
 $signatureAfterReactions = strpos($notebookPostHtml, 'class="blog-signature blog-signature--after-reactions"');
 $readingProgressPosition = strpos($notebookPostHtml, '<div id="reading-progress"');
 $mainPosition = strpos($notebookPostHtml, '<main>');
 check($articleEnd !== false
     && $reactionSection !== false
+    && $reportTrigger !== false
     && $signatureAfterReactions !== false
     && $readingProgressPosition !== false
     && $mainPosition !== false
     && $readingProgressPosition < $mainPosition
     && $reactionSection > $articleEnd
+    && $reportTrigger > $reactionSection
     && $signatureAfterReactions > $reactionSection
     && str_contains($notebookPostHtml, 'data-reaction-trigger')
+    && str_contains($notebookPostHtml, 'aria-label="Report this post"')
+    && preg_match('/data-report-panel hidden/', $notebookPostHtml) === 1
+    && str_contains($notebookPostHtml, 'Security question:')
+    && str_contains($notebookPostHtml, '/assets/js/post-report.js')
     && str_contains($notebookPostHtml, 'aria-expanded="false"')
     && preg_match('/data-reaction-picker[^>]*hidden/', $notebookPostHtml) === 1
     && str_contains($notebookPostHtml, '/assets/thumbs-up.svg')
@@ -878,7 +1025,7 @@ check($articleEnd !== false
     && preg_match('/data-reaction-total="love"[^>]*hidden/', $notebookPostHtml) === 1
     && !str_contains($notebookPostHtml, 'A little appreciation')
     && !str_contains($notebookPostHtml, 'post-reactions__remove'),
-    'Post reactions render below the article and before the blog signature');
+    'Post reactions and report controls render together above the blog signature');
 if ($originalReactionOrderSignature === false) {
     $pdo->exec('DELETE FROM blog_metadata WHERE blog_id=1');
 } else {
@@ -892,8 +1039,8 @@ $pdo->prepare('UPDATE blogs SET verified_at=?,verified_by=? WHERE id=?')->execut
 ob_start();
 (new BlogController())->home();
 $verifiedOverviewHtml = (string)ob_get_clean();
-check(str_contains($verifiedOverviewHtml, '<a href="/blog/test">Test</a> <img class="verified-blog-badge image-reveal" data-image-reveal')
-    && str_contains($verifiedOverviewHtml, 'src="/assets/verified-writing-badge.svg"'),
+check(str_contains($verifiedOverviewHtml, '<a href="/blog/test">Test</a> <img class="verified-blog-badge"')
+    && str_contains($verifiedOverviewHtml, 'src="/assets/svg/verified-writing-badge.svg"'),
     'Verified blog badge appears beside its name in the instance overview');
 $pdo->prepare('UPDATE blogs SET verified_at=NULL,verified_by=NULL WHERE id=?')->execute([1]);
 set_setting('mode', $previousCommunityMode);
@@ -981,7 +1128,7 @@ check(str_contains($communityAdminHtml, 'Restore public reach')
     && str_contains($communityAdminHtml, 'class="community-messages-link"')
     && str_contains($communityAdminHtml, 'mask:url("/assets/envelope.svg")')
     && str_contains($communityAdminHtml, 'rel="preload" as="image" href="/assets/envelope.svg" fetchpriority="high"')
-    && str_contains($communityAdminHtml, '/assets/community-nav.js?v=')
+    && str_contains($communityAdminHtml, '/assets/js/community-nav.js?v=')
     && str_contains($communityAdminHtml, '/admin/community/announcement/' . $adminAnnouncementId . '/edit')
     && str_contains($communityAdminHtml, '/admin/community/announcement/' . $adminAnnouncementId . '/delete')
     && str_contains($communityAdminHtml, '/admin/community/blog/1/revoke-verification'),
@@ -1268,7 +1415,7 @@ $_GET = [];
 set_setting('mode', 'single');
 $pdo->beginTransaction();
 $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('other@example.org','hash','active',0,2)");
-$pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(2,'Other blog','other',2)");
+$pdo->exec("INSERT INTO blogs(user_id,title,slug,created_at,visibility) VALUES(2,'Other blog','other',2,'public')");
 $pdo->exec(
     "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
      VALUES(1,'Root link test','root-link-test','Body','published',2,2,2)"
@@ -1283,7 +1430,7 @@ ob_start();
 $singleUserHome = (string)ob_get_clean();
 check(str_contains($singleUserHome, '<h1>Test</h1>')
     && str_contains($singleUserHome, 'class="blog-post-feed" data-live-feed')
-    && str_contains($singleUserHome, '/assets/blog-live.js')
+    && str_contains($singleUserHome, '/assets/js/blog-live.js')
     && str_contains($singleUserHome, 'rel="canonical" href="http://localhost:8080/"')
     && str_contains($singleUserHome, 'property="og:site_name"')
     && str_contains($singleUserHome, 'property="og:image" content="http://localhost:8080/assets/default-og.png"')
@@ -1304,6 +1451,46 @@ check($otherBlogManifest['name'] === 'Other blog'
     && $otherBlogManifest['icons'][0]['sizes'] === '192x192'
     && $otherBlogManifest['icons'][1]['sizes'] === '512x512',
     'Blog-specific web app manifest uses the blog identity and installable icon sizes');
+$pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('unlisted@example.org','hash','active',0,3)");
+$unlistedUserId = (int)$pdo->lastInsertId();
+$pdo->prepare('INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,?,?,?)')
+    ->execute([$unlistedUserId, 'Unlisted blog', 'unlisted-blog', 3]);
+$unlistedBlogId = (int)$pdo->lastInsertId();
+$pdo->prepare(
+    "INSERT INTO posts(blog_id,title,slug,body_markdown,status,created_at,updated_at,published_at)
+     VALUES(?,?,?,'Hidden from public listings','published',3,3,3)"
+)->execute([$unlistedBlogId, 'Unlisted story', 'unlisted-story']);
+ob_start();
+(new BlogController())->blog('unlisted-blog');
+$unlistedBlogPage = (string)ob_get_clean();
+check(str_contains($unlistedBlogPage, 'Unlisted story')
+    && str_contains($unlistedBlogPage, 'data-design="blog"'),
+    'Unlisted blogs remain directly accessible to readers with the link');
+$pdo->exec("UPDATE blogs SET visibility='unlisted' WHERE id=1");
+ob_start();
+(new BlogController())->home();
+$unlistedSingleHome = (string)ob_get_clean();
+check(!str_contains($unlistedSingleHome, 'Root link test')
+    && !str_contains($unlistedSingleHome, 'Unlisted story'),
+    'Unlisted posts do not appear on the single-blog homepage');
+$_SESSION = [];
+$pdo->exec("UPDATE blogs SET visibility='private' WHERE id=1");
+ob_start();
+(new BlogController())->home();
+$privateAnonymousHome = (string)ob_get_clean();
+$_SESSION = ['user_id' => 1];
+ob_start();
+(new BlogController())->home();
+$privateOwnerHome = (string)ob_get_clean();
+check(!str_contains($privateAnonymousHome, 'Root link test')
+    && str_contains($privateOwnerHome, 'Root link test'),
+    'Private primary blog is shown at the single-user homepage only to its owner');
+$_SESSION = [];
+$returnPathMethod = new ReflectionMethod(BlogController::class, 'safeBlogReturnPath');
+check($returnPathMethod->invoke(new BlogController(), 'test', '/blog/test/unlock') === '/blog/test'
+    && $returnPathMethod->invoke(new BlogController(), 'test', '/blog/test/root-link-test') === '/blog/test/root-link-test',
+    'Password unlock rejects its reserved endpoint as a redirect destination');
+$pdo->exec("UPDATE blogs SET visibility='public' WHERE id=1");
 $_GET = [];
 ob_start();
 (new BlogController())->sitemap();
@@ -1314,6 +1501,8 @@ $robotsTxt = (string)ob_get_clean();
 check(str_contains($sitemapXml, '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')
     && str_contains($sitemapXml, '<loc>http://localhost:8080/</loc>')
     && str_contains($sitemapXml, '/blog/test/root-link-test')
+    && !str_contains($sitemapXml, 'unlisted-blog')
+    && !str_contains($sitemapXml, 'unlisted-story')
     && str_contains($robotsTxt, 'Sitemap: http://localhost:8080/sitemap.xml'),
     'Sitemap and robots endpoints expose public blog pages to search engines');
 set_setting('mode', 'multi');
@@ -1322,7 +1511,8 @@ ob_start();
 $multiUserHome = (string)ob_get_clean();
 check(str_contains($multiUserHome, '<h1>Thoughts. In peace.</h1>')
     && str_contains($multiUserHome, 'Other account post')
-    && str_contains($multiUserHome, 'href="/blog/other"'),
+    && str_contains($multiUserHome, 'href="/blog/other"')
+    && !str_contains($multiUserHome, 'Unlisted story'),
     'Multi-user homepage retains the cross-blog post feed and blog paths');
 set_setting('mode', 'single');
 $pdo->rollBack();
@@ -1331,7 +1521,7 @@ set_setting('mode', 'single');
 $pdo->beginTransaction();
 $pdo->exec("INSERT INTO users(email,password_hash,status,is_admin,created_at) VALUES('search@example.org','hash','active',0,1)");
 $searchScopeUserId = (int)$pdo->lastInsertId();
-$pdo->prepare("INSERT INTO blogs(user_id,title,slug,created_at) VALUES(?,'Search scope','search-scope',1)")
+$pdo->prepare("INSERT INTO blogs(user_id,title,slug,created_at,visibility) VALUES(?,'Search scope','search-scope',1,'public')")
     ->execute([$searchScopeUserId]);
 $searchScopeBlogId = (int)$pdo->lastInsertId();
 $searchPosts = $pdo->prepare(
@@ -1390,8 +1580,21 @@ $_SESSION = ['user_id' => 1];
 $_SESSION = [];
 $pdo->exec(
     "INSERT INTO captcha_configuration(id,provider,site_key,secret_encrypted,login_enabled,registration_enabled)
-     VALUES(1,'self_hosted','','',1,1)"
+     VALUES(1,'none','','',0,0)"
 );
+$reportChallenge = Captcha::challenge('report');
+preg_match('/^(\d+) \+ (\d+) = \?$/', (string)($reportChallenge['question'] ?? ''), $reportOperands);
+$_POST = [
+    'captcha_nonce' => $reportChallenge['nonce'] ?? '',
+    'captcha_answer' => (string)((int)($reportOperands[1] ?? 0) + (int)($reportOperands[2] ?? 0)),
+];
+check(Captcha::enabledFor('report')
+    && Captcha::configurationFor('report')['provider'] === 'self_hosted'
+    && is_array($reportChallenge)
+    && Captcha::verify('report')
+    && !Captcha::verify('report'),
+    'Post reports use a one-time self-hosted CAPTCHA when no provider is configured');
+$pdo->exec("UPDATE captcha_configuration SET provider='self_hosted',login_enabled=1,registration_enabled=1 WHERE id=1");
 $challenge = Captcha::challenge('login');
 check(is_array($challenge), 'Self-hosted CAPTCHA generates a login challenge');
 preg_match('/^(\d+) \+ (\d+) = \?$/', (string)$challenge['question'], $operands);
@@ -1410,8 +1613,9 @@ $pdo->prepare(
     "INSERT INTO captcha_provider_settings(id,cap_endpoint) VALUES(1,'https://cap.example.test')
      ON CONFLICT(id) DO UPDATE SET cap_endpoint=excluded.cap_endpoint"
 )->execute();
-check(
-    Captcha::capWidgetEndpoint() === 'https://cap.example.test/public-site-key/'
+check(Captcha::configurationFor('report')['provider'] === 'cap'
+    && Captcha::challenge('report') === null
+    && Captcha::capWidgetEndpoint() === 'https://cap.example.test/public-site-key/'
         && Captcha::capAssetsBase() === 'https://cap.example.test/assets'
         && Captcha::capWidgetScriptUrl() === 'https://cap.example.test/assets/widget.js'
         && in_array('https://cap.example.test', Captcha::contentSecurityPolicy()['script'], true)
@@ -1437,7 +1641,7 @@ check(
         && UnderAttack::isExemptPath('/manifest.webmanifest')
         && UnderAttack::isExemptPath('/blog/example/feed.xml')
         && UnderAttack::isExemptPath('/cron/' . str_repeat('a', 64))
-        && UnderAttack::isExemptPath('/assets/cap-widget-init.js')
+        && UnderAttack::isExemptPath('/assets/js/cap-widget-init.js')
         && !UnderAttack::isExemptPath('/login'),
     'Under Attack challenges dynamic pages but exempts feeds, app manifests, cron, and static assets'
 );
@@ -2138,7 +2342,7 @@ ob_start();
 $blogManagerHtml = (string)ob_get_clean();
 check(str_contains($blogManagerHtml, 'data-confirm-open="delete-blog-1"')
     && str_contains($blogManagerHtml, 'id="delete-blog-1"')
-    && str_contains($blogManagerHtml, '<script src="/assets/confirm-dialog.js" defer></script>'),
+    && str_contains($blogManagerHtml, '<script src="/assets/js/confirm-dialog.js" defer></script>'),
     'Blog manager loads the confirmation dialog script for its delete buttons');
 $renderSettingsPage = static function (string $page, array $data): string {
     ob_start();
@@ -2353,7 +2557,7 @@ $postSignaturePosition = strpos($firstPostViewHtml, 'class="blog-signature blog-
 check(str_contains($firstPostViewHtml, '01.01.1970 · ≈ 1 Minute · 1 view · <a')
     && str_contains($firstPostViewHtml, 'id="reading-progress"')
     && str_contains($firstPostViewHtml, 'style="--reading-accent:#315b3c"')
-    && str_contains($firstPostViewHtml, 'src="/assets/reading-progress.js"')
+    && str_contains($firstPostViewHtml, 'src="/assets/js/reading-progress.js"')
     && str_contains($firstPostViewHtml, '<style id="blog-custom-css">@scope (body) {')
     && str_contains($firstPostViewHtml, 'h1 { color: #123456; }')
     && str_contains($firstPostViewHtml, '<strong>Bold</strong>')
@@ -2566,15 +2770,9 @@ $formattedBlogChecks = [
     'site brand link' => str_contains($formattedBlog, '<a href="/" class="site-brand">'),
     'blog logo overrides global logo in the navigation' => str_contains($formattedBlog, 'src="/media/' . $blogLogo . '"')
         && !str_contains($formattedBlog, 'src="/media/' . $globalLogo . '"'),
-    'blog logo is revealed only after decoding and reserves its intrinsic space' => str_contains(
-        $formattedBlog,
-        'href="/media/' . $blogLogo . '" fetchpriority="high"'
-    ) && str_contains(
+    'blog logo reserves its intrinsic space' => str_contains(
         $formattedBlog,
         'src="/media/' . $blogLogo . '" alt="" width="100" height="100" decoding="async" fetchpriority="high"'
-    ) && str_contains(
-        $formattedBlog,
-        'class="image-reveal" data-image-reveal src="/media/' . $blogLogo . '"'
     ),
     'italic formatting' => str_contains($formattedBlog, '<em>italic</em>'),
     'underline formatting' => str_contains($formattedBlog, '<ins>underlined</ins>'),
@@ -2596,8 +2794,8 @@ $pdo->prepare("DELETE FROM site_assets WHERE kind='logo'")->execute();
 ob_start();
 (new BlogController())->blog('test');
 $defaultLogoBlog = (string)ob_get_clean();
-check(str_contains($defaultLogoBlog, 'class="image-reveal" data-image-reveal src="/assets/favicon.svg" alt=""')
-    && str_contains($defaultLogoBlog, '/assets/image-reveal.js?v='),
+check(str_contains($defaultLogoBlog, 'src="/assets/favicon.svg" alt=""')
+    && !str_contains($defaultLogoBlog, 'image-reveal'),
     'The navigation uses the bundled SVG when neither the blog nor administrator has a logo');
 $pdo->exec("DELETE FROM posts WHERE slug='editor-test'");
 $pdo->prepare('UPDATE blogs SET description=? WHERE id=?')->execute([$previousDescription, 1]);

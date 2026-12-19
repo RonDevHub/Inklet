@@ -6,6 +6,7 @@ use Inklet\Core\Database;
 use Inklet\Core\Security;
 use Inklet\Services\Captcha;
 use Inklet\Services\Community;
+use Inklet\Services\BlogVisibility;
 use PDO;
 
 final class PostReportController {
@@ -20,13 +21,13 @@ final class PostReportController {
         }
         $pdo = Database::connection();
         $query = $pdo->prepare(
-            "SELECT p.id,p.title,p.slug,b.id AS blog_id,b.slug AS blog_slug,b.user_id
+            "SELECT p.id,p.title,p.slug,b.id AS blog_id,b.slug AS blog_slug,b.user_id,b.visibility,b.visibility_password_hash
              FROM posts p JOIN blogs b ON b.id=p.blog_id
              WHERE p.id=? AND p.status='published'"
         );
         $query->execute([(int)$id]);
         $post = $query->fetch(PDO::FETCH_ASSOC);
-        if (!is_array($post)) {
+        if (!is_array($post) || !BlogVisibility::canView($post)) {
             http_response_code(404);
             return;
         }

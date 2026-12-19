@@ -45,7 +45,7 @@ function createDialogEnvironment(nativeDialogSupport) {
         getElementById(id) { return id === 'delete-blog-dialog' ? dialog : null; },
     };
     vm.runInNewContext(
-        fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'confirm-dialog.js'), 'utf8'),
+        fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'confirm-dialog.js'), 'utf8'),
         {document}
     );
     listeners.get('DOMContentLoaded')();

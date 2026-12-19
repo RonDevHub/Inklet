@@ -52,10 +52,18 @@ try {
     $tables = $pdo->query(
         'SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()'
     )->fetchAll(PDO::FETCH_COLUMN);
-    foreach (['users', 'posts', 'remember_tokens', 'post_schedules', 'mastodon_account_outbox', 'writing_daily_totals', 'post_reactions', 'reaction_rate_limits'] as $requiredTable) {
+    foreach (['users', 'posts', 'remember_tokens', 'post_schedules', 'mastodon_account_outbox', 'writing_daily_totals', 'post_reactions', 'reaction_rate_limits', 'post_report_rate_limits', 'blog_password_attempts'] as $requiredTable) {
         if (!in_array($requiredTable, $tables, true)) {
             throw new RuntimeException('MariaDB migrations did not create required table: ' . $requiredTable);
         }
+    }
+    $blogVisibilityColumns = $pdo->query(
+        "SELECT column_name FROM information_schema.columns
+         WHERE table_schema=DATABASE() AND table_name='blogs'"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('visibility', $blogVisibilityColumns, true)
+        || !in_array('visibility_password_hash', $blogVisibilityColumns, true)) {
+        throw new RuntimeException('MariaDB blog visibility columns are missing.');
     }
     $foreignKeys = $pdo->query(
         "SELECT COUNT(*) FROM information_schema.key_column_usage

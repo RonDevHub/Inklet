@@ -94,6 +94,40 @@ foreach ($themeDefaultColors as $field => $themeValues) {
             <small>Custom CSS is not currently available for this blog under the administrator's access policy. Any saved stylesheet is preserved but inactive.</small>
         <?php endif; ?>
     </section>
+    <section class="settings-card blog-visibility">
+        <div class="settings-card__heading">
+            <h2>Visibility</h2>
+            <p>Choose who can access your blog and its posts.</p>
+        </div>
+        <fieldset class="blog-visibility__options">
+            <legend class="sr-only">Blog visibility</legend>
+            <?php foreach ([
+                'unlisted' => ['Unlisted', 'Anyone with the link can read your posts. They will not appear on the homepage.'],
+                'public' => ['Public', 'Like unlisted, but your posts will also appear on the homepage.'],
+                'private' => ['Private', 'Only you can access the blog while signed in.'],
+                'password' => ['Password protected', 'Readers need the password to access your blog and posts.'],
+            ] as $visibilityOption => [$visibilityLabel, $visibilityDescription]): ?>
+                <label class="blog-visibility-option">
+                    <input type="radio" name="visibility" value="<?= \Inklet\Core\Security::e($visibilityOption) ?>" <?= ($visibility ?? 'unlisted') === $visibilityOption ? 'checked' : '' ?>>
+                    <span><strong><?= \Inklet\Core\Security::e($visibilityLabel) ?></strong><small><?= \Inklet\Core\Security::e($visibilityDescription) ?></small></span>
+                </label>
+            <?php endforeach; ?>
+        </fieldset>
+        <div class="blog-visibility-password" data-visibility-password <?= ($visibility ?? 'unlisted') === 'password' ? '' : 'hidden' ?>>
+            <label for="visibility_password">Blog password</label>
+            <div class="blog-visibility-password__field">
+                <input id="visibility_password" name="visibility_password" type="password" minlength="12" maxlength="72" autocomplete="new-password" placeholder="Set a new password">
+                <button class="blog-visibility-password__action" type="button" data-generate-password aria-label="Generate a secure password" title="Generate a secure password">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5"/><path d="M4.93 9A8 8 0 0 1 18.5 5.5L20 7M4 17v-5h5"/><path d="M19.07 15A8 8 0 0 1 5.5 18.5L4 17"/></svg>
+                </button>
+                <button class="blog-visibility-password__action" type="button" data-copy-password aria-label="Copy password from field" title="Copy password from field">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+                </button>
+            </div>
+            <small>Use 12 to 72 bytes. Leave this blank to keep the current password. For security, an existing password cannot be displayed.</small>
+            <small class="blog-visibility-password__status" data-password-status aria-live="polite"></small>
+        </div>
+    </section>
     <section class="settings-card">
         <div class="settings-card__heading">
             <h2>Reading and editor</h2>

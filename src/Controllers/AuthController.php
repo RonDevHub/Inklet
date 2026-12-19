@@ -455,14 +455,41 @@ final class AuthController {
         header('Location: /');
     }
 
+    public function finishPasskeyLogin(int $userId, bool $rememberMe, string $ipHash): string {
+        $query = Database::connection()->prepare(
+            'SELECT s.totp_secret,s.totp_enabled_at FROM users u
+             LEFT JOIN user_security s ON s.user_id=u.id WHERE u.id=? AND u.status=?'
+        );
+        $query->execute([$userId, 'active']);
+        $security = $query->fetch();
+        if (!$security) {
+            return '/login';
+        }
+        if ($security['totp_enabled_at'] !== null && $security['totp_secret'] !== null) {
+            session_regenerate_id(true);
+            unset($_SESSION['_csrf'], $_SESSION['user_id']);
+            $this->clearTwoFactorChallenge();
+            $_SESSION['_2fa_user_id'] = $userId;
+            $_SESSION['_2fa_expires_at'] = time() + 300;
+            $_SESSION['_2fa_ip_hash'] = $ipHash;
+            $_SESSION['_2fa_email_hash'] = $ipHash;
+            $_SESSION['_2fa_remember_me'] = $rememberMe;
+            return '/login/2fa';
+        }
+        return $this->establishLogin($userId, $ipHash, $ipHash, $rememberMe);
+    }
+
     private function finishLogin(int $userId, string $ipHash, string $emailHash, bool $rememberMe): void {
+        header('Location: ' . $this->establishLogin($userId, $ipHash, $emailHash, $rememberMe));
+    }
+
+    private function establishLogin(int $userId, string $ipHash, string $emailHash, bool $rememberMe): string {
         $pdo = Database::connection();
         $query = $pdo->prepare('SELECT status FROM users WHERE id=?');
         $query->execute([$userId]);
         if ($query->fetchColumn() !== 'active') {
             $this->clearTwoFactorChallenge();
-            header('Location: /login');
-            return;
+            return '/login';
         }
         session_regenerate_id(true);
         unset($_SESSION['_csrf']);
@@ -475,7 +502,7 @@ final class AuthController {
         }
         $pdo->prepare('UPDATE users SET last_login_at=? WHERE id=?')->execute([time(), $userId]);
         $pdo->prepare('DELETE FROM login_attempts WHERE ip_hash=? AND email_hash=?')->execute([$ipHash, $emailHash]);
-        header('Location: /dashboard');
+        return '/dashboard';
     }
 
     private function consumeRecoveryCode(int $userId, string $code): bool {

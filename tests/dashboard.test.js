@@ -56,7 +56,7 @@ function createDashboard() {
         }
     };
     vm.runInNewContext(
-        fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'dashboard.js'), 'utf8'),
+        fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'js', 'dashboard.js'), 'utf8'),
         context
     );
     listeners.get('DOMContentLoaded')();

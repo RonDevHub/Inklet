@@ -28,12 +28,14 @@ final class BlueskyOutbox {
             return $queued;
         }
         $owned = $pdo->prepare(
-            'SELECT b.id FROM bluesky_accounts a JOIN blogs b ON b.id=a.blog_id AND b.user_id=a.user_id
+            'SELECT b.id,b.visibility FROM bluesky_accounts a JOIN blogs b ON b.id=a.blog_id AND b.user_id=a.user_id
              JOIN posts p ON p.blog_id=b.id WHERE p.id=? AND a.id=?'
         );
         $owned->execute([$postId, $accountId]);
-        $blogId = $owned->fetchColumn();
-        if ($blogId === false || BlogReach::isPostRestricted($pdo, $postId, (int)$blogId)) {
+        $blog = $owned->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($blog)
+            || in_array(BlogVisibility::mode($blog), ['private', 'password'], true)
+            || BlogReach::isPostRestricted($pdo, $postId, (int)$blog['id'])) {
             return false;
         }
         $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
@@ -208,7 +210,7 @@ final class BlueskyOutbox {
     private static function send(int $jobId): bool {
         $pdo = Database::connection();
         $query = $pdo->prepare(
-            'SELECT o.id,o.post_id,o.attempts,p.status,p.title,p.slug,b.id AS blog_id,b.slug AS blog_slug,
+            'SELECT o.id,o.post_id,o.attempts,p.status,p.title,p.slug,b.id AS blog_id,b.slug AS blog_slug,b.visibility,
                     c.id AS account_id,c.service_url,c.account_handle,c.account_did,
                     c.app_password_encrypted,c.status_template
              FROM bluesky_account_outbox o
@@ -224,6 +226,10 @@ final class BlueskyOutbox {
         }
         if ($job['status'] !== 'published') {
             self::finish($jobId, 'cancelled', 'The post is no longer published.');
+            return false;
+        }
+        if (in_array(BlogVisibility::mode($job), ['private', 'password'], true)) {
+            self::finish($jobId, 'cancelled', 'The blog is no longer publicly accessible.');
             return false;
         }
         if (BlogReach::isPostRestricted($pdo, (int)$job['post_id'], (int)$job['blog_id'])) {

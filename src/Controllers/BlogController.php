@@ -14,6 +14,7 @@ use Inklet\Services\Reactions;
 use Inklet\Services\Captcha;
 use Inklet\Services\BlogEntitlements;
 use Inklet\Services\BlogReach;
+use Inklet\Services\BlogVisibility;
 use PDO;
 
 final class BlogController {
@@ -34,6 +35,9 @@ final class BlogController {
             $sql .= ' JOIN post_tags pt ON pt.post_id = p.id JOIN tags t ON t.id = pt.tag_id';
         }
         $sql .= " WHERE p.status = 'published' AND " . BlogReach::publicPostPredicate();
+        if ($blogSlug === null) {
+            $sql .= " AND b.visibility='public'";
+        }
         if ($search !== null && $search !== '') {
             [$searchCondition, $searchParams] = PostSearch::condition($pdo, $search);
             $sql .= $searchCondition;
@@ -66,7 +70,21 @@ final class BlogController {
         if (setting('mode', 'single') === 'single') {
             $primaryBlogSlug = primary_blog_slug();
             if ($primaryBlogSlug !== null) {
-                $this->blog($primaryBlogSlug);
+                $primaryBlogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
+                $primaryBlogQuery->execute([$primaryBlogSlug]);
+                $primaryBlog = $primaryBlogQuery->fetch(PDO::FETCH_ASSOC);
+                if (is_array($primaryBlog)) {
+                    $mode = BlogVisibility::mode($primaryBlog);
+                    $canShowToCurrentVisitor = $mode === 'public'
+                        || ($mode === 'unlisted'
+                            ? BlogVisibility::isOwner($primaryBlog)
+                            : BlogVisibility::canView($primaryBlog));
+                    if ($canShowToCurrentVisitor) {
+                        $this->blog($primaryBlogSlug);
+                        return;
+                    }
+                }
+                ErrorPages::render('empty-instance');
                 return;
             }
         }
@@ -85,6 +103,7 @@ final class BlogController {
         $description = 'A calm, privacy-focused platform for independent blogs.';
         $startUrl = '/';
         $themeColor = '#315f56';
+        $privateManifest = false;
         $icons = [
             [
                 'src' => '/assets/app-icon-192.png',
@@ -101,10 +120,17 @@ final class BlogController {
         ];
         $blogSlug = $_GET['blog'] ?? null;
         if (is_string($blogSlug) && preg_match('/^[a-z0-9-]+$/', $blogSlug) === 1) {
-            $query = Database::connection()->prepare('SELECT id,title,description,accent_color FROM blogs WHERE slug=?');
+            $query = Database::connection()->prepare(
+                'SELECT id,title,description,accent_color,slug,user_id,visibility,visibility_password_hash
+                 FROM blogs WHERE slug=?'
+            );
             $query->execute([$blogSlug]);
             $blog = $query->fetch();
-            if ($blog !== false && !BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
+            if ($blog !== false
+                && BlogVisibility::canView($blog)
+                && !BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
+                $this->setVisibilityHeaders($blog);
+                $privateManifest = BlogVisibility::mode($blog) !== 'public';
                 $name = (string)$blog['title'];
                 $blogDescription = trim(strip_tags((string)($blog['description'] ?? '')));
                 if ($blogDescription !== '') {
@@ -151,7 +177,9 @@ final class BlogController {
             'icons' => $icons,
         ];
         header('Content-Type: application/manifest+json; charset=utf-8');
-        header('Cache-Control: public, max-age=3600');
+        header('Cache-Control: ' . ($privateManifest
+            ? 'private, no-store, max-age=0'
+            : 'public, max-age=3600'));
         echo json_encode(
             $manifest,
             JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP
@@ -178,7 +206,7 @@ final class BlogController {
         $locations = [$siteUrl . '/' => null];
         $blogs = Database::connection()->query(
             "SELECT b.slug FROM blogs b
-             WHERE NOT EXISTS (
+             WHERE b.visibility='public' AND NOT EXISTS (
                  SELECT 1 FROM community_reach_restrictions reach
                  WHERE reach.active=1 AND reach.target_type='blog' AND reach.target_id=b.id
              ) ORDER BY b.id"
@@ -189,7 +217,8 @@ final class BlogController {
         $posts = Database::connection()->query(
             "SELECT p.slug,p.updated_at,b.slug AS blog_slug FROM posts p
              JOIN blogs b ON b.id=p.blog_id
-             WHERE p.status='published' AND " . BlogReach::publicPostPredicate() . ' ORDER BY p.id'
+             WHERE p.status='published' AND b.visibility='public' AND "
+                . BlogReach::publicPostPredicate() . ' ORDER BY p.id'
         );
         foreach ($posts->fetchAll() as $post) {
             $path = '/blog/' . rawurlencode((string)$post['blog_slug']) . '/' . rawurlencode((string)$post['slug']);
@@ -212,12 +241,20 @@ final class BlogController {
 
     public function post(string $slug): void {
         $query = Database::connection()->prepare(
-            "SELECT p.*, b.title AS blog_title, b.slug AS blog_slug FROM posts p
+            "SELECT p.*, b.title AS blog_title, b.slug AS blog_slug,b.user_id,b.visibility,b.visibility_password_hash
+             FROM posts p
              JOIN blogs b ON b.id = p.blog_id WHERE p.slug = ? AND p.status = 'published'
              AND " . BlogReach::publicPostPredicate() . ' ORDER BY p.published_at DESC LIMIT 1'
         );
         $query->execute([$slug]);
         $post = $query->fetch();
+        if (is_array($post)) {
+            $returnTo = '/blog/' . rawurlencode((string)$post['blog_slug'])
+                . '/' . rawurlencode((string)$post['slug']);
+            if (!$this->requireBlogAccess($post, $returnTo)) {
+                return;
+            }
+        }
         if ($post === false) {
             $restrictedQuery = Database::connection()->prepare(
                 "SELECT p.id AS post_id,p.blog_id,b.* FROM posts p JOIN blogs b ON b.id=p.blog_id
@@ -230,6 +267,10 @@ final class BlogController {
                 (int)$restrictedPost['post_id'],
                 (int)$restrictedPost['blog_id']
             )) {
+                if (!BlogVisibility::canView($restrictedPost)) {
+                    ErrorPages::render('blog-not-found');
+                    return;
+                }
                 ErrorPages::render('post-restricted', $restrictedPost);
                 return;
             }
@@ -238,8 +279,29 @@ final class BlogController {
     }
 
     public function blogPost(string $blogSlug, string $postSlug): void {
+        if ($postSlug === 'unlock') {
+            header('Location: /blog/' . rawurlencode($blogSlug), true, 303);
+            return;
+        }
+        $blogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
+        $blogQuery->execute([$blogSlug]);
+        $blog = $blogQuery->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($blog)) {
+            ErrorPages::render('blog-not-found');
+            return;
+        }
+        if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
+            $canView = BlogVisibility::canView($blog);
+            ErrorPages::render($canView ? 'blog-restricted' : 'blog-not-found', $canView ? $blog : null);
+            return;
+        }
+        $returnTo = '/blog/' . rawurlencode($blogSlug) . '/' . rawurlencode($postSlug);
+        if (!$this->requireBlogAccess($blog, $returnTo)) {
+            return;
+        }
         $query = Database::connection()->prepare(
-            "SELECT p.*, b.title AS blog_title, b.slug AS blog_slug FROM posts p
+            "SELECT p.*, b.title AS blog_title, b.slug AS blog_slug,b.user_id,b.visibility,b.visibility_password_hash
+             FROM posts p
              JOIN blogs b ON b.id = p.blog_id
              WHERE b.slug = ? AND p.slug = ? AND p.status = 'published'
              AND " . BlogReach::publicPostPredicate() . ' LIMIT 1'
@@ -248,17 +310,6 @@ final class BlogController {
         $post = $query->fetch();
         if ($post !== false) {
             $this->renderPost($post);
-            return;
-        }
-        $blogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
-        $blogQuery->execute([$blogSlug]);
-        $blog = $blogQuery->fetch();
-        if ($blog === false) {
-            ErrorPages::render('blog-not-found');
-            return;
-        }
-        if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
-            ErrorPages::render('blog-restricted', $blog);
             return;
         }
         $restrictedPostQuery = Database::connection()->prepare(
@@ -288,6 +339,9 @@ final class BlogController {
         if ($post === null) {
             ErrorPages::render($notFoundBlog === null ? 'page-not-found' : 'post-not-found', $notFoundBlog);
             return;
+        }
+        if (!$isDraftPreview) {
+            $this->setVisibilityHeaders($post);
         }
         $pdo = Database::connection();
         if (BlogReach::isPostRestricted($pdo, (int)$post['id'], (int)$post['blog_id'])) {
@@ -460,9 +514,14 @@ final class BlogController {
             return;
         }
         if (BlogReach::isBlogRestricted($pdo, (int)$blog['id'])) {
-            ErrorPages::render('blog-restricted', $blog);
+            $canView = BlogVisibility::canView($blog);
+            ErrorPages::render($canView ? 'blog-restricted' : 'blog-not-found', $canView ? $blog : null);
             return;
         }
+        if (!$this->requireBlogAccess($blog, '/blog/' . rawurlencode($slug))) {
+            return;
+        }
+        $this->setVisibilityHeaders($blog);
         $imageQuery = Database::connection()->prepare('SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?');
         $imageQuery->execute([(int)$blog['id']]);
         $images = [];
@@ -495,6 +554,91 @@ final class BlogController {
         ]);
     }
 
+    public function unlock(string $slug): void {
+        Security::verifyCsrf();
+        header('Cache-Control: no-store');
+        $query = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
+        $query->execute([$slug]);
+        $blog = $query->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($blog)) {
+            ErrorPages::render('blog-not-found');
+            return;
+        }
+
+        $returnTo = $this->safeBlogReturnPath($slug, $_POST['return_to'] ?? null);
+        if (BlogVisibility::mode($blog) !== 'password') {
+            header('Location: ' . $returnTo, true, 303);
+            return;
+        }
+        if (!BlogVisibility::consumePasswordAttempt((int)$blog['id'])) {
+            $_SESSION['_blog_visibility_toast'] = [
+                'type' => 'error',
+                'message' => 'Too many attempts. Please wait a moment before trying again.',
+            ];
+            header('Location: ' . $returnTo, true, 303);
+            return;
+        }
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        if (BlogVisibility::verifyAndGrant($blog, $password)) {
+            session_regenerate_id(true);
+            $_SESSION['_blog_visibility_toast'] = [
+                'type' => 'success',
+                'message' => 'Password accepted.',
+            ];
+            header('Location: ' . $returnTo, true, 303);
+            return;
+        }
+
+        $_SESSION['_blog_visibility_toast'] = [
+            'type' => 'error',
+            'message' => 'That password is incorrect. Please try again.',
+        ];
+        header('Location: ' . $returnTo, true, 303);
+    }
+
+    private function requireBlogAccess(array $blog, string $returnTo): bool {
+        if (BlogVisibility::canView($blog)) {
+            return true;
+        }
+        if (BlogVisibility::mode($blog) === 'password') {
+            $this->renderPasswordPrompt($blog, $returnTo);
+            return false;
+        }
+
+        ErrorPages::render('blog-not-found');
+        return false;
+    }
+
+    private function renderPasswordPrompt(array $blog, string $returnTo): void {
+        header('Cache-Control: no-store');
+        header('X-Robots-Tag: noindex, nofollow');
+        View::render('blog_password', [
+            'blog' => $blog,
+            'images' => [],
+            'returnTo' => $this->safeBlogReturnPath((string)$blog['slug'], $returnTo),
+        ]);
+    }
+
+    private function safeBlogReturnPath(string $slug, mixed $candidate): string {
+        $base = '/blog/' . rawurlencode($slug);
+        if (!is_string($candidate)) {
+            return $base;
+        }
+        if ($candidate === $base
+            || (preg_match('~^' . preg_quote($base, '~') . '/[a-z0-9-]+$~', $candidate) === 1
+                && !str_ends_with($candidate, '/unlock'))) {
+            return $candidate;
+        }
+        return $base;
+    }
+
+    private function setVisibilityHeaders(array $blog): void {
+        if (BlogVisibility::mode($blog) !== 'public') {
+            header('Cache-Control: private, no-store, max-age=0');
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+    }
+
     public function search(): void {
         $term = $_GET['q'] ?? '';
         $term = is_string($term) ? mb_substr(trim($term), 0, 100) : '';
@@ -507,8 +651,7 @@ final class BlogController {
             return;
         }
         $blogSlug = $validBlogScope && is_string($rawBlogSlug) ? $rawBlogSlug : null;
-        $posts = $term === '' ? [] : $this->posts($term, $blogSlug);
-        $viewData = ['posts' => $posts, 'term' => $term, 'blogSlug' => $blogSlug];
+        $viewData = ['posts' => [], 'term' => $term, 'blogSlug' => $blogSlug];
         if ($blogSlug !== null) {
             $query = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
             $query->execute([$blogSlug]);
@@ -518,9 +661,15 @@ final class BlogController {
                 return;
             }
             if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
-                ErrorPages::render('blog-restricted', $blog);
+                $canView = BlogVisibility::canView($blog);
+                ErrorPages::render($canView ? 'blog-restricted' : 'blog-not-found', $canView ? $blog : null);
                 return;
             }
+            if (!$this->requireBlogAccess($blog, '/blog/' . rawurlencode($blogSlug))) {
+                return;
+            }
+            $this->setVisibilityHeaders($blog);
+            $viewData['posts'] = $term === '' ? [] : $this->posts($term, $blogSlug);
             $imageQuery = Database::connection()->prepare(
                 'SELECT kind,filename,width,height FROM upload_metadata WHERE blog_id=?'
             );
@@ -534,6 +683,8 @@ final class BlogController {
             $viewData['blogDescriptionHtml'] = $this->blogDescription($blog);
             $viewData['title'] = ($term === '' ? 'Search' : 'Search: ' . $term)
                 . ' · ' . (string)$blog['title'];
+        } else {
+            $viewData['posts'] = $term === '' ? [] : $this->posts($term);
         }
         View::render('search', $viewData);
     }
@@ -574,8 +725,9 @@ final class BlogController {
         $baseUrl = rtrim((string)App::config('url'), '/');
         $homeUrl = $baseUrl;
         $serviceName = setting('service_name', 'Inklet');
+        $privateFeed = false;
         if ($blogSlug !== null) {
-            $blogQuery = Database::connection()->prepare('SELECT id,title,slug FROM blogs WHERE slug=?');
+            $blogQuery = Database::connection()->prepare('SELECT * FROM blogs WHERE slug=?');
             $blogQuery->execute([$blogSlug]);
             $blog = $blogQuery->fetch(PDO::FETCH_ASSOC);
             if (!is_array($blog)) {
@@ -583,9 +735,15 @@ final class BlogController {
                 return;
             }
             if (BlogReach::isBlogRestricted(Database::connection(), (int)$blog['id'])) {
-                ErrorPages::render('blog-restricted', $blog);
+                $canView = BlogVisibility::canView($blog);
+                ErrorPages::render($canView ? 'blog-restricted' : 'blog-not-found', $canView ? $blog : null);
                 return;
             }
+            if (!$this->requireBlogAccess($blog, '/blog/' . rawurlencode($blogSlug))) {
+                return;
+            }
+            $this->setVisibilityHeaders($blog);
+            $privateFeed = BlogVisibility::mode($blog) !== 'public';
             $serviceName = (string)$blog['title'];
             $homeUrl = $baseUrl . '/blog/' . rawurlencode($blogSlug);
         }
@@ -600,7 +758,7 @@ final class BlogController {
         $etag = '"' . hash('sha256', serialize($posts)) . '"';
         header('ETag: ' . $etag);
         header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
-        header('Cache-Control: public, max-age=300');
+        header('Cache-Control: ' . ($privateFeed ? 'private, no-store, max-age=0' : 'public, max-age=300'));
         if (trim((string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
             http_response_code(304);
             return;

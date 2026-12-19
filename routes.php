@@ -22,6 +22,7 @@ use Inklet\Controllers\CommunityController;
 use Inklet\Controllers\CommunityAdminController;
 use Inklet\Controllers\BlogVerificationController;
 use Inklet\Controllers\PostReportController;
+use Inklet\Controllers\PasskeyController;
 return [
  ['GET','~^/under-attack$~',[UnderAttackController::class,'challenge']],
  ['POST','~^/under-attack/verify$~',[UnderAttackController::class,'verify']],
@@ -39,6 +40,7 @@ return [
  ['GET','~^/search$~',[BlogController::class,'search']],
  ['GET','~^/tag/([a-z0-9-]+)$~',[BlogController::class,'tag']],
  ['GET','~^/p/([a-z0-9-]+)$~',[BlogController::class,'post']],
+ ['POST','~^/blog/([a-z0-9-]+)/unlock$~',[BlogController::class,'unlock']],
  ['GET','~^/blog/([a-z0-9-]+)/([a-z0-9-]+)$~',[BlogController::class,'blogPost']],
  ['GET','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'counts']],
  ['POST','~^/posts/([0-9]+)/reactions$~',[ReactionController::class,'update']],
@@ -61,6 +63,8 @@ return [
  ['POST','~^/settings/blog/verify$~',[BlogVerificationController::class,'request']],
  ['GET','~^/blog/([a-z0-9-]+)$~',[BlogController::class,'blog']],
  ['GET','~^/login$~',[AuthController::class,'login']],['POST','~^/login$~',[AuthController::class,'login']],
+ ['POST','~^/passkeys/login/options$~',[PasskeyController::class,'loginOptions']],
+ ['POST','~^/passkeys/login$~',[PasskeyController::class,'login']],
  ['GET','~^/register$~',[AuthController::class,'register']],['POST','~^/register$~',[AuthController::class,'register']],
  ['GET','~^/confirm$~',[AuthController::class,'confirmEmail']],['POST','~^/confirm$~',[AuthController::class,'confirmEmail']],
  ['GET','~^/confirm-email-change$~',[EmailChangeController::class,'confirm']],['POST','~^/confirm-email-change$~',[EmailChangeController::class,'confirm']],
@@ -83,6 +87,9 @@ return [
  ['POST','~^/settings/delete-blog$~',[AccountController::class,'deleteBlog']],
  ['POST','~^/settings/delete-account$~',[AccountController::class,'deleteAccount']],
  ['GET','~^/settings/security$~',[SecurityController::class,'settings']],['POST','~^/settings/security$~',[SecurityController::class,'settings']],
+ ['POST','~^/settings/security/passkeys/options$~',[PasskeyController::class,'registrationOptions']],
+ ['POST','~^/settings/security/passkeys$~',[PasskeyController::class,'register']],
+ ['POST','~^/settings/security/passkeys/([0-9]+)/delete$~',[PasskeyController::class,'delete']],
  ['GET','~^/settings/blog$~',[BlogSettingsController::class,'settings']],['POST','~^/settings/blog$~',[BlogSettingsController::class,'settings']],
  ['GET','~^/media/([a-f0-9]{64}\.(?:jpg|png|webp|gif|ogg))$~',[MediaController::class,'show']],
  ['GET','~^/settings/mastodon$~',[MastodonAccountsController::class,'settings']],['POST','~^/settings/mastodon$~',[MastodonAccountsController::class,'settings']],

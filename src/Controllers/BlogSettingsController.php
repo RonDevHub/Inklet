@@ -10,6 +10,7 @@ use Inklet\Services\BlogContext;
 use Inklet\Services\BlogEntitlements;
 use Inklet\Services\ErrorPages;
 use Inklet\Services\BlogFonts;
+use Inklet\Services\BlogVisibility;
 use Inklet\Services\MediaUploads;
 use PDO;
 use RuntimeException;
@@ -54,6 +55,7 @@ final class BlogSettingsController {
         $metadata = $metadataQuery->fetch() ?: [];
         $blogSignature = (string)($metadata['signature'] ?? '');
         $customCss = (string)($blog['custom_css'] ?? '');
+        $visibility = BlogVisibility::mode($blog);
         $blogSignatureMaxLength = BlogEntitlements::signatureMaxLength($pdo, (int)$blog['id']);
         $canUseCustomCss = BlogEntitlements::canUseCustomCss($pdo, (int)$blog['id']);
         $footnoteMarginNotes = (bool)($metadata['footnote_margin_notes'] ?? false);
@@ -79,6 +81,33 @@ final class BlogSettingsController {
             $title = trim($this->postString('title'));
             $description = trim($this->postString('description'));
             $signature = trim($this->postString('signature'));
+            $requestedVisibility = $this->postString('visibility', $visibility);
+            if (in_array($requestedVisibility, BlogVisibility::MODES, true)) {
+                $visibility = $requestedVisibility;
+            }
+            $visibilityPassword = $this->postString('visibility_password');
+            $visibilityPasswordHash = null;
+            $visibilityPasswordInvalid = false;
+            if ($visibility === 'password') {
+                if ($visibilityPassword !== '') {
+                    $visibilityPasswordInvalid = mb_strlen($visibilityPassword) < 12
+                        || strlen($visibilityPassword) > 72;
+                    if (!$visibilityPasswordInvalid) {
+                        $newPasswordHash = password_hash($visibilityPassword, PASSWORD_DEFAULT);
+                        if (is_string($newPasswordHash)) {
+                            $visibilityPasswordHash = $newPasswordHash;
+                        } else {
+                            $visibilityPasswordInvalid = true;
+                        }
+                    }
+                } elseif (($blog['visibility'] ?? 'unlisted') === 'password'
+                    && is_string($blog['visibility_password_hash'] ?? null)
+                    && $blog['visibility_password_hash'] !== '') {
+                    $visibilityPasswordHash = $blog['visibility_password_hash'];
+                } else {
+                    $visibilityPasswordInvalid = true;
+                }
+            }
             $customCss = $canUseCustomCss
                 ? $this->postString('custom_css')
                 : (string)($blog['custom_css'] ?? '');
@@ -99,7 +128,11 @@ final class BlogSettingsController {
             $accent = $this->optionalColor('accent_color');
             $background = $this->optionalColor('background_color');
             $text = $this->optionalColor('text_color');
-            if ($title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000
+            if ($visibilityPasswordInvalid) {
+                $error = 'The password must be between 12 and 72 bytes long.';
+            }
+            if ($error !== null || $title === '' || mb_strlen($title) > 190 || mb_strlen($description) > 1000
+                || !in_array($requestedVisibility, BlogVisibility::MODES, true)
                 || (mb_strlen($signature) > $blogSignatureMaxLength && $signature !== $blogSignature)
                 || ($canUseCustomCss && (mb_strlen($customCss) > 10000 || !BlogCustomCss::isWellFormed($customCss)))
                 || !in_array($theme, self::THEMES, true)
@@ -109,11 +142,13 @@ final class BlogSettingsController {
                 || !BlogFonts::isValid($codeFont, 'code')
                 || $validatedWordGoal === false
                 || $accent === false || $background === false || $text === false) {
-                $error = 'Please check the blog title, description, design, and colors.';
+                $error ??= 'Please check the blog title, description, design, and colors.';
             } else {
                 $postWordGoal = (int)$validatedWordGoal;
                 $update = $pdo->prepare(
-                    'UPDATE blogs SET title=?,description=?,custom_css=?,theme=?,visual_theme=?,title_font=?,article_font=?,code_font=?,accent_color=?,background_color=?,text_color=? WHERE id=? AND user_id=?'
+                    'UPDATE blogs SET title=?,description=?,custom_css=?,theme=?,visual_theme=?,title_font=?,
+                        article_font=?,code_font=?,accent_color=?,background_color=?,text_color=?,visibility=?,
+                        visibility_password_hash=? WHERE id=? AND user_id=?'
                 );
                 $update->execute([
                     $title,
@@ -127,6 +162,8 @@ final class BlogSettingsController {
                     $accent,
                     $background,
                     $text,
+                    $visibility,
+                    $visibilityPasswordHash,
                     (int)$blog['id'],
                     $userId,
                 ]);
@@ -171,6 +208,8 @@ final class BlogSettingsController {
                     'accent_color' => $accent,
                     'background_color' => $background,
                     'text_color' => $text,
+                    'visibility' => $visibility,
+                    'visibility_password_hash' => $visibilityPasswordHash,
                 ]);
             }
 
@@ -195,6 +234,7 @@ final class BlogSettingsController {
             'blog' => $blog,
             'blogSignature' => $blogSignature,
             'customCss' => $customCss,
+            'visibility' => $visibility,
             'blogSignatureMaxLength' => $blogSignatureMaxLength,
             'canUseCustomCss' => $canUseCustomCss,
             'showViewCount' => $showViewCount,

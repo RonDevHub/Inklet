@@ -90,7 +90,7 @@ Administrators can publish announcements for all visitors, either persistently o
 
 When verification is enabled, blog owners can request a review and explain why their blog should be verified. Administrators can approve or decline requests and optionally configure verified-blog benefits, such as additional Mastodon or Bluesky accounts, reactions, a higher signature limit, or custom CSS access. Disabling verification pauses badges and benefits without deleting existing approvals.
 
-Readers can report posts for review. Reports are handled in the administrator community workspace, where administrators can message the author or limit a post's reach without deleting it; the author can still edit it.
+Readers can report posts for review. A connection can report the same post once per 24 hours, in addition to the general report rate limit and CAPTCHA check. Reports are handled in the administrator community workspace, where administrators can message the author or limit a post's reach without deleting it; the author can still edit it.
 
 ## After setup
 
