@@ -8,6 +8,7 @@ use Inklet\Core\Security;
 use Inklet\Services\Reactions;
 use Inklet\Services\BlogEntitlements;
 use Inklet\Services\BlogReach;
+use Inklet\Services\BlogVisibility;
 use PDO;
 
 final class ReactionController {
@@ -99,13 +100,15 @@ final class ReactionController {
 
     private function postAllowsReactions(PDO $pdo, int $postId): bool {
         $query = $pdo->prepare(
-            "SELECT p.blog_id,s.enabled FROM posts p
+            "SELECT p.blog_id,s.enabled,b.user_id,b.visibility,b.visibility_password_hash FROM posts p
+             JOIN blogs b ON b.id=p.blog_id
              JOIN blog_reaction_settings s ON s.blog_id=p.blog_id
              WHERE p.id=? AND p.status='published' AND s.enabled=1"
         );
         $query->execute([$postId]);
         $post = $query->fetch(PDO::FETCH_ASSOC);
         return is_array($post)
+            && BlogVisibility::canView($post)
             && !BlogReach::isPostRestricted($pdo, $postId, (int)$post['blog_id'])
             && BlogEntitlements::reactionsEnabled($pdo, (int)$post['blog_id'], (bool)$post['enabled']);
     }
