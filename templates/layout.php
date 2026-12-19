@@ -356,6 +356,7 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <?php if ($name === 'editor'): ?><script src="/assets/js/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/editor.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'blog_settings'): ?><script src="/assets/js/blog-settings.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/blog-settings.js') ?>" defer></script><?php endif; ?>
 <?php if ($name === 'dashboard'): ?><script src="/assets/js/dashboard.js" defer></script><?php endif; ?>
+<?php if (in_array($name, ['login', 'security'], true)): ?><script src="/assets/js/passkeys.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/passkeys.js') ?>" defer></script><?php endif; ?>
 <?php if (!empty($_SESSION['user_id'])): ?><script src="/assets/js/community-nav.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/community-nav.js') ?>" defer></script><?php endif; ?>
 <?php if (in_array($name, ['blog', 'home'], true)
     || ($name === 'error' && in_array($errorKind ?? '', ['empty-blog', 'empty-instance'], true))): ?><script src="/assets/js/blog-live.js" defer></script><?php endif; ?>
