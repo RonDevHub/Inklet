@@ -27,8 +27,48 @@ function inkletStaticErrorPage(string $title, string $message): void {
         . $safeTitle . '</h1><p>' . $safeMessage . '</p><a href="/">Try again</a></main></body></html>';
 }
 
+function inkletLogUnlockError(Throwable $error): void {
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    if (!is_string($path) || preg_match('~^/blog/[a-z0-9-]+/unlock$~', $path) !== 1) {
+        return;
+    }
+
+    $storagePath = dirname(__DIR__) . '/storage';
+    $logPath = $storagePath . '/blog-unlock-error.log';
+    if (!is_dir($storagePath) || is_link($logPath)) {
+        error_log('Inklet could not write the private blog unlock diagnostic log.');
+        return;
+    }
+
+    $record = json_encode([
+        'time' => gmdate(DATE_ATOM),
+        'method' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+        'type' => get_class($error),
+        'message' => $error->getMessage(),
+    ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
+    if (!is_string($record)) {
+        error_log('Inklet could not encode the private blog unlock diagnostic log.');
+        return;
+    }
+
+    $previousMask = umask(0077);
+    try {
+        $written = file_put_contents($logPath, $record . PHP_EOL, LOCK_EX);
+    } finally {
+        umask($previousMask);
+    }
+    if ($written === false) {
+        error_log('Inklet could not write the private blog unlock diagnostic log.');
+        return;
+    }
+    if (DIRECTORY_SEPARATOR === '/' && !chmod($logPath, 0600)) {
+        error_log('Inklet could not restrict access to the private blog unlock diagnostic log.');
+    }
+}
+
 set_exception_handler(static function (Throwable $error): void {
     error_log('Inklet request failed (' . get_class($error) . '): ' . $error->getMessage());
+    inkletLogUnlockError($error);
     if (headers_sent()) {
         return;
     }
