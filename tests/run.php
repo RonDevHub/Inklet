@@ -48,6 +48,7 @@ use Inklet\Services\Community;
 use Inklet\Services\BlogEntitlements;
 use Inklet\Services\BlogReach;
 use Inklet\Services\BlogVisibility;
+use Inklet\Services\Passkeys;
 
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -89,6 +90,62 @@ check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AN
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='bluesky_account_outbox'")->fetchColumn() === 1, 'Migrations create the Bluesky account outbox');
 check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='blog_password_attempts'")->fetchColumn() === 1,
     'Migrations create per-blog password attempt rate limiting');
+check((int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='passkey_credentials'")->fetchColumn() === 1,
+    'Migrations create storage for multiple passkeys per account');
+$credentialBytes = random_bytes(32);
+check(Passkeys::decodeBase64Url(Passkeys::encodeBase64Url($credentialBytes)) === $credentialBytes,
+    'Passkey identifiers round-trip as unpadded base64url');
+$previousPublicUrl = $pdo->query("SELECT value FROM settings WHERE key='public_url'")->fetchColumn();
+$pdo->prepare(
+    'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
+)->execute(['public_url', 'https://passkey-test.example']);
+$originValidationPassed = false;
+$passkeyOptionsValid = false;
+try {
+    Passkeys::assertExactOrigin('{"origin":"https://passkey-test.example","crossOrigin":false}');
+    $rejectedOrigin = false;
+    try {
+        Passkeys::assertExactOrigin('{"origin":"https://not-passkey-test.example","crossOrigin":false}');
+    } catch (InvalidArgumentException $error) {
+        $rejectedOrigin = true;
+    }
+    $originValidationPassed = $rejectedOrigin;
+    $registrationOptions = json_decode(json_encode(
+        Passkeys::webAuthn()->getCreateArgs(
+            Passkeys::userHandle(1),
+            'user@example.test',
+            'Example user',
+            60,
+            true,
+            true
+        )->publicKey
+    ), true, 512, JSON_THROW_ON_ERROR);
+    $loginOptions = json_decode(json_encode(
+        Passkeys::webAuthn()->getGetArgs([], 60, true, true, true, true, true, true)->publicKey
+    ), true, 512, JSON_THROW_ON_ERROR);
+    $passkeyOptionsValid = is_string($registrationOptions['challenge'] ?? null)
+        && is_string($registrationOptions['user']['id'] ?? null)
+        && ($registrationOptions['authenticatorSelection']['residentKey'] ?? null) === 'required'
+        && ($registrationOptions['authenticatorSelection']['userVerification'] ?? null) === 'required'
+        && is_string($loginOptions['challenge'] ?? null)
+        && !array_key_exists('allowCredentials', $loginOptions);
+} finally {
+    if ($previousPublicUrl === false) {
+        $pdo->exec("DELETE FROM settings WHERE key='public_url'");
+    } else {
+        $pdo->prepare('UPDATE settings SET value=? WHERE key=?')->execute([(string)$previousPublicUrl, 'public_url']);
+    }
+}
+check($originValidationPassed, 'Passkey origin validation rejects origins outside the exact configured URL');
+check($passkeyOptionsValid,
+    'Passkey ceremonies request resident credentials for passwordless sign-in');
+$passkeyResponder = new ReflectionMethod(Inklet\Controllers\PasskeyController::class, 'respond');
+ob_start();
+echo 'unexpected output';
+$passkeyResponder->invoke(new Inklet\Controllers\PasskeyController(), ['success' => true]);
+$passkeyResponse = (string)ob_get_clean();
+check(json_decode($passkeyResponse, true, 512, JSON_THROW_ON_ERROR) === ['success' => true],
+    'Passkey API responses remain valid JSON when unexpected output was buffered');
 $pdo->exec('DROP TABLE blog_password_attempts');
 $pdo->exec("DELETE FROM schema_migrations WHERE version='035_blog_password_attempts.sqlite.sql'");
 $repairedMigrations = Migrator::run(dirname(__DIR__));
