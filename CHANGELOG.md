@@ -4,6 +4,7 @@
 * Icons were added to the header
 * Verified badget has been renewed
 * Blogs now support unlisted, public, private, and password-protected visibility settings
+* Passkey registration, management, and passwordless sign-in are now supported, including an optional 30-day stay-signed-in setting
 
 ### Changed
 * Code has been slightly revised and cleaned up
