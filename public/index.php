@@ -66,9 +66,52 @@ function inkletLogUnlockError(Throwable $error): void {
     }
 }
 
+function inkletLogPasskeyError(Throwable $error): void {
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    if (!is_string($path)
+        || preg_match('~^/(?:passkeys/login(?:/options)?|settings/security/passkeys(?:/options)?|settings/security/passkeys/[0-9]+/delete)$~', $path) !== 1) {
+        return;
+    }
+
+    $storagePath = dirname(__DIR__) . '/storage';
+    $logPath = $storagePath . '/passkey-error.log';
+    if (!is_dir($storagePath) || is_link($logPath)) {
+        error_log('Inklet could not write the private passkey diagnostic log.');
+        return;
+    }
+
+    $record = json_encode([
+        'time' => gmdate(DATE_ATOM),
+        'method' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
+        'type' => get_class($error),
+        'code' => $error->getCode(),
+        'file' => basename($error->getFile()),
+        'line' => $error->getLine(),
+    ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
+    if (!is_string($record)) {
+        error_log('Inklet could not encode the private passkey diagnostic log.');
+        return;
+    }
+
+    $previousMask = umask(0077);
+    try {
+        $written = file_put_contents($logPath, $record . PHP_EOL, FILE_APPEND | LOCK_EX);
+    } finally {
+        umask($previousMask);
+    }
+    if ($written === false) {
+        error_log('Inklet could not write the private passkey diagnostic log.');
+        return;
+    }
+    if (DIRECTORY_SEPARATOR === '/' && !chmod($logPath, 0600)) {
+        error_log('Inklet could not restrict access to the private passkey diagnostic log.');
+    }
+}
+
 set_exception_handler(static function (Throwable $error): void {
     error_log('Inklet request failed (' . get_class($error) . '): ' . $error->getMessage());
     inkletLogUnlockError($error);
+    inkletLogPasskeyError($error);
     if (headers_sent()) {
         return;
     }
