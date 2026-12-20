@@ -79,7 +79,7 @@ declare(strict_types=1);
 <section class="settings-card" id="passkey-settings">
     <div class="settings-card__heading">
         <h2>Passkeys</h2>
-        <p>Sign in without a password using a passkey saved on your device or security key. Your authenticator app is still required if two-factor authentication is enabled.</p>
+        <p>Sign in without a password or authenticator code using a passkey saved on your device or security key. Password sign-ins still require your authenticator app when two-factor authentication is enabled.</p>
     </div>
     <?php if (empty($passkeys)): ?>
         <p class="settings-empty">You have not added a passkey yet.</p>
