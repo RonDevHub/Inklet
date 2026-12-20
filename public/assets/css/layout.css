@@ -548,3 +548,10 @@ html[data-design="instance"] cap-widget{--cap-background:#fff;--cap-color:#18181
 @media(prefers-reduced-motion:reduce){.post-reactions__trigger,.post-reactions__option,.post-report__trigger{transition:none}.post-reactions__trigger:hover,.post-reactions__option:hover,.post-report__trigger:hover{transform:none}.post-reactions__picker{animation:none}}
 .dashboard-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/svg/display.svg") center/contain no-repeat;mask:url("/assets/svg/display.svg") center/contain no-repeat}
 .settings-link__icon{display:block;width:1.3rem;height:1.3rem;background:currentColor;-webkit-mask:url("/assets/svg/gear.svg") center/contain no-repeat;mask:url("/assets/svg/gear.svg") center/contain no-repeat}
+.inline-icon-link{display:inline-flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;margin-inline-start:.1em;border-radius:.35em;vertical-align:middle;color:var(--accent);text-decoration:none;transition:color .15s ease,background-color .15s ease}
+.inline-icon{display:inline-block;width:var(--inline-icon-size,1em);height:var(--inline-icon-size,1em);vertical-align:middle}
+.inline-icon--small{--inline-icon-size:.8em}
+.inline-icon--large{--inline-icon-size:1.35em}
+.inline-icon-link .inline-icon{display:block}
+.inline-icon-link:hover{background:color-mix(in srgb,var(--accent) 12%,var(--background))}
+.inline-icon-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
