@@ -44,6 +44,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const show = (message, type = 'info', duration = 7000) => {
         const text = String(message || '').trim();
         if (!text) return;
+        const translatedText = window.InkletI18n
+            ? window.InkletI18n.translate(text)
+            : text;
 
         const toastType = ['success', 'error', 'info'].includes(type) ? type : 'info';
         const toast = document.createElement('div');
@@ -52,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const content = document.createElement('span');
         content.className = 'toast__message';
-        content.textContent = text;
+        content.textContent = translatedText;
 
         const dismiss = document.createElement('button');
         dismiss.className = 'toast__dismiss';

@@ -240,7 +240,7 @@
             publishAtInput.value = localDateTimeValue(new Date(scheduledAt * 1000));
         }
         if (scheduleStatus && Number.isSafeInteger(scheduledAt) && scheduledAt > 0) {
-            scheduleStatus.textContent = `Scheduled to publish on ${new Date(scheduledAt * 1000).toLocaleString()}.`;
+            scheduleStatus.textContent = `Scheduled to publish on ${new Date(scheduledAt * 1000).toLocaleString(document.documentElement.lang || 'en')}.`;
             scheduleStatus.hidden = false;
         }
         const updateScheduleMinimum = () => {

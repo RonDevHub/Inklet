@@ -214,6 +214,29 @@ check(Bluesky::normalizeHandle('@Example.Bsky.Social') === 'example.bsky.social'
     'Bluesky handles are normalized');
 check(Bluesky::renderPost('New: {title} {url}', 'Hello', 'https://example.test/post') === 'New: Hello https://example.test/post',
     'Bluesky post templates render title and URL placeholders');
+$blueskyThumb = [
+    '$type' => 'blob',
+    'ref' => ['$link' => 'bafkreitest'],
+    'mimeType' => 'image/png',
+    'size' => 12,
+];
+$blueskyExternalEmbed = Bluesky::externalEmbed(
+    'https://example.test/post',
+    'A post title',
+    'A short description',
+    $blueskyThumb
+);
+check(($blueskyExternalEmbed['$type'] ?? null) === 'app.bsky.embed.external'
+    && ($blueskyExternalEmbed['external']['uri'] ?? null) === 'https://example.test/post'
+    && ($blueskyExternalEmbed['external']['thumb'] ?? null) === $blueskyThumb,
+    'Bluesky external link embeds include their uploaded Open Graph thumbnail');
+$unsafeBlueskyEmbedRejected = false;
+try {
+    Bluesky::externalEmbed('javascript:alert(1)', 'Title', 'Description', $blueskyThumb);
+} catch (RuntimeException) {
+    $unsafeBlueskyEmbedRejected = true;
+}
+check($unsafeBlueskyEmbedRejected, 'Bluesky external embeds reject unsafe preview URLs');
 $blueskyText = 'New 🌍 https://example.test/post.';
 $blueskyLinkFacets = Bluesky::linkFacets($blueskyText);
 $blueskyLink = 'https://example.test/post';
@@ -3702,6 +3725,14 @@ check(str_contains($reusedRecoveryHtml, 'The code is invalid or has already been
     && isset($_SESSION['_2fa_user_id']) && !isset($_SESSION['user_id'])
     && (int)$pdo->query('SELECT COUNT(*) FROM remember_tokens WHERE user_id=' . $authUserId)->fetchColumn() === 3,
     'A recovery code cannot be reused for a second two-factor login');
+
+$_SESSION = ['_2fa_user_id' => $authUserId];
+$_COOKIE = [];
+$passkeyRedirect = $authController->finishPasskeyLogin($authUserId, false, hash('sha256', 'passkey-test-ip'));
+check($passkeyRedirect === '/dashboard'
+    && (int)($_SESSION['user_id'] ?? 0) === $authUserId
+    && !isset($_SESSION['_2fa_user_id']),
+    'A passkey login completes authentication without an additional TOTP challenge');
 
 $pdo->prepare('DELETE FROM remember_tokens WHERE user_id=?')->execute([$authUserId]);
 $restoreSelector = bin2hex(random_bytes(16));

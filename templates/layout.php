@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+$pageLanguage = current_language();
 $siteUrl = rtrim((string)\Inklet\Core\App::config('url'), '/');
 $blogVisibilityToast = $_SESSION['_blog_visibility_toast'] ?? null;
 unset($_SESSION['_blog_visibility_toast']);
@@ -256,11 +257,16 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 );
 ?>
 <!doctype html>
-<html lang="en" data-design="<?= !$usesBlogDesign ? 'instance' : ($usesSystemBlogTheme ? 'system' : 'blog') ?>"<?= $usesBlogDesign ? ' data-blog-style="' . \Inklet\Core\Security::e($blogVisualTheme) . '"' : '' ?>>
+<html lang="<?= \Inklet\Core\Security::e($pageLanguage) ?>"<?= $pageLanguage !== 'en' ? ' data-localization-pending' : '' ?> data-design="<?= !$usesBlogDesign ? 'instance' : ($usesSystemBlogTheme ? 'system' : 'blog') ?>"<?= $usesBlogDesign ? ' data-blog-style="' . \Inklet\Core\Security::e($blogVisualTheme) . '"' : '' ?>>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= \Inklet\Core\Security::e($pageTitle) ?></title>
 <meta name="color-scheme" content="light dark">
+<?php if ($pageLanguage !== 'en'): ?>
+<style>html[data-localization-pending] body{visibility:hidden}</style>
+<script>window.setTimeout(() => document.documentElement.removeAttribute('data-localization-pending'), 10000);</script>
+<noscript><style>html[data-localization-pending] body{visibility:visible}</style></noscript>
+<?php endif; ?>
 <link rel="icon" href="<?= \Inklet\Core\Security::e($blogFavicon === null ? '/assets/favicon.svg' : '/media/' . $blogFavicon) ?>"<?= $blogFavicon === null ? ' type="image/svg+xml"' : ' type="image/png"' ?>>
 <?php if ($headerLogo !== null): ?><link rel="preload" as="image" href="<?= \Inklet\Core\Security::e($headerLogoUrl) ?>" fetchpriority="high"><?php endif; ?>
 <?php if ($showVerifiedBlogBadge): ?><link rel="preload" as="image" href="/assets/svg/verified-writing-badge.svg" fetchpriority="high"><?php endif; ?>
@@ -339,6 +345,20 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
             <?php else: ?>
                 <a href="/login">Log in</a><?php if (registration_allowed()): ?><a href="/register">Register</a><?php endif; ?>
             <?php endif; ?>
+            
+            <details class="language-picker">
+                <summary aria-label="<?= \Inklet\Core\Security::e(translate('Language')) ?>" title="<?= \Inklet\Core\Security::e(translate('Language')) ?>">
+                    <svg aria-hidden="true" focusable="false" viewBox="0 0 576 512"><path fill="currentColor" d="M144 0c8.8 0 16 7.2 16 16l0 80 176 0c8.8 0 16 7.2 16 16s-7.2 16-16 16l-21.4 0-15.7 36.6c-22 51.3-55.2 96.6-96.7 132.7 14 9.5 28.8 18.1 44.2 25.5l.1 0 70.6 34.1 84.3-187.4c2.6-5.7 8.3-9.4 14.6-9.4s12 3.7 14.6 9.4l144 320c3.6 8.1 0 17.5-8 21.2s-17.5 0-21.2-8l-39-86.6-180.9 0-39 86.6c-3.6 8.1-13.1 11.7-21.2 8s-11.7-13.1-8-21.2l46.5-103.4-71.4-34.4 0 0c-19.9-9.5-38.9-20.8-56.6-33.6-17.7 12.8-36.6 24-56.6 33.6L54.9 382.4c-8 3.8-17.5 .4-21.3-7.5s-.4-17.5 7.5-21.3l64.5-30.9c15.5-7.4 30.2-15.9 44.2-25.5-31.7-27.6-58.6-60.5-79.3-97.4-4.3-7.7-1.6-17.5 6.1-21.8s17.5-1.6 21.8 6.1c20 35.7 46.4 67.3 77.6 93.3 40.3-33.7 72.5-76.6 93.5-125.5l10.3-24-263.7 0c-8.8 0-16-7.2-16-16S7.2 96 16 96l112 0 0-80c0-8.8 7.2-16 16-16zM492.1 384L416 215 340 384 492.1 384z"/></svg>
+                </summary>
+                <div class="language-picker__menu">
+                    <label for="language-choice"><?= \Inklet\Core\Security::e(translate('Language')) ?></label>
+                    <select id="language-choice" data-language-selector aria-label="<?= \Inklet\Core\Security::e(translate('Language')) ?>">
+                    <?php foreach (available_languages() as $languageCode => $languageCatalog): ?>
+                        <option value="<?= \Inklet\Core\Security::e($languageCode) ?>"<?= $pageLanguage === $languageCode ? ' selected' : '' ?>><?= \Inklet\Core\Security::e($languageCatalog['label']) ?></option>
+                    <?php endforeach; ?>
+                    </select>
+                </div>
+            </details>
             <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a><a href="/atom.xml">Atom</a>
             
         <?php endif; ?>
@@ -351,6 +371,12 @@ $structuredDataJson = $structuredData === null ? null : json_encode(
 <footer>Published with <a href="https://codeberg.org/RonDevHub/Inklet" target="_blank" noreferrer noopener>Inklet</a> · <a href="/">Homepage</a> · <a href="/dokumentation">Writing Instructions</a> · <a href="<?= \Inklet\Core\Security::e($rssPath) ?>">RSS</a> · <a href="/atom.xml">Atom</a><?php foreach ($legalLinks as [$legalPath, $legalLabel]): ?> · <a href="<?= \Inklet\Core\Security::e($legalPath) ?>"><?= \Inklet\Core\Security::e($legalLabel) ?></a><?php endforeach; ?><br><b>Inklet</b> was created with a lot of ♥️ and care by <a href="https://rondev.de/" target="_blank" rel="noreferrer noopener">RonDev</a> · <a href="https://rondev.de/donate" target="_blank" rel="noreferrer noopener">Donate</a></footer>
 <?= $footer_code ?? '' ?>
 <?= setting('admin_footer_code', '') ?>
+<script type="application/json" id="inklet-localization-data"><?= json_encode(
+    language_translations(),
+    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP
+        | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
+) ?></script>
+<script src="/assets/js/localization.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/localization.js') ?>" defer></script>
 <?php if ($name === 'admin'): ?><script src="/assets/js/admin-tabs.js" defer></script><?php endif; ?>
 <?php if (in_array($name, ['admin', 'account', 'blogs'], true)): ?><script src="/assets/js/confirm-dialog.js" defer></script><?php endif; ?>
 <?php if ($name === 'editor'): ?><script src="/assets/js/editor.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/editor.js') ?>" defer></script><?php endif; ?>
