@@ -7,7 +7,7 @@
 
 <div align="center">
 
-![Last Commit](https://mini-badges.rondev.de/github/RonDevHub/Inklet/push/*/*/en) ![GitHub stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/stars/*/*/en) ![Issues](https://mini-badges.rondev.de/github/RonDevHub/Inklet/issues/*/*/en) ![Language](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/language/*/*/en) ![License](https://mini-badges.rondev.de/github/RonDevHub/Inklet/license/*/*/en) ![Release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/release/*/*/en) ![Forks](https://mini-badges.rondev.de/github/RonDevHub/Inklet/forks/*/*/en) ![Last Commit](https://mini-badges.rondev.de/github/RonDevHub/Inklet/size/*/*/en) ![Downloads](https://mini-badges.rondev.de/github/RonDevHub/Inklet/downloads/*/*/en) ![Watchers](https://mini-badges.rondev.de/github/RonDevHub/Inklet/watchers) ![Build status](https://ci.commitcloud.net/api/badges/25/status.svg)
+![Last push](https://mini-badges.rondev.de/github/RonDevHub/Inklet/push/*/*/en) ![GitHub stars](https://mini-badges.rondev.de/github/RonDevHub/Inklet/stars/*/*/en) ![Issues](https://mini-badges.rondev.de/github/RonDevHub/Inklet/issues/*/*/en) ![Language](https://mini-badges.rondev.de/forgejo/RonDevHub/Inklet/language/*/*/en) ![License](https://mini-badges.rondev.de/github/RonDevHub/Inklet/license/*/*/en) ![Release](https://mini-badges.rondev.de/github/RonDevHub/Inklet/release/*/*/en) ![Forks](https://mini-badges.rondev.de/github/RonDevHub/Inklet/forks/*/*/en) ![Size](https://mini-badges.rondev.de/github/RonDevHub/Inklet/size/*/*/en) ![Downloads](https://mini-badges.rondev.de/github/RonDevHub/Inklet/downloads/*/*/en) ![Watchers](https://mini-badges.rondev.de/github/RonDevHub/Inklet/watchers) ![Build status](https://ci.commitcloud.net/api/badges/25/status.svg)
 
 ![GHCR Downloads](https://ghcr-badge.elias.eu.org/shield/rondevhub/Inklet)
 
@@ -109,3 +109,7 @@ Local development requires PHP 8.2+, Composer, and the PDO, DOM, mbstring, OpenS
 ```sh
 node --test tests/editor.test.js tests/reading-progress.test.js tests/reactions.test.js
 ```
+
+### Languages
+
+Inklet defaults to English and selects a supported language from the browser's `Accept-Language` header on the first visit. Visitors can override it with the language selector; that choice is saved in the `inklet_language` cookie for one year. Add another language by creating `locales/<language-code>.php` (for example, `locales/fr.php`) and returning a `label` plus a `translations` map keyed by the English UI text. Untranslated entries fall back to English. Keep user-authored blog and message content out of language catalogs.
