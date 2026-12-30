@@ -73,7 +73,7 @@ $communityErrors = [
                         <small><?= \Inklet\Core\Security::e($request['username'] ?? $request['email']) ?> · <?= \Inklet\Core\Security::e($request['email']) ?></small></span>
                     <span class="community-status"><?= \Inklet\Core\Security::e(ucfirst($request['status'])) ?></span>
                 </summary>
-                <p><?= nl2br(\Inklet\Core\Security::e($request['reason'])) ?></p>
+                <p data-user-content><?= nl2br(\Inklet\Core\Security::e($request['reason'])) ?></p>
                 <p><a href="/admin/community/thread/<?= (int)$request['thread_id'] ?>">Open private conversation</a></p>
                 <form method="post" action="/admin/community/verification/<?= (int)$request['id'] ?>" class="community-case__form">
                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
@@ -129,7 +129,7 @@ $communityErrors = [
                     <span class="community-status"><?= \Inklet\Core\Security::e(ucfirst($report['status'])) ?></span>
                 </summary>
                 <p><strong>Reason:</strong> <?= \Inklet\Core\Security::e(ucfirst((string)$report['reason'])) ?></p>
-                <p><?= nl2br(\Inklet\Core\Security::e($report['details'])) ?></p>
+                <p data-user-content><?= nl2br(\Inklet\Core\Security::e($report['details'])) ?></p>
                 <p><a href="<?= \Inklet\Core\Security::e((string)$report['post_url']) ?>" target="_blank" rel="noopener noreferrer">Open reported post</a></p>
                 <form method="post" action="/admin/community/report/<?= (int)$report['id'] ?>" class="community-case__inline-form">
                     <input type="hidden" name="_csrf" value="<?= \Inklet\Core\Security::csrf() ?>">
