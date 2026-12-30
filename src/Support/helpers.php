@@ -2,6 +2,77 @@
 declare(strict_types=1);
 use Inklet\Core\Database;
 use Inklet\Core\Security;
+
+function available_languages(): array {
+    static $languages = null;
+    if ($languages !== null) {
+        return $languages;
+    }
+
+    $languages = ['en' => ['label' => 'English', 'translations' => []]];
+    foreach (glob(dirname(__DIR__, 2) . '/locales/*.php') ?: [] as $file) {
+        $language = basename($file, '.php');
+        if (preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i', $language) !== 1) {
+            continue;
+        }
+        $catalog = require $file;
+        if (is_array($catalog) && is_string($catalog['label'] ?? null)
+            && is_array($catalog['translations'] ?? null)) {
+            $languages[strtolower($language)] = $catalog;
+        }
+    }
+    return $languages;
+}
+
+function detect_language(string $preference, string $header, array $languages): string {
+    $preference = strtolower($preference);
+    if (isset($languages[$preference])) {
+        return $preference;
+    }
+
+    $accepted = [];
+    foreach (explode(',', $header) as $entry) {
+        if (preg_match('/^\s*([a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)(?:\s*;\s*q=([0-9.]+))?/', $entry, $match) !== 1) {
+            continue;
+        }
+        $code = strtolower($match[1]);
+        $quality = isset($match[2]) ? (float)$match[2] : 1.0;
+        if ($quality <= 0) {
+            continue;
+        }
+        $accepted[$code] = $quality;
+    }
+    arsort($accepted, SORT_NUMERIC);
+    foreach (array_keys($accepted) as $code) {
+        if (isset($languages[$code])) {
+            return $code;
+        }
+        $baseCode = explode('-', $code, 2)[0];
+        if (isset($languages[$baseCode])) {
+            return $baseCode;
+        }
+    }
+    return 'en';
+}
+
+function current_language(): string {
+    $languages = available_languages();
+    $preference = is_string($_COOKIE['inklet_language'] ?? null)
+        ? $_COOKIE['inklet_language']
+        : '';
+    $header = (string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '');
+    return detect_language($preference, $header, $languages);
+}
+
+function language_translations(): array {
+    $catalog = available_languages()[current_language()] ?? null;
+    return is_array($catalog['translations'] ?? null) ? $catalog['translations'] : [];
+}
+
+function translate(string $message): string {
+    return (string)(language_translations()[$message] ?? $message);
+}
+
 function setting(string $key,string $default=''): string {
     $pdo=Database::connection();$keyColumn=$pdo->getAttribute(PDO::ATTR_DRIVER_NAME)==='sqlite'?'key':'`key`';
     $q=$pdo->prepare('SELECT value FROM settings WHERE '.$keyColumn.'=?');$q->execute([$key]);$v=$q->fetchColumn();return $v===false?$default:(string)$v;
